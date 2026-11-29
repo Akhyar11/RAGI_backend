@@ -141,6 +141,7 @@ Tidak memerlukan parameter query khusus.
       "break_start": "12:00:00",
       "break_end": "13:00:00",
       "is_day_off": false,
+      "working_days": [1, 2, 3, 4, 5],
       "is_overnight": false,
       "duty_date": "2026-09-26",
       "late_tolerance_minutes": 15,
@@ -162,6 +163,7 @@ Tidak memerlukan parameter query khusus.
       "radius_meters": 100
     },
     "allowed_offices": [],
+    "upcoming_holidays": [],
     "attendance": null,
     "is_national_holiday": false,
     "applies_national_holidays": true,

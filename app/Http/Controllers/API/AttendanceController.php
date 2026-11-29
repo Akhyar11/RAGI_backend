@@ -201,6 +201,23 @@ class AttendanceController extends Controller
             }
         }
 
+        $workingDays = $shiftTemplate
+            ? $shiftTemplate->schedules()->where('is_day_off', false)->pluck('day_of_week')->map(fn ($v) => (int) $v)->values()->all()
+            : [1, 2, 3, 4, 5];
+        if (empty($workingDays)) {
+            $workingDays = [1, 2, 3, 4, 5];
+        }
+
+        $upcomingHolidays = [];
+        if ($appliesNationalHoliday) {
+            for ($i = 0; $i <= 14; $i++) {
+                $d = $now->copy()->addDays($i);
+                if (NationalHoliday::isHoliday($d)) {
+                    $upcomingHolidays[] = $d->toDateString();
+                }
+            }
+        }
+
         // Fallback schedule object yang aman bagi parser client Flutter
         $schedulePayload = $schedule ? [
             'id' => $schedule->id,
@@ -211,6 +228,7 @@ class AttendanceController extends Controller
             'break_start' => $schedule->break_start,
             'break_end' => $schedule->break_end,
             'is_day_off' => $schedule->is_day_off,
+            'working_days' => $workingDays,
             'is_overnight' => $schedule->isOvernight(),
             'duty_date' => $dutyDate,
             'late_tolerance_minutes' => $schedule->getLateToleranceMinutes(),
@@ -234,6 +252,7 @@ class AttendanceController extends Controller
             'break_start' => '12:00:00',
             'break_end' => '13:00:00',
             'is_day_off' => ($dayOfWeek === 0 || $dayOfWeek === 6),
+            'working_days' => $workingDays,
             'is_overnight' => false,
             'duty_date' => $dutyDate,
             'late_tolerance_minutes' => $shiftTemplate ? $shiftTemplate->late_tolerance_minutes : 15,
@@ -297,6 +316,7 @@ class AttendanceController extends Controller
                 'is_national_holiday' => $nationalHoliday !== null,
                 'applies_national_holidays' => $appliesNationalHoliday,
                 'is_duty_on_holiday' => $isDutyOnHoliday,
+                'upcoming_holidays' => $upcomingHolidays,
                 'national_holiday' => $nationalHoliday ? [
                     'name' => $nationalHoliday->name,
                     'is_mass_leave' => $nationalHoliday->is_mass_leave,
