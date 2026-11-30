@@ -2102,7 +2102,7 @@ class ObeController extends Controller
 
         // Ambil data ketercapaian CPMK dari KRS mahasiswa
         $krsDetails = KrsDetail::whereHas('krs', fn($q) => $q->where('mahasiswa_id', $mahasiswa->id))
-            ->with(['ketercapaianCpmk.cpmk.cpl', 'kelas.mataKuliah', 'krs.tahunAkademik', 'nilai'])
+            ->with(['ketercapaianCpmk.cpmk.cpl', 'kelas.mataKuliah', 'mataKuliah', 'krs.tahunAkademik', 'nilai'])
             ->get();
 
         $cplSummary = [];
@@ -2154,7 +2154,7 @@ class ObeController extends Controller
 
         // Rincian per-MK per-semester: MK apa saja yang diambil + capaian CPMK-nya
         $mkDetails = $krsDetails->map(function ($kd) {
-            $mk = $kd->kelas?->mataKuliah;
+            $mk = $kd->mata_kuliah_efektif;
             $cpmkScores = ($kd->ketercapaianCpmk ?? collect())->map(fn($kc) => [
                 'cpmk_id' => $kc->cpmk_id,
                 'kode_cpmk' => $kc->cpmk?->kode_cpmk,

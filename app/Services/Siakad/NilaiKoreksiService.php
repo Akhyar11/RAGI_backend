@@ -176,6 +176,9 @@ class NilaiKoreksiService
             ->with(['krsDetail.kelas.tahunAkademik', 'krsDetail.krs.tahunAkademik'])
             ->lockForUpdate()
             ->findOrFail($id);
+        if ($grade->sumber === 'pddikti') {
+            throw ValidationException::withMessages(['nilai_mahasiswa_id' => 'Nilai ini berasal dari PDDikti dan tidak memiliki komponen nilai; perbaiki di Neo Feeder lalu sinkronkan ulang.']);
+        }
         if ((($grade->krsDetail?->kelas?->tahunAkademik ?? $grade->krsDetail?->krs?->tahunAkademik)?->mode_penilaian ?? 'konvensional') !== 'konvensional') {
             throw ValidationException::withMessages(['nilai_mahasiswa_id' => 'Nilai ini tidak menggunakan mode konvensional.']);
         }

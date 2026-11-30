@@ -20,7 +20,7 @@
 | UserSessionController | Pemantauan & pencabutan sesi pengguna | [docs/api/IAM/UserSessionController.md](api/IAM/UserSessionController.md) |
 | AuditLogController | Rekaman log sistem (Akuntabilitas) | [docs/api/IAM/AuditLogController.md](api/IAM/AuditLogController.md) |
 | SystemSettingController | Pengaturan terpusat sistem (SMTP, R2, Feeder, LMS, rotasi token & geofence presensi opsional `lms_presensi_geofence_wajib`) dan mapping akun penerima notifikasi admin SPMB | [docs/api/IAM/SystemSettingController.md](api/IAM/SystemSettingController.md) |
-| IamApiIntegrationController | Pengaturan integrasi API, mode PDDIKTI Neo Feeder/Custom API, impor Prodi/Kurikulum/Mata Kuliah/Mahasiswa/Dosen/Kelas Kuliah, dan sinkronisasi SIAKAD/SIKEU | [docs/api/IAM/IamApiIntegrationController.md](api/IAM/IamApiIntegrationController.md) |
+| IamApiIntegrationController | Pengaturan integrasi API, mode PDDIKTI Neo Feeder/Custom API, impor Prodi/Kurikulum/Mata Kuliah/Mahasiswa/Dosen/Kelas Kuliah/KRS historis/**Nilai historis (`siakad_nilai`, pratinjau + filter periode + hitung ulang KHS)**, dan sinkronisasi SIAKAD/SIKEU | [docs/api/IAM/IamApiIntegrationController.md](api/IAM/IamApiIntegrationController.md) |
 | MenuController | Menu dinamis per modul, grouping `parent_id`/`#section`, aturan ikon rail, dan Master Menu | [docs/api/IAM/MenuController.md](api/IAM/MenuController.md) |
 | ModuleController | Master modul sistem & endpoint modul dinamis pengguna (my-modules) | [docs/api/IAM/ModuleController.md](api/IAM/ModuleController.md) |
 
@@ -82,7 +82,7 @@
 | ObeController | Kurikulum OBE (CPL/CPMK, Sub-CPMK, Profil Lulusan, Bahan Kajian, RPS, Nilai, Bank Soal & Kategori Opsi) + **import bank soal (XLSX), template import, bulk delete & bulk move** | [docs/api/SIAKAD/ObeController.md](api/SIAKAD/ObeController.md) |
 | ObeMasterController | Master OBE (rumpun MK, jenis CPL, profesi/prospek karir, rubrik penilaian, & aturan beban SKS KRS) | [docs/api/SIAKAD/ObeMasterController.md](api/SIAKAD/ObeMasterController.md) |
 | NilaiKoreksiController | Pengajuan, persetujuan, penolakan, dan audit koreksi nilai konvensional/OBE | [docs/api/SIAKAD/NilaiKoreksiController.md](api/SIAKAD/NilaiKoreksiController.md) |
-| PerkuliahanController | Kelas, KRS & monitoring prodi/mahasiswa (siapa belum mengisi, mata kuliah belum diambil), nilai, transkrip, pertemuan & absensi | [docs/api/SIAKAD/PerkuliahanController.md](api/SIAKAD/PerkuliahanController.md) |
+| PerkuliahanController | Kelas, KRS & monitoring prodi/mahasiswa (siapa belum mengisi, mata kuliah belum diambil), nilai (**nilai bersumber PDDikti ditolak 422 pada update**), transkrip (**mata kuliah efektif untuk KRS historis**), pertemuan & absensi | [docs/api/SIAKAD/PerkuliahanController.md](api/SIAKAD/PerkuliahanController.md) |
 | PaketKrsController | Paket MK per rombel, riwayat MK rombel, lampiran nomor SK Arsip, ambil paket KRS 1-klik, & hak akses KRS | [docs/api/SIAKAD/PaketKrsController.md](api/SIAKAD/PaketKrsController.md) |
 | StatusAkademikController | Cuti, riwayat status, pengesahan KHS, & rekap absensi | [docs/api/SIAKAD/StatusAkademikController.md](api/SIAKAD/StatusAkademikController.md) |
 | KelulusanController | Yudisium/kelulusan & sensing status bermasalah | [docs/api/SIAKAD/KelulusanController.md](api/SIAKAD/KelulusanController.md) |

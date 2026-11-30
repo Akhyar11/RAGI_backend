@@ -88,6 +88,8 @@ Kurikulum berbasis capaian (OBE): CPL/CPMK, Profil Lulusan, Bahan Kajian, RPS, R
 | PUT | `/api/v1/siakad/obe/soal/{soalId}/opsi/{opsiId}` | Update opsi jawaban pilihan ganda | ✅ |
 | DELETE | `/api/v1/siakad/obe/soal/{soalId}/opsi/{opsiId}` | Hapus opsi jawaban | ✅ |
 
+> **Perubahan 2026-11-30 (portofolio OBE):** rekap per mata kuliah pada `GET /api/v1/siakad/obe/mahasiswa/portofolio` dan `.../mahasiswa/{mahasiswaId}/portofolio` membaca mata kuliah efektif (`kelas.mata_kuliah`, jika kelas kosong `mata_kuliah` pada detail KRS). Baris KRS historis hasil sync PDDikti (tanpa kelas) tidak lagi menimbulkan error; format respons tidak berubah.
+
 ## Query Parameters (berlaku untuk endpoint list)
 
 | Parameter | Type | Required | Default | Deskripsi |

@@ -24,7 +24,7 @@ trait QueuesPddiktiSync
     /**
      * @return array{progress_id: string}
      */
-    public function queuePddikti(IamApiIntegration $integration, ?int $requestedBy = null): array
+    public function queuePddikti(IamApiIntegration $integration, ?int $requestedBy = null, array $options = []): array
     {
         if (!$integration->is_active) {
             throw new ApiIntegrationSyncException('Integrasi sedang dinonaktifkan.');
@@ -54,6 +54,7 @@ trait QueuesPddiktiSync
             'total' => null,
             'message' => "Sinkronisasi {$this->syncLabel()} masuk antrean, menunggu worker.",
             'started_at' => now()->toISOString(),
+            'options' => $options,
             'result' => [],
         ], now()->addHours(2));
 

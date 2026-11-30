@@ -22,6 +22,8 @@ class NilaiMahasiswa extends Model
         'nilai_huruf',
         'bobot_mutu',
         'is_final',
+        'sumber',
+        'synced_at',
         'diinput_oleh',
     ];
 
@@ -33,6 +35,7 @@ class NilaiMahasiswa extends Model
         'nilai_akhir' => 'decimal:2',
         'bobot_mutu' => 'decimal:2',
         'is_final' => 'boolean',
+        'synced_at' => 'datetime',
     ];
 
     public function krsDetail()

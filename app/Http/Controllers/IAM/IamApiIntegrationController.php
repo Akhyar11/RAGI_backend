@@ -16,6 +16,7 @@ use App\Services\IAM\KelasPddiktiIntegrationSyncService;
 use App\Services\IAM\MataKuliahIntegrationSyncService;
 use App\Services\IAM\ProgramStudiIntegrationSyncService;
 use App\Services\IAM\KrsHistorisIntegrationSyncService;
+use App\Services\IAM\NilaiHistorisIntegrationSyncService;
 use App\Services\IAM\SkalaNilaiIntegrationSyncService;
 use App\Services\IAM\SiakadMahasiswaIntegrationSyncService;
 use App\Services\IAM\SikeuIntegrationSyncService;
@@ -306,6 +307,7 @@ class IamApiIntegrationController extends Controller
                 'kelas' => app(KelasPddiktiIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
                 'skala_nilai' => app(SkalaNilaiIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
                 'krs' => app(KrsHistorisIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
+                'nilai' => app(NilaiHistorisIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
                 'tahun_akademik' => app(TahunAkademikIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
                 default => app(MataKuliahIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
             };
@@ -362,7 +364,8 @@ class IamApiIntegrationController extends Controller
         DosenIntegrationSyncService $dosenSyncService,
         KelasPddiktiIntegrationSyncService $kelasSyncService,
         SkalaNilaiIntegrationSyncService $skalaNilaiSyncService,
-        KrsHistorisIntegrationSyncService $krsSyncService
+        KrsHistorisIntegrationSyncService $krsSyncService,
+        NilaiHistorisIntegrationSyncService $nilaiSyncService
     ) {
         Gate::authorize('iam.api_integration.manage');
 
@@ -410,6 +413,12 @@ class IamApiIntegrationController extends Controller
             && $integration->source_type === 'pddikti'
             && $integration->key === 'siakad_krs') {
             return $this->startPddiktiQueuedSync($request, $integration, $oldValues, $krsSyncService);
+        }
+
+        if ($integration->module === 'siakad'
+            && $integration->source_type === 'pddikti'
+            && $integration->key === 'siakad_nilai') {
+            return $this->startPddiktiQueuedSync($request, $integration, $oldValues, $nilaiSyncService);
         }
 
         try {
@@ -507,7 +516,7 @@ class IamApiIntegrationController extends Controller
         }
         $progress = null;
         $progressKey = null;
-        foreach (['siakad-mahasiswa-pddikti-sync:', 'siakad-dosen-pddikti-sync:', 'siakad-kelas-pddikti-sync:', 'siakad-prodi-pddikti-sync:', 'siakad-matkul-pddikti-sync:', 'siakad-skala-pddikti-sync:', 'siakad-krs-pddikti-sync:'] as $prefix) {
+        foreach (['siakad-mahasiswa-pddikti-sync:', 'siakad-dosen-pddikti-sync:', 'siakad-kelas-pddikti-sync:', 'siakad-prodi-pddikti-sync:', 'siakad-matkul-pddikti-sync:', 'siakad-skala-pddikti-sync:', 'siakad-krs-pddikti-sync:', 'siakad-nilai-pddikti-sync:'] as $prefix) {
             if ($progress = Cache::get($prefix . $progressId)) {
                 $progressKey = $prefix . $progressId;
                 break;
@@ -536,6 +545,7 @@ class IamApiIntegrationController extends Controller
                 str_contains((string) $progressKey, 'matkul') => 'Progres sinkronisasi mata kuliah berhasil diambil.',
                 str_contains((string) $progressKey, 'skala') => 'Progres sinkronisasi skala nilai berhasil diambil.',
                 str_contains((string) $progressKey, 'krs') => 'Progres sinkronisasi KRS historis berhasil diambil.',
+                str_contains((string) $progressKey, 'nilai') => 'Progres sinkronisasi nilai historis berhasil diambil.',
                 default => 'Progres sinkronisasi mahasiswa berhasil diambil.',
             },
             'data' => $progress,
@@ -586,18 +596,28 @@ class IamApiIntegrationController extends Controller
         Request $request,
         IamApiIntegration $integration,
         array $oldValues,
-        ProgramStudiIntegrationSyncService|MataKuliahIntegrationSyncService|SkalaNilaiIntegrationSyncService|KrsHistorisIntegrationSyncService $syncService
+        ProgramStudiIntegrationSyncService|MataKuliahIntegrationSyncService|SkalaNilaiIntegrationSyncService|KrsHistorisIntegrationSyncService|NilaiHistorisIntegrationSyncService $syncService
     ): JsonResponse {
         $label = $syncService->syncLabel();
-        if ($request->boolean('preview')) {
+        $supportsPreview = $syncService instanceof NilaiHistorisIntegrationSyncService;
+        if ($request->boolean('preview') && !$supportsPreview) {
             return response()->json([
                 'status' => 'error',
                 'message' => "Pratinjau sinkronisasi {$label} belum tersedia; jalankan Uji Koneksi untuk pemeriksaan read-only.",
             ], 422);
         }
 
+        if ($supportsPreview) {
+            $request->validate(['id_periode' => ['nullable', 'string', 'max:20', 'regex:/^[A-Za-z0-9_-]+$/']]);
+        }
+
         try {
-            $result = $syncService->queuePddikti($integration, $request->user()?->id);
+            $result = $supportsPreview
+                ? $syncService->queuePddikti($integration, $request->user()?->id, [
+                    'preview' => $request->boolean('preview'),
+                    'id_periode' => $request->filled('id_periode') ? (string) $request->input('id_periode') : null,
+                ])
+                : $syncService->queuePddikti($integration, $request->user()?->id);
         } catch (ApiIntegrationSyncException $exception) {
             return response()->json(['status' => 'error', 'message' => $exception->getMessage()], $exception->statusCode);
         }

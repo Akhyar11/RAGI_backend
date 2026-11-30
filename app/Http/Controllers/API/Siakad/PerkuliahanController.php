@@ -1513,6 +1513,7 @@ class PerkuliahanController extends Controller
             'krsDetail.krs.mahasiswa.programStudi',
             'krsDetail.krs.tahunAkademik',
             'krsDetail.kelas.mataKuliah',
+            'krsDetail.mataKuliah',
             'krsDetail.kelas.dosenPengampu.dosen',
             'krsDetail.kelas.ruangan'
         ]);
@@ -1539,7 +1540,8 @@ class PerkuliahanController extends Controller
             $s = $request->search;
             $query->where(function ($wq) use ($s) {
                 $wq->whereHas('krsDetail.krs.mahasiswa', fn($mq) => $mq->where('nama_lengkap', 'like', "%{$s}%")->orWhere('nim', 'like', "%{$s}%"))
-                   ->orWhereHas('krsDetail.kelas.mataKuliah', fn($mkq) => $mkq->where('nama', 'like', "%{$s}%")->orWhere('kode_mk', 'like', "%{$s}%"));
+                   ->orWhereHas('krsDetail.kelas.mataKuliah', fn($mkq) => $mkq->where('nama', 'like', "%{$s}%")->orWhere('kode_mk', 'like', "%{$s}%"))
+                   ->orWhereHas('krsDetail.mataKuliah', fn($mkq) => $mkq->where('nama', 'like', "%{$s}%")->orWhere('kode_mk', 'like', "%{$s}%"));
             });
         }
 
@@ -1610,7 +1612,14 @@ class PerkuliahanController extends Controller
             'is_final' => 'nullable|boolean',
         ]);
 
-        $nilai = NilaiMahasiswa::with('krsDetail.kelas.tahunAkademik', 'krsDetail.kelas.mataKuliah.kurikulum')->findOrFail($id);
+        $nilai = NilaiMahasiswa::with('krsDetail.kelas.tahunAkademik', 'krsDetail.kelas.mataKuliah.kurikulum', 'krsDetail.mataKuliah.kurikulum')->findOrFail($id);
+        if ($nilai->sumber === 'pddikti') {
+            // Nilai impor Feeder hanya berisi nilai akhir; menghitung ulang dari komponen (0) akan menolkan nilai.
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Nilai ini berasal dari PDDikti dan tidak memiliki komponen nilai. Perbaiki di Neo Feeder lalu jalankan sinkronisasi nilai ulang.',
+            ], 422);
+        }
         $mode = $nilai->krsDetail?->kelas?->tahunAkademik?->mode_penilaian ?? 'konvensional';
         if ($mode !== 'konvensional') {
             return response()->json([
@@ -1630,7 +1639,7 @@ class PerkuliahanController extends Controller
             + ($uas * $bobot['uas'])
             + ($praktik * $bobot['praktik']);
 
-        $prodiId = $nilai->krsDetail?->kelas?->mataKuliah?->kurikulum?->program_studi_id;
+        $prodiId = $nilai->krsDetail?->mata_kuliah_efektif?->kurikulum?->program_studi_id;
         $skala = SkalaNilai::konversiNilai((float) $akhir, $prodiId);
         if ($skala) {
             $huruf = $skala->nilai_huruf;
@@ -1699,7 +1708,8 @@ class PerkuliahanController extends Controller
         // Ambil seluruh nilai final mahasiswa lintas semester
         $nilaiList = NilaiMahasiswa::with([
             'krsDetail.krs.tahunAkademik',
-            'krsDetail.kelas.mataKuliah'
+            'krsDetail.kelas.mataKuliah',
+            'krsDetail.mataKuliah',
         ])
         ->whereHas('krsDetail.krs', fn($q) => $q->where('mahasiswa_id', $mhs->id))
         ->where('is_final', true)
@@ -1760,8 +1770,8 @@ class PerkuliahanController extends Controller
         // Masukkan mata kuliah reguler — ambil nilai terbaik per MK (mengulang)
         $bestByMk = [];
         foreach ($nilaiList as $n) {
-            $kelas = $n->krsDetail?->kelas;
-            $mk = $kelas?->mataKuliah;
+            // Baris KRS historis (Feeder) tidak punya kelas; mata kuliah efektif membaca kelas atau mata_kuliah_id.
+            $mk = $n->krsDetail?->mata_kuliah_efektif;
             $mkKey = $mk?->id ?? ('krs-' . $n->krs_detail_id);
             if (!isset($bestByMk[$mkKey]) || (float) $n->bobot_mutu > (float) $bestByMk[$mkKey]->bobot_mutu) {
                 $bestByMk[$mkKey] = $n;
@@ -1769,8 +1779,7 @@ class PerkuliahanController extends Controller
         }
         foreach ($bestByMk as $n) {
             $krs = $n->krsDetail?->krs;
-            $kelas = $n->krsDetail?->kelas;
-            $mk = $kelas?->mataKuliah;
+            $mk = $n->krsDetail?->mata_kuliah_efektif;
             $sks = $mk?->total_sks ?? 3;
             $mutu = (float) $n->bobot_mutu;
             $bobot = $mutu * $sks;

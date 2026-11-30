@@ -367,6 +367,102 @@ dan `sso_note` menjelaskannya. Mahasiswa berstatus Non-Aktif mendapat akun nonak
   karena sync mahasiswa menyimpan satu baris per orang (registrasi terbaru) dan prodi/angkatan KRS lama berbeda.
 - Pada data Neo Feeder kampus (periode 20211): 14.400 baris, 1.550 registrasi; dry-run menghasilkan 1.048 KRS dan 10.088 detail (semua berombel), 3.874 baris dilewati karena registrasi mahasiswa tidak terpetakan (435 registrasi: 120 registrasi lama dari orang yang punya registrasi lain, 315 NIM tidak ada di lokal), dan 438 karena mata kuliah belum terpetakan.
 
+### Sinkronisasi nilai historis (`siakad_nilai`)
+
+`siakad_nilai` (Modul `siakad`, sumber `pddikti`) menarik nilai akhir dari Neo Feeder `GetDetailNilaiPerkuliahanKelas` ke `siakad_nilai_mahasiswa` lewat queue worker
+(`SyncPddiktiNilaiJob`, `202` + `progress_id`, lock `siakad-nilai-pddikti-sync:lock`, progres lewat `student-sync-progress/{progress_id}`). Uji Koneksi memanggil action tersebut dengan `limit=1` dan tidak menulis target.
+Rancangan lengkap ada di `docs/specs/pddikti-pull-nilai.md`.
+
+- **Prasyarat**: sync KRS historis sudah berjalan. Sync nilai tidak membuat KRS/detail; baris tanpa detail KRS dilewati dengan alasan.
+- **Body `POST .../sync`**: `preview` (boolean, tidak menulis; hasil `would_create`/`would_update`) dan `id_periode` (opsional, satu `id_feeder` tahun akademik). Pratinjau tetap berjalan di worker. Jalankan pratinjau pada satu periode sebelum sync tulis pertama.
+- **Pemetaan**: `id_registrasi_mahasiswa` → `siakad_mahasiswa.id_feeder_riwayat`; `id_semester` → `siakad_tahun_akademik.id_feeder`; `id_matkul` → `siakad_mata_kuliah.id_feeder`; target `siakad_krs_detail` per `(krs, mata_kuliah)`.
+  `nilai_angka` → `nilai_akhir`, `nilai_huruf` → `nilai_huruf`, `nilai_indeks` → `bobot_mutu`, `is_final = true`, `sumber = 'pddikti'`, `synced_at`.
+- **Membaca per periode**: `filter=id_semester='…'`, `order=id_registrasi_mahasiswa,id_matkul,id_kelas_kuliah`, `limit=500`, offset deterministik, batas 200 batch per periode. `GetCount...` timeout di Feeder kampus: progres tanpa total/persentase.
+  Tiap batch disimpan dalam transaksinya sendiri sebelum batch berikutnya. Beberapa baris untuk satu kunci (teori/praktik) diringkas ke indeks tertinggi (`collapsed`).
+- **Kebijakan penimpaan**: nilai `pddikti` yang berubah diperbarui (`updated`), yang sama `unchanged`. Nilai lokal (`sumber = 'lokal'`) **tidak ditimpa** dan dicatat di `conflicts`; nilai terhapus lunak tidak dihidupkan. Tidak ada penghapusan.
+- **KHS**: setelah nilai tersimpan, KHS tiap pasangan mahasiswa × periode yang tersentuh dihitung ulang (fase `recalculating`). KHS terkunci tidak diubah dan dihitung di `khs_terkunci`.
+- **Hasil** (`result`): `source_total`/`processed`, `periods_total`, `periods_done`, `created`, `updated`, `unchanged`, `collapsed`, `synced`, `skipped`, `failed`, `skala_berbeda`, `khs_recalculated`, `khs_terkunci`, `would_create`, `would_update`, `pages`, `skipped_by_reason`, `skipped_items` (maks. 100), `conflicts` (maks. 100).
+- **Alasan skip**: registrasi mahasiswa/mata kuliah belum dipetakan; KRS historis belum ditarik; nilai belum final; angka atau indeks tidak valid atau di luar rentang; nilai lokal sudah ada; nilai lokal terhapus.
+- **Konkurensi**: `409` bila sync nilai atau sync KRS sedang berjalan. `503` bila `QUEUE_CONNECTION=sync`.
+- **Audit**: satu entri `SIAKAD` / `nilai_historis_pddikti_disinkronkan` berisi ringkasan; tidak ada audit per baris. Nilai `pddikti` ditolak `422` pada `PUT /siakad/perkuliahan/nilai/{id}` dan Koreksi Nilai (perbaiki di Feeder, sinkronkan ulang).
+
+**Contoh `siakad_nilai`**
+
+`POST /api/admin/api-integrations/{id}/sync` dengan body `{"preview": true, "id_periode": "20211"}` (kedua field opsional).
+
+**202 Accepted**
+```json
+{
+    "status": "success",
+    "message": "Sinkronisasi nilai historis PDDIKTI dijadwalkan. Progres diperbarui selama proses berjalan.",
+    "data": { "progress_id": "2d04ac62-fdd8-4dd5-a07c-1e48d3c264a0" }
+}
+```
+
+**409 Conflict** (sync nilai atau KRS sedang berjalan)
+```json
+{ "status": "error", "message": "Sinkronisasi KRS historis PDDIKTI sedang berjalan. Tunggu hingga selesai." }
+```
+
+**422 Unprocessable Entity** (`id_periode` tidak valid)
+```json
+{ "message": "The id periode field format is invalid.", "errors": { "id_periode": ["The id periode field format is invalid."] } }
+```
+
+**503 Service Unavailable** (`QUEUE_CONNECTION=sync`)
+```json
+{ "status": "error", "message": "Sinkronisasi nilai historis memerlukan queue worker. Atur QUEUE_CONNECTION ke database dan jalankan worker queue default." }
+```
+
+`GET /api/admin/api-integrations/student-sync-progress/{progress_id}` saat fase `recalculating` (progres determinate):
+```json
+{
+    "status": "success",
+    "message": "Progres sinkronisasi nilai historis berhasil diambil.",
+    "data": {
+        "progress_id": "2d04ac62-fdd8-4dd5-a07c-1e48d3c264a0",
+        "status": "running",
+        "phase": "recalculating",
+        "progress": 40,
+        "processed": 400,
+        "total": 1000,
+        "message": "Menghitung ulang KHS: 400 dari 1000 pasangan.",
+        "options": { "preview": false, "id_periode": null }
+    }
+}
+```
+
+Progres `completed`:
+```json
+{
+    "status": "success",
+    "message": "Progres sinkronisasi nilai historis berhasil diambil.",
+    "data": {
+        "status": "completed",
+        "phase": "completed",
+        "progress": 100,
+        "message": "Sinkronisasi nilai historis PDDIKTI selesai.",
+        "result": {
+            "preview": false, "source_total": 1200, "processed": 1200, "periods_total": 1, "periods_done": 1,
+            "created": 1100, "updated": 3, "unchanged": 0, "collapsed": 12, "synced": 1103, "skipped": 85, "failed": 0,
+            "skala_berbeda": 1, "would_create": 0, "would_update": 0, "khs_recalculated": 1000, "khs_terkunci": 2, "pages": 3,
+            "skipped_by_reason": { "KRS historis belum ditarik untuk mahasiswa/periode/mata kuliah ini.": 80, "Nilai lokal sudah ada; tidak ditimpa.": 5 },
+            "skipped_items": [ { "source_id": "uuid-registrasi", "item_ref": "MK001", "row": 17, "reason": "Nilai belum final di Feeder." } ],
+            "conflicts": [ { "nilai_mahasiswa_id": 9, "krs_detail_id": 55, "lokal": { "nilai_huruf": "C", "bobot_mutu": 2 }, "feeder": { "nilai_huruf": "A", "bobot_mutu": 4 } } ]
+        }
+    }
+}
+```
+
+Progres `failed` (upstream menolak):
+```json
+{
+    "status": "success",
+    "message": "Progres sinkronisasi nilai historis berhasil diambil.",
+    "data": { "status": "failed", "phase": "failed", "progress": null, "message": "Neo Feeder PDDIKTI menolak permintaan GetDetailNilaiPerkuliahanKelas." }
+}
+```
+
 Contoh error: `409` (`Sinkronisasi program studi PDDIKTI sedang berjalan. Tunggu hingga selesai.`), `503` (`Sinkronisasi mata kuliah memerlukan queue worker...`), dan progres `failed` dengan pesan upstream aman, mis. `Gagal mengambil data mata kuliah dari Neo Feeder PDDIKTI: ...` atau `Neo Feeder PDDIKTI menolak permintaan daftar mata kuliah.`
 
 Untuk `siakad_kelas`, sync aktual dijalankan oleh worker queue `default` dan mengembalikan `202 Accepted` dengan `progress_id`. Tidak ada `preview`; gunakan Uji Koneksi sebagai pemeriksaan read-only. `GetCountKelasKuliahWs` tercantum di User Guide Neo Feeder 2.0 tetapi request live ke Feeder kampus timeout, sehingga worker tidak memanggil action count. Worker membaca `GetListKelasKuliah` sampai batch terakhir kurang dari 500; progress menampilkan jumlah terbaca tanpa total/persentase. Jalankan worker queue default agar status bergerak dari `queued` ke status terminal.

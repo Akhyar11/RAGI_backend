@@ -492,6 +492,14 @@ Rincian konversi berstatus `ditolak` atau usulan yang belum mencapai status fina
 ```json
 { "status": "error", "message": "Data nilai tidak ditemukan." }
 ```
+**422 Unprocessable Entity (nilai bersumber PDDikti)**
+```json
+{
+    "status": "error",
+    "message": "Nilai ini berasal dari PDDikti dan tidak memiliki komponen nilai. Perbaiki di Neo Feeder lalu jalankan sinkronisasi nilai ulang."
+}
+```
+> Nilai dengan `sumber = 'pddikti'` (hasil sync `siakad_nilai`) tidak dapat diubah lewat endpoint ini karena hanya memuat nilai akhir; mengedit akan menolkan nilai. Nilai `sumber = 'lokal'` berperilaku seperti sebelumnya.
 **422 Unprocessable Entity**
 ```json
 {
@@ -504,6 +512,8 @@ Rincian konversi berstatus `ditolak` atau usulan yang belum mencapai status fina
 ---
 
 ## [GET] /api/v1/siakad/perkuliahan/transkrip
+
+> **Perubahan 2026-11-30:** nama mata kuliah dan SKS dibaca dari mata kuliah efektif (`kelas.mata_kuliah`, jika kelas kosong `mata_kuliah` pada detail KRS), sehingga baris KRS historis hasil sync PDDikti (`kelas_id` NULL) tampil dengan nama dan SKS yang benar dan mata kuliah yang diulang dideduplikasi. `GET /api/v1/siakad/perkuliahan/nilai` juga memuat `krs_detail.mata_kuliah` dan pencarian `search` mencakup mata kuliah baris historis; field nilai menambah `sumber` (`lokal`/`pddikti`) dan `synced_at`.
 
 ### Query Parameters
 

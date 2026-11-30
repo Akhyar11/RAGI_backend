@@ -18,6 +18,7 @@ class NilaiMahasiswaObserver
         'nilai_huruf',
         'bobot_mutu',
         'is_final',
+        'sumber',
         'diinput_oleh',
     ];
 
