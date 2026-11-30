@@ -7,6 +7,7 @@ use App\Models\Spmb\BerkasRequirement;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Str;
+use App\Services\Spmb\BerkasRequirementService;
 
 class BerkasRequirementController extends Controller
 {
@@ -54,6 +55,12 @@ class BerkasRequirementController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        abort_unless($request->user()?->hasPermission('spmb.manage'), 403, 'Akses ditolak.');
+
+        if ($request->has('jalur_masuk_ids') || $request->has('items')) {
+            return $this->storeMany($request);
+        }
+
         $validated = $request->validate([
             'jalur_masuk_id' => 'required|exists:spmb_jalur_masuk,id',
             'label' => 'required|string|max:255',
@@ -76,6 +83,60 @@ class BerkasRequirementController extends Controller
             'status' => 'success',
             'message' => 'Berkas requirement berhasil ditambahkan.',
             'data' => $berkas
+        ], 201);
+    }
+
+    /**
+     * Buat banyak requirement sekaligus: satu baris per kombinasi jalur × label.
+     */
+    private function storeMany(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'jalur_masuk_ids' => 'required|array|min:1|max:50',
+            'jalur_masuk_ids.*' => 'required|integer|distinct|exists:spmb_jalur_masuk,id',
+            'items' => 'required|array|min:1|max:50',
+            'items.*.label' => 'required|string|min:3|max:255',
+            'items.*.wajib' => 'required|boolean',
+            'is_active' => 'required|boolean',
+        ]);
+
+        if (count($validated['jalur_masuk_ids']) * count($validated['items']) > 200) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Maksimal 200 kombinasi jalur × label per permintaan.',
+            ], 422);
+        }
+
+        $result = app(BerkasRequirementService::class)->createMany(
+            array_map('intval', $validated['jalur_masuk_ids']),
+            $validated['items'],
+            (bool) $validated['is_active'],
+            $request,
+        );
+
+        if (count($result['dibuat']) === 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Semua kombinasi jalur dan label sudah ada.',
+                'errors' => [
+                    'items' => ['Semua kombinasi jalur dan label yang diajukan sudah ada atau terhapus.'],
+                    'dilewati' => $result['dilewati'],
+                ],
+            ], 422);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => count($result['dibuat']).' syarat berkas berhasil ditambahkan.',
+            'data' => [
+                'dibuat' => $result['dibuat'],
+                'dilewati' => $result['dilewati'],
+                'ringkasan' => [
+                    'total' => count($result['dibuat']) + count($result['dilewati']),
+                    'dibuat' => count($result['dibuat']),
+                    'dilewati' => count($result['dilewati']),
+                ],
+            ],
         ], 201);
     }
 

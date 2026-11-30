@@ -57,6 +57,7 @@
 | LaporanSpmbController | Statistik & export laporan pendaftaran SPMB | [docs/api/SPMB/LaporanSpmbController.md](api/SPMB/LaporanSpmbController.md) |
 | TemplateSuratSpmbController | Manajemen template surat kelulusan (SK Tanda Lulus) dinamis & pratinjau PDF | [docs/api/SPMB/TemplateSuratSpmbController.md](api/SPMB/TemplateSuratSpmbController.md) |
 | MasterSekolahController | Master sekolah asal hasil Create pada form pendaftaran (cari & tambah, idempoten) | [docs/api/SPMB/MasterSekolahController.md](api/SPMB/MasterSekolahController.md) |
+| BerkasRequirementController | Persyaratan berkas per jalur masuk; tambah satu atau banyak sekaligus (jalur × label, satu baris per kombinasi) | [docs/api/SPMB/BerkasRequirementController.md](api/SPMB/BerkasRequirementController.md) |
 
 ---
 
