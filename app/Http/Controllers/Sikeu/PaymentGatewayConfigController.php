@@ -91,6 +91,9 @@ class PaymentGatewayConfigController extends Controller
                     'auto_disbursement_enabled' => $data['auto_disbursement_enabled'] ?? false,
                     'account_validation_enabled' => $data['account_validation_enabled'] ?? false,
                     'max_disbursement_limit' => $data['max_disbursement_limit'] ?? 0,
+                    'va_fee' => $data['va_fee'] ?? 1500,
+                    'vat_percent' => $data['vat_percent'] ?? 0,
+                    'charge_fee_to_payer' => $data['charge_fee_to_payer'] ?? true,
                 ];
                 if (array_key_exists('db_password', $data) && $data['db_password'] !== null && $data['db_password'] !== '') {
                     $payload['db_password_encrypted'] = $data['db_password'];

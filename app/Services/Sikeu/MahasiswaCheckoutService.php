@@ -2,7 +2,8 @@
 
 namespace App\Services\Sikeu;
 
-use App\Models\SIAKAD\Mahasiswa;
+use App\Models\Siakad\Mahasiswa;
+use App\Models\Sikeu\DetailTagihan;
 use App\Models\Sikeu\PaymentCheckout;
 use App\Models\Sikeu\PaymentGatewayConfig;
 use App\Models\Sikeu\TagihanMahasiswa;
@@ -26,11 +27,30 @@ class MahasiswaCheckoutService
             ->where('is_active', true)
             ->first();
 
-        return [
-            'active_gateway' => $activeGateway?->only([
+        $bsnAdminFee = ($bsnConfig && (float) $bsnConfig->va_fee > 0)
+            ? (float) $bsnConfig->va_fee
+            : (float) BsnH2hService::VA_FEE;
+
+        $activeData = null;
+        if ($activeGateway) {
+            $computedAdmin = ($activeGateway->charge_fee_to_payer && (float) $activeGateway->va_fee > 0)
+                ? (float) $activeGateway->computeVaFee()
+                : 0.0;
+            $activeData = $activeGateway->only([
                 'id', 'gateway_name', 'environment', 'is_active', 'is_default',
-            ]),
+                'va_fee', 'vat_percent', 'charge_fee_to_payer',
+            ]) + [
+                'va_fee' => (float) ($activeGateway->va_fee ?? 0),
+                'vat_percent' => (float) ($activeGateway->vat_percent ?? 0),
+                'charge_fee_to_payer' => (bool) $activeGateway->charge_fee_to_payer,
+                'admin_fee' => $computedAdmin,
+            ];
+        }
+
+        return [
+            'active_gateway' => $activeData,
             'bsn_h2h_active' => (bool) $bsnConfig,
+            'bsn_admin_fee' => $bsnAdminFee,
         ];
     }
 
@@ -130,6 +150,14 @@ class MahasiswaCheckoutService
         $totalSisa = max(0, ($totalTagihan + $totalDenda - $totalPotongan) - $totalBayar);
         $vaNumber = $this->computeVaNumber($bankCode, $nim);
 
+        $bsnConfig = PaymentGatewayConfig::where('gateway_name', PaymentGatewayConfig::H2H)->first();
+        $adminFee = $bankCode === 'BSN'
+            ? (($bsnConfig && (float) $bsnConfig->va_fee > 0)
+                ? (float) $bsnConfig->va_fee
+                : (float) BsnH2hService::VA_FEE)
+            : 0.0;
+        $totalDenganAdmin = $totalSisa > 0 ? ($totalSisa + $adminFee) : 0.0;
+
         $invoiceNumber = count($tagihans) === 1
             ? 'INV-' . $firstTagihan->nomor_tagihan
             : 'INV-GABUNGAN-' . date('Ymd') . '-' . Str::upper(Str::random(4));
@@ -150,6 +178,8 @@ class MahasiswaCheckoutService
                 'bank_kode' => $bankCode,
                 'va_number' => $vaNumber,
                 'nominal_instruksi' => (float) $totalSisa,
+                'admin_fee' => $adminFee,
+                'total_dengan_admin' => $totalDenganAdmin,
                 'expired_at' => date('Y-m-d H:i:s', strtotime('+30 days')),
             ],
             'ringkasan' => [
@@ -158,6 +188,8 @@ class MahasiswaCheckoutService
                 'denda' => (float) $totalDenda,
                 'total_dibayar' => (float) $totalBayar,
                 'sisa_tagihan' => (float) $totalSisa,
+                'admin_fee' => $adminFee,
+                'total_dengan_admin' => $totalDenganAdmin,
                 'status' => $totalSisa <= 0 ? 'lunas' : ($totalBayar > 0 ? 'sebagian' : 'belum_bayar'),
                 'jumlah_tagihan_terpilih' => count($tagihans),
             ],
@@ -274,10 +306,15 @@ class MahasiswaCheckoutService
             throw ValidationException::withMessages(['gateway' => 'Kredensial Payment Gateway aktif belum dikonfigurasi admin.']);
         }
 
+        $adminFee = ($active->charge_fee_to_payer && (float) $active->va_fee > 0)
+            ? (int) round($active->computeVaFee())
+            : 0;
+        $grossAmount = $sisa + $adminFee;
+
         $existing = PaymentCheckout::where('tagihan_id', $tagihan->id)
             ->where('gateway_name', $active->gateway_name)
             ->where('status', 'pending')
-            ->where('amount', $sisa)
+            ->where('amount', $grossAmount)
             ->where('expires_at', '>', now())
             ->whereNotNull('redirect_url')
             ->latest('id')
@@ -287,6 +324,8 @@ class MahasiswaCheckoutService
             return [
                 'gateway_name' => $existing->gateway_name,
                 'order_id' => $existing->order_id,
+                'base_amount' => (float) $sisa,
+                'admin_fee' => (float) ($existing->admin_fee ?? $adminFee),
                 'amount' => (float) $existing->amount,
                 'token' => $existing->token,
                 'redirect_url' => $existing->redirect_url,
@@ -301,7 +340,8 @@ class MahasiswaCheckoutService
             'gateway_name' => $active->gateway_name,
             'environment' => $active->environment,
             'order_id' => $orderId,
-            'amount' => $sisa,
+            'amount' => $grossAmount,
+            'admin_fee' => $adminFee,
             'status' => 'creating',
             'expires_at' => now()->addDay(),
         ]);
@@ -330,10 +370,22 @@ class MahasiswaCheckoutService
                 $endpoint = $active->environment === 'production'
                     ? 'https://app.midtrans.com/snap/v1/transactions'
                     : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
-                $response = $client->withHeaders([
-                    'X-Override-Notification' => rtrim((string) config('app.url'), '/') . '/api/v1/sikeu/callback/midtrans',
-                ])->post($endpoint, [
-                    'transaction_details' => ['order_id' => $orderId, 'gross_amount' => $sisa],
+                $midtransPayload = [
+                    'transaction_details' => ['order_id' => $orderId, 'gross_amount' => $grossAmount],
+                    'item_details' => array_values(array_filter([
+                        [
+                            'id' => 'TAG-' . $tagihan->id,
+                            'price' => $sisa,
+                            'quantity' => 1,
+                            'name' => Str::limit('Tagihan ' . ($tagihan->nomor_tagihan ?? 'Kampus'), 50, ''),
+                        ],
+                        $adminFee > 0 ? [
+                            'id' => 'ADMIN-FEE',
+                            'price' => $adminFee,
+                            'quantity' => 1,
+                            'name' => 'Biaya Admin Transaksi',
+                        ] : null,
+                    ])),
                     'customer_details' => array_filter([
                         'first_name' => Str::limit($mhs->nama_lengkap ?? 'Mahasiswa', 50, ''),
                         'email' => $mhs->email ?: $userEmail,
@@ -341,14 +393,17 @@ class MahasiswaCheckoutService
                     ]),
                     'expiry' => ['unit' => 'hours', 'duration' => 24],
                     'callbacks' => ['finish' => $returnUrl],
-                ]);
+                ];
+                $response = $client->withHeaders([
+                    'X-Override-Notification' => rtrim((string) config('app.url'), '/') . '/api/v1/sikeu/callback/midtrans',
+                ])->post($endpoint, $midtransPayload);
                 $url = $response->json('redirect_url');
                 $token = $response->json('token');
                 $providerId = null;
             } else {
                 $response = $client->post('https://api.xendit.co/v2/invoices', [
                     'external_id' => $orderId,
-                    'amount' => $sisa,
+                    'amount' => $grossAmount,
                     'currency' => 'IDR',
                     'invoice_duration' => 86400,
                     'description' => 'Pembayaran ' . $tagihan->nomor_tagihan,
@@ -419,7 +474,9 @@ class MahasiswaCheckoutService
         return [
             'gateway_name' => $active->gateway_name,
             'order_id' => $orderId,
-            'amount' => (float) $sisa,
+            'base_amount' => (float) $sisa,
+            'admin_fee' => (float) $adminFee,
+            'amount' => (float) $grossAmount,
             'token' => $token,
             'redirect_url' => $url,
             'expires_at' => $attempt->expires_at,
@@ -443,7 +500,7 @@ class MahasiswaCheckoutService
         }
 
         $totalNominal = (float) $tarifs->sum('nominal');
-        $nomorTagihan = 'INV-MHS-' . $mhs->nim . '-' . date('YmdHis');
+        $nomorTagihan = 'INV-MHS-' . $mhs->nim . '-' . date('YmdHis') . '-' . Str::upper(Str::random(3));
 
         $tagihan = \Illuminate\Support\Facades\DB::transaction(function () use ($mhs, $tarifs, $totalNominal, $nomorTagihan) {
             $t = TagihanMahasiswa::create([
@@ -454,12 +511,13 @@ class MahasiswaCheckoutService
                 'total_denda'      => 0,
                 'total_bayar'      => 0,
                 'status'           => 'belum_bayar',
+                'source_system'    => 'SIAKAD',
                 'jatuh_tempo'      => now()->addDays(30)->format('Y-m-d'),
                 'catatan_approval' => $tarifs->map(fn ($x) => $x->masterBiaya?->nama)->filter()->implode(', '),
             ]);
 
             foreach ($tarifs as $tr) {
-                \App\Models\Sikeu\TagihanDetail::create([
+                DetailTagihan::create([
                     'tagihan_id'      => $t->id,
                     'master_biaya_id' => $tr->master_biaya_id,
                     'keterangan'      => $tr->masterBiaya?->nama ?? 'Komponen Biaya',

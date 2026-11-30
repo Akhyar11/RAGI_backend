@@ -554,4 +554,64 @@ class MobileMahasiswaApiTest extends TestCase
             'status' => 'hadir',
         ]);
     }
+
+    public function test_mahasiswa_dapat_membuat_tagihan_mandiri_dan_membaca_biaya_admin_kanal(): void
+    {
+        $permCreate = Permission::firstOrCreate(
+            ['slug' => 'sikeu.pembayaran.create'],
+            ['name' => 'sikeu.pembayaran.create', 'module' => 'sikeu', 'action' => 'create']
+        );
+        $this->mahasiswaUser->roles()->first()->permissions()->syncWithoutDetaching([$permCreate->id]);
+
+        $masterBiaya = \App\Models\Sikeu\MasterBiaya::create([
+            'kode' => 'WISUDA-TEST',
+            'nama' => 'Biaya Wisuda Test',
+            'tipe' => 'wisuda',
+            'is_active' => true,
+        ]);
+
+        $tarif = \App\Models\Sikeu\SettingTarif::create([
+            'master_biaya_id' => $masterBiaya->id,
+            'tahun_angkatan' => 2025,
+            'nominal' => 500000,
+            'semester' => 6,
+            'is_active' => true,
+        ]);
+
+        \App\Models\Sikeu\PaymentGatewayConfig::create([
+            'gateway_name' => 'midtrans',
+            'environment' => 'sandbox',
+            'is_active' => true,
+            'is_default' => true,
+            'va_fee' => 4000,
+            'vat_percent' => 0,
+            'charge_fee_to_payer' => true,
+        ]);
+
+        Passport::actingAs($this->mahasiswaUser);
+
+        $this->getJson('/api/v1/mobile/mahasiswa/sikeu/payment-channels')
+            ->assertOk()
+            ->assertJsonPath('data.bsn_admin_fee', 1500)
+            ->assertJsonPath('data.active_gateway.gateway_name', 'midtrans')
+            ->assertJsonPath('data.active_gateway.admin_fee', 4000);
+
+        $res = $this->postJson('/api/v1/mobile/mahasiswa/sikeu/buat-tagihan', [
+            'setting_tarif_ids' => [$tarif->id],
+            'bank_kode' => 'BSN',
+        ]);
+
+        $res->assertCreated()
+            ->assertJsonPath('data.virtual_account.bank_kode', 'BSN')
+            ->assertJsonPath('data.virtual_account.admin_fee', 1500)
+            ->assertJsonPath('data.virtual_account.nominal_instruksi', 500000)
+            ->assertJsonPath('data.virtual_account.total_dengan_admin', 501500);
+
+        $tagihanId = $res->json('data.tagihan_id');
+        $this->assertDatabaseHas('sikeu_detail_tagihan', [
+            'tagihan_id' => $tagihanId,
+            'master_biaya_id' => $masterBiaya->id,
+            'nominal' => 500000,
+        ]);
+    }
 }

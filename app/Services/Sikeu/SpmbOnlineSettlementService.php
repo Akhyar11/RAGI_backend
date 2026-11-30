@@ -2,6 +2,7 @@
 
 namespace App\Services\Sikeu;
 
+use App\Models\Siakad\Mahasiswa;
 use App\Models\Sikeu\DetailTagihan;
 use App\Models\Sikeu\PaymentCheckout;
 use App\Models\Sikeu\PaymentGatewayConfig;
@@ -104,7 +105,11 @@ class SpmbOnlineSettlementService
 
         return DB::transaction(function () use ($attempt, $paid, $channel, $status): array {
             $bill = $attempt->tagihan;
-            PendaftaranCalonMhs::whereKey($bill->calon_mahasiswa_id)->lockForUpdate()->firstOrFail();
+            if ($bill->calon_mahasiswa_id) {
+                PendaftaranCalonMhs::whereKey($bill->calon_mahasiswa_id)->lockForUpdate()->firstOrFail();
+            } elseif ($bill->mahasiswa_id) {
+                Mahasiswa::whereKey($bill->mahasiswa_id)->lockForUpdate()->firstOrFail();
+            }
             $bill = TagihanMahasiswa::whereKey($bill->id)->lockForUpdate()->firstOrFail();
             $attempt = PaymentCheckout::whereKey($attempt->id)->lockForUpdate()->firstOrFail();
             $transactionCode = 'SPMB-CHECKOUT-'.$attempt->id;
@@ -118,17 +123,23 @@ class SpmbOnlineSettlementService
 
                 return ['processed' => false, 'status' => $status];
             }
+            $adminFee = (float) ($attempt->admin_fee ?? 0);
+            $billPortion = max(0, (float) $attempt->amount - $adminFee);
             $remaining = (int) round(((float) $bill->total_tagihan + (float) $bill->total_denda - (float) $bill->total_potongan - (float) $bill->total_bayar) * 100);
-            if ($bill->status === 'lunas' || $remaining !== (int) round((float) $attempt->amount * 100)) {
+            if ($bill->status === 'lunas' || $remaining !== (int) round($billPortion * 100)) {
                 throw ValidationException::withMessages(['tagihan' => 'Tagihan telah berubah atau sudah dibayar melalui transaksi lain; pembayaran memerlukan rekonsiliasi.']);
             }
             $unitKas = JurnalSikeuService::resolveUnitKasUntukChannel($channel, null);
-            $amount = (float) $attempt->amount;
+            $amount = $billPortion;
             $oldBill = $bill->getOriginal();
+            $note = 'Pembayaran checkout '.$attempt->order_id;
+            if ($adminFee > 0) {
+                $note .= ' (termasuk biaya admin Rp '.number_format($adminFee, 0, ',', '.').')';
+            }
             $payment = Pembayaran::create([
                 'tagihan_id' => $bill->id, 'unit_kas_id' => $unitKas?->id, 'kode_transaksi' => $transactionCode,
                 'jumlah_bayar' => $amount, 'waktu_bayar' => now(), 'channel_bayar' => $channel, 'status' => 'success',
-                'catatan' => 'Pembayaran checkout '.$attempt->order_id,
+                'catatan' => $note,
             ]);
             if ($unitKas) {
                 $unitKas->increment('saldo_saat_ini', $amount);

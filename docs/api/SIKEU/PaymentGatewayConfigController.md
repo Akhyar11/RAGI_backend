@@ -196,7 +196,10 @@ Dokumentasi ini menjelaskan antarmuka API pengelolaan konfigurasi Payment Gatewa
     "environment": "sandbox",
     "is_active": true,
     "base_url": "http://127.0.0.1:3002",
-    "server_location": "Server Kampus (Local Bridge)"
+    "server_location": "Server Kampus (Local Bridge)",
+    "va_fee": 1500,
+    "vat_percent": 0,
+    "charge_fee_to_payer": true
 }
 ```
 
