@@ -39,6 +39,7 @@ class DatabaseSeeder extends Seeder
             \Database\Seeders\Simpeg\SimpegAnalitikSeeder::class,
             \Database\Seeders\Simpeg\SimpegMasterKategoriKebijakanSeeder::class,
             \Database\Seeders\SIPPM\SippmLogbookSeeder::class,
+            \Database\Seeders\IAM\SikeuPengajuanPegawaiDosenSeeder::class,
         ]);
     }
 }
