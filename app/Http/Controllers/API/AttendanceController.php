@@ -202,7 +202,7 @@ class AttendanceController extends Controller
         }
 
         $workingDays = $shiftTemplate
-            ? $shiftTemplate->schedules()->where('is_day_off', false)->pluck('day_of_week')->map(fn ($v) => (int) $v)->values()->all()
+            ? $shiftTemplate->days()->where('is_day_off', false)->pluck('day_of_week')->map(fn ($v) => (int) $v)->values()->all()
             : [1, 2, 3, 4, 5];
         if (empty($workingDays)) {
             $workingDays = [1, 2, 3, 4, 5];
