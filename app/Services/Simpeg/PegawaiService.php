@@ -482,13 +482,16 @@ class PegawaiService
             ]);
         }
 
-        if ($pegawai->dosen) {
-            $pegawai->dosen->update([
-                'status_aktif' => 'Tidak Aktif',
-                'is_active' => false,
-            ]);
-        }
-        return $pegawai->delete();
+        return DB::transaction(function () use ($pegawai) {
+            if ($pegawai->dosen) {
+                $pegawai->dosen->update([
+                    'status_aktif' => 'Tidak Aktif',
+                    'is_active' => false,
+                ]);
+            }
+
+            return $pegawai->delete();
+        });
     }
 
     /**
@@ -496,16 +499,29 @@ class PegawaiService
      */
     public function getClearanceStatus(Pegawai $pegawai): array
     {
+        // Kolom fisik pada sinapra_aset adalah `nama` dan `serial_number`
         $asetDipegang = Aset::where('penanggung_jawab_pegawai_id', $pegawai->id)
             ->where('status', '!=', 'dihapuskan')
-            ->get(['id', 'kode_aset', 'nama_aset', 'nomor_seri', 'status', 'kondisi']);
+            ->get(['id', 'kode_aset', 'nama', 'serial_number', 'status', 'kondisi'])
+            ->map(function (Aset $aset) {
+                $aset->setAttribute('nama_aset', $aset->nama);
+                $aset->setAttribute('nomor_seri', $aset->serial_number);
+                return $aset;
+            });
 
         $peminjamanAktif = collect();
         if ($pegawai->user_id) {
             $peminjamanAktif = PeminjamanAset::where('user_id', $pegawai->user_id)
                 ->whereIn('status', ['pending_laboran', 'pending_admin_sinapra', 'disetujui'])
-                ->with(['aset:id,kode_aset,nama_aset'])
-                ->get();
+                ->with(['aset:id,kode_aset,nama,serial_number'])
+                ->get()
+                ->map(function (PeminjamanAset $peminjaman) {
+                    if ($peminjaman->aset) {
+                        $peminjaman->aset->setAttribute('nama_aset', $peminjaman->aset->nama);
+                        $peminjaman->aset->setAttribute('nomor_seri', $peminjaman->aset->serial_number);
+                    }
+                    return $peminjaman;
+                });
         }
 
         $isCleared = $asetDipegang->isEmpty() && $peminjamanAktif->isEmpty();

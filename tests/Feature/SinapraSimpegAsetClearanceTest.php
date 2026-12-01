@@ -129,6 +129,7 @@ class SinapraSimpegAsetClearanceTest extends TestCase
             'penanggung_jawab_pegawai_id' => $this->pegawai->id,
             'kode_aset' => 'AST-CAR-001',
             'nama' => 'Mobil Operasional Innova Zenix',
+            'serial_number' => 'SN-INNOVA-001',
             'tanggal_perolehan' => '2026-01-10',
             'harga_perolehan' => 450000000,
             'kondisi' => 'baik',
@@ -141,7 +142,51 @@ class SinapraSimpegAsetClearanceTest extends TestCase
         $response2->assertStatus(200)
             ->assertJsonPath('status', 'success')
             ->assertJsonPath('data.is_cleared', false)
-            ->assertJsonPath('data.aset_dipegang_count', 1);
+            ->assertJsonPath('data.aset_dipegang_count', 1)
+            ->assertJsonPath('data.aset_dipegang.0.nama', 'Mobil Operasional Innova Zenix')
+            ->assertJsonPath('data.aset_dipegang.0.nama_aset', 'Mobil Operasional Innova Zenix')
+            ->assertJsonPath('data.aset_dipegang.0.serial_number', 'SN-INNOVA-001')
+            ->assertJsonPath('data.aset_dipegang.0.nomor_seri', 'SN-INNOVA-001');
+    }
+
+    public function test_cannot_delete_pegawai_with_active_peminjaman_aset(): void
+    {
+        $aset = Aset::create([
+            'kategori_id' => $this->kategori->id,
+            'ruangan_id' => $this->ruangan->id,
+            'kode_aset' => 'AST-PROJ-001',
+            'nama' => 'Proyektor Epson EB-X500',
+            'serial_number' => 'EP-500-XYZ',
+            'tanggal_perolehan' => '2026-01-10',
+            'harga_perolehan' => 7500000,
+            'kondisi' => 'baik',
+            'status' => 'dipinjam',
+            'is_borrowable' => true,
+        ]);
+
+        \App\Models\PeminjamanAset::create([
+            'aset_id' => $aset->id,
+            'user_id' => $this->pegawai->user_id,
+            'keperluan' => 'Seminar Akademik',
+            'tanggal_pinjam' => '2026-11-01',
+            'tanggal_kembali_rencana' => '2026-11-05',
+            'status' => 'disetujui',
+        ]);
+
+        $clearanceRes = $this->actingAs($this->admin, 'api')
+            ->getJson("/api/simpeg/pegawai/{$this->pegawai->id}/clearance");
+
+        $clearanceRes->assertStatus(200)
+            ->assertJsonPath('data.is_cleared', false)
+            ->assertJsonPath('data.peminjaman_aktif_count', 1)
+            ->assertJsonPath('data.peminjaman_aktif.0.aset.nama', 'Proyektor Epson EB-X500')
+            ->assertJsonPath('data.peminjaman_aktif.0.aset.nama_aset', 'Proyektor Epson EB-X500');
+
+        $deleteRes = $this->actingAs($this->admin, 'api')
+            ->deleteJson("/api/simpeg/pegawai/{$this->pegawai->id}");
+
+        $deleteRes->assertStatus(422)
+            ->assertJsonValidationErrors(['pegawai']);
     }
 
     public function test_cannot_deactivate_or_delete_pegawai_with_active_assets()
@@ -210,5 +255,30 @@ class SinapraSimpegAsetClearanceTest extends TestCase
             ->assertJsonPath('status', 'success');
 
         $this->assertSoftDeleted('simpeg_pegawai', ['id' => $this->pegawai->id]);
+    }
+
+    public function test_can_delete_pegawai_with_dosen_record_and_deactivate_dosen(): void
+    {
+        $dosen = \App\Models\Siakad\Dosen::create([
+            'user_id' => $this->pegawai->user_id,
+            'pegawai_id' => $this->pegawai->id,
+            'nidn' => '0411223344',
+            'nama_lengkap' => $this->pegawai->nama_lengkap,
+            'status_aktif' => 'Aktif',
+            'is_active' => true,
+        ]);
+
+        $deleteResponse = $this->actingAs($this->admin, 'api')
+            ->deleteJson("/api/simpeg/pegawai/{$this->pegawai->id}");
+
+        $deleteResponse->assertStatus(200)
+            ->assertJsonPath('status', 'success');
+
+        $this->assertSoftDeleted('simpeg_pegawai', ['id' => $this->pegawai->id]);
+        $this->assertDatabaseHas('siakad_dosen', [
+            'id' => $dosen->id,
+            'status_aktif' => 'Tidak Aktif',
+            'is_active' => false,
+        ]);
     }
 }
