@@ -73,6 +73,8 @@ class SuratTugasService
             'pencairanKas',
         ]);
 
+        $query->where('mode', $filters['mode'] ?? SuratTugas::MODE_PENGAJUAN);
+
         $canManageAll = $user->hasPermission('simpeg.surat_tugas.manage') || $user->hasPermission('simpeg.surat_tugas.approve');
 
         if (!$canManageAll) {
@@ -188,6 +190,7 @@ class SuratTugasService
             $namaRekening = $data['nama_rekening'] ?? ($pegawai?->nama_rekening ?? $pegawai?->nama_lengkap);
 
             $suratTugas = SuratTugas::create([
+                'mode' => SuratTugas::MODE_PENGAJUAN,
                 'nomor_surat' => $data['nomor_surat'] ?? null,
                 'pegawai_id' => $data['pegawai_id'],
                 'kategori_kegiatan_id' => $data['kategori_kegiatan_id'],

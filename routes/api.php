@@ -439,6 +439,15 @@ Route::middleware('auth:api')->prefix('simpeg')->group(function () {
     Route::post('surat-tugas/{id}/konfirmasi-panjar', [App\Http\Controllers\Simpeg\SuratTugasController::class, 'konfirmasiPanjar']);
     Route::delete('surat-tugas/{id}', [App\Http\Controllers\Simpeg\SuratTugasController::class, 'destroy']);
 
+    // Pelaporan Surat Tugas & LPJ (Mode Pelaporan Kegiatan Selesai)
+    Route::get('pelaporan-surat-tugas', [App\Http\Controllers\Simpeg\PelaporanSuratTugasController::class, 'index']);
+    Route::get('pelaporan-surat-tugas/{id}', [App\Http\Controllers\Simpeg\PelaporanSuratTugasController::class, 'show'])->whereNumber('id');
+    Route::post('pelaporan-surat-tugas', [App\Http\Controllers\Simpeg\PelaporanSuratTugasController::class, 'store']);
+    Route::post('pelaporan-surat-tugas/{id}', [App\Http\Controllers\Simpeg\PelaporanSuratTugasController::class, 'update'])->whereNumber('id');
+    Route::put('pelaporan-surat-tugas/{id}', [App\Http\Controllers\Simpeg\PelaporanSuratTugasController::class, 'update'])->whereNumber('id');
+    Route::post('pelaporan-surat-tugas/{id}/verifikasi', [App\Http\Controllers\Simpeg\PelaporanSuratTugasController::class, 'verify'])->whereNumber('id');
+    Route::delete('pelaporan-surat-tugas/{id}', [App\Http\Controllers\Simpeg\PelaporanSuratTugasController::class, 'destroy'])->whereNumber('id');
+
     // Izin Parsial Jam Kerja Pegawai
     Route::get('izin-kerja/masters', [App\Http\Controllers\Simpeg\IzinJamKerjaController::class, 'masters']);
     Route::get('izin-kerja', [App\Http\Controllers\Simpeg\IzinJamKerjaController::class, 'index']);

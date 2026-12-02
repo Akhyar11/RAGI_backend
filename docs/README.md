@@ -186,6 +186,7 @@
 | AttendanceApi | Spesifikasi teknis integrasi & sinkronisasi SIMPEG | [docs/api/SIMPEG/ATTENDANCE_API.md](api/SIMPEG/ATTENDANCE_API.md) |
 | KompetensiController | Kompetensi dosen: Sertifikasi dosen, riwayat tes kemampuan, & pelatihan/diklat | [docs/api/SIMPEG/KompetensiController.md](api/SIMPEG/KompetensiController.md) |
 | SuratTugasController | Surat tugas dinas luar, armada/driver, tim rombongan, persetujuan, auto-presensi, & LPJ | [docs/api/SIMPEG/SuratTugasController.md](api/SIMPEG/SuratTugasController.md) |
+| PelaporanSuratTugasController | Pelaporan kegiatan surat tugas selesai, anggota tim (dosen/tendik), upload LPJ, & verifikasi Admin SIMPEG | [docs/api/SIMPEG/PelaporanSuratTugasController.md](api/SIMPEG/PelaporanSuratTugasController.md) |
 | IzinJamKerjaController | Izin parsial jam kerja (keluar kantor, datang terlambat, pulang awal) & integrasi presensi | [docs/api/SIMPEG/IzinJamKerjaController.md](api/SIMPEG/IzinJamKerjaController.md) |
 | SkPegawaiController | Arsip & pelaporan SK mandiri dosen/tendik serta verifikasi dokumen SDM | [docs/api/SIMPEG/SkPegawaiController.md](api/SIMPEG/SkPegawaiController.md) |
 | TandaTanganController | Master tanda tangan digital pegawai & pejabat approver (Private Storage & Signed URL) | [docs/api/SIMPEG/TandaTanganController.md](api/SIMPEG/TandaTanganController.md) |

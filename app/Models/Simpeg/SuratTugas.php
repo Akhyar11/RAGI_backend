@@ -12,7 +12,15 @@ class SuratTugas extends Model
 
     protected $table = 'simpeg_surat_tugas';
 
+    public const MODE_PENGAJUAN = 'pengajuan';
+    public const MODE_PELAPORAN = 'pelaporan';
+
+    public const STATUS_PELAPORAN_MENUNGGU = 'menunggu_verifikasi';
+    public const STATUS_PELAPORAN_SELESAI = 'selesai';
+    public const STATUS_PELAPORAN_DITOLAK = 'ditolak';
+
     protected $fillable = [
+        'mode',
         'nomor_surat',
         'pegawai_id',
         'kategori_kegiatan_id',
