@@ -345,4 +345,40 @@ class SpmbPendaftaranImportTest extends TestCase
         $this->assertSame(['202720002'], $numbers('gelombang_id='.$gelB->id));
         $this->assertCount(2, $numbers(''));
     }
+
+    public function test_export_uses_import_format_and_can_be_reimported(): void
+    {
+        $this->actingAs($this->admin, 'api')->postJson('/api/spmb/pendaftaran/import', ['file' => $this->upload([
+            $this->row(),
+            $this->row([1 => 202720002, 8 => 'lindalva@test.com', 2 => 'LINDALVA', 17 => 'D4/S1 Terapan-Produksi Media', 25 => 'Belum Membayar']),
+        ])])->assertStatus(201);
+
+        $response = $this->actingAs($this->admin, 'api')->get('/api/spmb/pendaftaran/export?search=LINDALVA');
+        $response->assertOk();
+        $path = $response->baseResponse->getFile()->getPathname();
+        $sheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet();
+
+        $this->assertSame(self::HEADERS, array_slice($sheet->rangeToArray('A3:AA3', null, true, false)[0], 0, 27));
+        $this->assertSame('202720002', (string) $sheet->getCell('B4')->getValue());
+        $this->assertSame('D4-Produksi Media', $sheet->getCell('R4')->getValue());
+        $this->assertSame('Belum Membayar', $sheet->getCell('Z4')->getValue());
+        $this->assertNull($sheet->getCell('B5')->getValue());
+
+        // Semua data (tanpa filter), lalu diimpor ulang: seluruh baris valid kecuali duplikat.
+        $all = $this->actingAs($this->admin, 'api')->get('/api/spmb/pendaftaran/export')->assertOk();
+        $file = new UploadedFile($all->baseResponse->getFile()->getPathname(), 'export.xlsx', null, null, true);
+        $preview = $this->actingAs($this->admin, 'api')
+            ->postJson('/api/spmb/pendaftaran/import/preview', ['file' => $file])->assertOk();
+        $preview->assertJsonPath('data.summary.total', 2);
+        $this->assertStringContainsString('sudah terdaftar', implode(' ', $preview->json('data.rows.0.errors')));
+    }
+
+    public function test_non_admin_cannot_export(): void
+    {
+        $user = User::create([
+            'username' => 'biasa2', 'email' => 'biasa2@test.com',
+            'password' => bcrypt('x'), 'is_active' => true, 'is_verified' => true,
+        ]);
+        $this->actingAs($user, 'api')->getJson('/api/spmb/pendaftaran/export')->assertStatus(403);
+    }
 }

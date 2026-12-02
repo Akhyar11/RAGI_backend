@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -108,6 +109,110 @@ class SpmbPendaftaranImportService
         $book->setActiveSheetIndex(0);
 
         $path = tempnam(sys_get_temp_dir(), 'tpl').'.xlsx';
+        (new Xlsx($book))->save($path);
+
+        return $path;
+    }
+
+    /**
+     * Ekspor pendaftar ke .xlsx berformat sama dengan template import (header baris 3, data mulai baris 4).
+     * Mengembalikan path file sementara.
+     *
+     * @param  array<string,mixed>  $filters
+     */
+    public function buildExport(array $filters, string $orderBy = 'created_at', string $orderDir = 'desc'): string
+    {
+        $allowedOrder = ['created_at', 'no_pendaftaran', 'nama_lengkap', 'status', 'status_pembayaran'];
+        $orderBy = in_array($orderBy, $allowedOrder, true) ? $orderBy : 'created_at';
+        $orderDir = strtolower($orderDir) === 'asc' ? 'asc' : 'desc';
+
+        $book = new Spreadsheet;
+        $sheet = $book->getActiveSheet()->setTitle('Data Pendaftar');
+        $sheet->setCellValue('A1', 'DATA PENDAFTARAN');
+        $sheet->fromArray(self::TEMPLATE_HEADERS, null, 'A3');
+        $sheet->getStyle('A3:AA3')->getFont()->setBold(true);
+        $sheet->freezePane('A4');
+
+        $textColumns = ['B', 'H', 'L', 'Q']; // No.Daftar, Telp/HP, Telp. Ortu, Tahun Lulus: jaga angka 0 di depan
+        $dateColumns = ['E', 'W'];
+        $rowNo = 4;
+        $no = 1;
+
+        PendaftaranCalonMhs::query()
+            ->with(['programStudi:id,nama,jenjang', 'user:id,email'])
+            ->filterDaftar($filters)
+            ->orderBy($orderBy, $orderDir)
+            ->orderBy('id')
+            ->chunk(500, function ($chunk) use ($sheet, &$rowNo, &$no, $textColumns, $dateColumns) {
+                foreach ($chunk as $p) {
+                    $import = is_array($p->data_import) ? $p->data_import : [];
+                    $prodi = $p->programStudi
+                        ? trim((string) $p->programStudi->jenjang).'-'.trim((string) $p->programStudi->nama)
+                        : '';
+                    $lunas = $p->status_pembayaran === PendaftaranCalonMhs::STATUS_PEMBAYARAN_LUNAS;
+                    $validasi = $lunas
+                        ? 'Sudah Membayar'
+                        : (($import['validasi_pembayaran'] ?? null) && mb_strtolower((string) $import['validasi_pembayaran']) !== self::LABEL_SUDAH_MEMBAYAR
+                            ? $import['validasi_pembayaran']
+                            : 'Belum Membayar');
+
+                    $values = [
+                        'A' => $no++,
+                        'B' => $p->no_pendaftaran,
+                        'C' => $p->nama_lengkap,
+                        'D' => $p->tempat_lahir,
+                        'E' => $p->tanggal_lahir,
+                        'F' => $p->jenis_kelamin,
+                        'G' => $p->alamat,
+                        'H' => $p->no_hp,
+                        'I' => $p->user?->email,
+                        'J' => $p->nama_ortu,
+                        'K' => $p->alamat_ortu,
+                        'L' => $p->telp_ortu,
+                        'M' => $p->pekerjaan_ortu,
+                        'N' => $p->asal_sekolah,
+                        'O' => $p->alamat_sekolah,
+                        'P' => $p->jurusan_sekolah,
+                        'Q' => $p->tahun_lulus,
+                        'R' => $prodi,
+                        'S' => $import['kelas'] ?? null,
+                        'T' => $p->info_daftar,
+                        'U' => $p->ket_info_daftar,
+                        'V' => $import['mode_daftar'] ?? null,
+                        'W' => $import['tanggal_daftar'] ?? $p->created_at,
+                        'X' => $import['bayar_pendaftaran'] ?? null,
+                        'Y' => $import['keterangan_seleksi'] ?? null,
+                        'Z' => $validasi,
+                        'AA' => $import['beasiswa'] ?? null,
+                    ];
+
+                    foreach ($values as $col => $value) {
+                        $cell = $col.$rowNo;
+                        if ($value === null || $value === '') {
+                            continue;
+                        }
+                        if (in_array($col, $dateColumns, true)) {
+                            try {
+                                $sheet->setCellValue($cell, ExcelDate::PHPToExcel(Carbon::parse($value)));
+                                $sheet->getStyle($cell)->getNumberFormat()->setFormatCode('dd-mm-yyyy');
+                            } catch (Throwable) {
+                                // tanggal tidak terbaca: kosongkan
+                            }
+                        } elseif (in_array($col, $textColumns, true)) {
+                            $sheet->setCellValueExplicit($cell, (string) $value, DataType::TYPE_STRING);
+                        } else {
+                            $sheet->setCellValue($cell, $value instanceof \Stringable ? (string) $value : $value);
+                        }
+                    }
+                    $rowNo++;
+                }
+            });
+
+        foreach (array_merge(range('A', 'Z'), ['AA']) as $col) {
+            $sheet->getColumnDimension($col)->setAutoSize(true);
+        }
+
+        $path = tempnam(sys_get_temp_dir(), 'exp').'.xlsx';
         (new Xlsx($book))->save($path);
 
         return $path;

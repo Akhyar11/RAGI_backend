@@ -1,6 +1,6 @@
 # PendaftaranImportController
 
-> **Modul**: SPMB / **Base URL**: `/api/spmb` / **Autentikasi**: Bearer Token / **Dibuat/Diperbarui**: 2026-11-26
+> **Modul**: SPMB / **Base URL**: `/api/spmb` / **Autentikasi**: Bearer Token / **Dibuat/Diperbarui**: 2026-12-01
 
 Import data pendaftar dari file Excel sistem lama (format "DATA PENDAFTARAN ANGKATAN ..."). Dua langkah: **preview** (validasi saja, tidak menyimpan) lalu **import** (menyimpan baris valid). File yang sama dikirim pada kedua langkah; server tidak menyimpan file.
 
@@ -11,6 +11,7 @@ Import data pendaftar dari file Excel sistem lama (format "DATA PENDAFTARAN ANGK
 | GET | `/api/spmb/pendaftaran/import/template` | Mengunduh template Excel kosong (sheet data + sheet petunjuk) | Bearer Token (`spmb.manage`) |
 | POST | `/api/spmb/pendaftaran/import/preview` | Validasi seluruh baris tanpa menyimpan | Bearer Token (`spmb.manage`) |
 | POST | `/api/spmb/pendaftaran/import` | Menyimpan baris valid beserta akun login | Bearer Token (`spmb.manage`) |
+| GET | `/api/spmb/pendaftaran/export` | Mengekspor seluruh pendaftar ke Excel dengan format yang sama seperti template import | Bearer Token (`spmb.manage`) |
 
 ## Headers
 
@@ -200,6 +201,47 @@ Menyimpan baris valid dan membuat akun `calon_mhs` per pendaftar. Baris bermasal
       "File Excel wajib diunggah."
     ]
   }
+}
+~~~
+
+## [GET] `/api/spmb/pendaftaran/export`
+
+Mengekspor seluruh pendaftar yang cocok dengan filter (bukan hanya satu halaman) ke `data-pendaftar-<YYYYmmdd-His>.xlsx`. Format sama dengan template import (judul baris 1, header baris 3, data mulai baris 4, urutan kolom sama) sehingga hasil ekspor dapat diimpor ulang. Setiap ekspor dicatat di audit log (`pendaftaran_export`).
+
+### Query Parameters
+
+| Param | Tipe | Wajib | Keterangan |
+|---|---|---|---|
+| `search` | string | ❌ | Cari nama / no. pendaftaran / email |
+| `status` | string | ❌ | Filter status pendaftaran |
+| `status_pembayaran` | string | ❌ | Filter status pembayaran |
+| `gelombang_id` | integer | ❌ | Filter gelombang |
+| `jalur_masuk_id` | integer | ❌ | Filter jalur masuk |
+| `referral_code` | string | ❌ | Filter kode referral |
+| `order_by` | string | ❌ | Kolom pengurutan, default `created_at` |
+| `order_dir` | string | ❌ | `asc` / `desc`, default `desc` |
+
+### Response 200
+
+Berkas biner `.xlsx` dengan header `Content-Disposition: attachment; filename=data-pendaftar-<timestamp>.xlsx` dan `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`.
+
+Pemetaan balik: `Program Studi` = `<jenjang>-<nama prodi>`; `Validasi Pembayaran` = "Sudah Membayar" bila `status_pembayaran` = `lunas`, selain itu nilai asli di `data_import` atau "Belum Membayar".
+
+### Response 401
+
+~~~json
+{
+  "status": "error",
+  "message": "Token tidak valid atau sesi telah berakhir."
+}
+~~~
+
+### Response 403
+
+~~~json
+{
+  "status": "error",
+  "message": "Akses ditolak."
 }
 ~~~
 

@@ -6,6 +6,7 @@ use App\Models\Arsip\RequestNomorSurat;
 use App\Models\User;
 use App\Services\Storage\FileStorageService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -221,6 +222,53 @@ class PendaftaranCalonMhs extends Model
     public function konversi()
     {
         return $this->hasOne(KonversiMahasiswa::class, 'pendaftaran_id');
+    }
+
+    /**
+     * Filter daftar pendaftar; dipakai bersama oleh list dan export agar hasilnya konsisten.
+     *
+     * @param  array<string,mixed>  $f
+     */
+    public function scopeFilterDaftar(Builder $query, array $f): Builder
+    {
+        $filled = fn (string $key) => isset($f[$key]) && $f[$key] !== '' && $f[$key] !== null;
+
+        if ($filled('status')) {
+            $query->where('status', $f['status']);
+        }
+        if ($filled('status_pembayaran')) {
+            $query->where('status_pembayaran', $f['status_pembayaran']);
+        }
+        if ($filled('gelombang_id')) {
+            $query->where('gelombang_id', $f['gelombang_id']);
+        }
+        if ($filled('jalur_masuk_id')) {
+            // Jalur pendaftar; data lama tanpa jalur sendiri mengikuti jalur gelombangnya.
+            $jalurId = (int) $f['jalur_masuk_id'];
+            $query->where(function ($q) use ($jalurId) {
+                $q->where('jalur_masuk_id', $jalurId)
+                    ->orWhere(fn ($legacy) => $legacy->whereNull('jalur_masuk_id')
+                        ->whereHas('gelombangPenerimaan', fn ($g) => $g->untukJalur($jalurId)));
+            });
+        }
+        if ($filled('referral_code')) {
+            $query->where('used_referral_code', 'like', '%'.$f['referral_code'].'%');
+        }
+        if ($filled('search')) {
+            $search = $f['search'];
+            $query->where(function ($q) use ($search) {
+                $q->where('nama_lengkap', 'like', "%{$search}%")
+                    ->orWhere('no_pendaftaran', 'like', "%{$search}%")
+                    ->orWhere('nik', 'like', "%{$search}%")
+                    ->orWhere('nomor_paspor', 'like', "%{$search}%")
+                    ->orWhereHas('user', function ($uq) use ($search) {
+                        $uq->where('email', 'like', "%{$search}%")
+                            ->orWhere('username', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        return $query;
     }
 
     public function programStudi()

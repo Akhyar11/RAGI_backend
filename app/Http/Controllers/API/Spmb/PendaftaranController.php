@@ -43,51 +43,9 @@ class PendaftaranController extends Controller
             'user'
         ]);
 
-        // Filter by Status Pendaftaran
-        if ($request->filled('status')) {
-            $query->where('status', $request->status);
-        }
-
-        // Filter by Status Pembayaran
-        if ($request->filled('status_pembayaran')) {
-            $query->where('status_pembayaran', $request->status_pembayaran);
-        }
-
-        // Filter by Gelombang
-        if ($request->filled('gelombang_id')) {
-            $query->where('gelombang_id', $request->gelombang_id);
-        }
-
-        // Filter by Jalur Masuk (mengikuti jalur pada gelombang pendaftar)
-        if ($request->filled('jalur_masuk_id')) {
-            // Jalur pendaftar; data lama tanpa jalur sendiri mengikuti jalur gelombangnya.
-            $jalurId = $request->integer('jalur_masuk_id');
-            $query->where(function ($q) use ($jalurId) {
-                $q->where('jalur_masuk_id', $jalurId)
-                    ->orWhere(fn ($legacy) => $legacy->whereNull('jalur_masuk_id')
-                        ->whereHas('gelombangPenerimaan', fn ($g) => $g->untukJalur($jalurId)));
-            });
-        }
-
-        // Filter by Kode Referral
-        if ($request->filled('referral_code')) {
-            $query->where('used_referral_code', 'like', '%' . $request->input('referral_code') . '%');
-        }
-
-        // Search by Nama Lengkap, No Pendaftaran, NIK, passport, or User Account
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function($q) use ($search) {
-                $q->where('nama_lengkap', 'like', "%{$search}%")
-                  ->orWhere('no_pendaftaran', 'like', "%{$search}%")
-                  ->orWhere('nik', 'like', "%{$search}%")
-                  ->orWhere('nomor_paspor', 'like', "%{$search}%")
-                  ->orWhereHas('user', function($uq) use ($search) {
-                      $uq->where('email', 'like', "%{$search}%")
-                         ->orWhere('username', 'like', "%{$search}%");
-                  });
-            });
-        }
+        $query->filterDaftar($request->only([
+            'status', 'status_pembayaran', 'gelombang_id', 'jalur_masuk_id', 'referral_code', 'search',
+        ]));
 
         // Sorting
         $orderBy = $request->input('order_by', 'created_at');

@@ -45,6 +45,8 @@ Route::delete('gelombang/{id}', [MasterSpmbController::class, 'destroyGelombang'
 // Pendaftaran SPMB
 Route::middleware('can:spmb.manage')->get('pendaftaran', [PendaftaranController::class, 'index']);
 
+Route::middleware('can:spmb.manage')->get('pendaftaran/export', [PendaftaranImportController::class, 'export']);
+
 // Calon Mahasiswa specific routes must be before {id} param route
 Route::get('pendaftaran/me', [CalonMahasiswaController::class, 'myPendaftaran']);
 Route::post('pendaftaran/biodata', [CalonMahasiswaController::class, 'storeBiodata']);
