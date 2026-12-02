@@ -16,6 +16,7 @@ Dokumentasi API untuk referensi master SPMB meliputi tahun akademik, jalur penda
 | PUT | `/api/spmb/jalur/{id}` | Memperbarui jalur masuk | ✅ `spmb.manage` |
 | GET | `/api/spmb/master/gelombang` | Mendapatkan daftar gelombang penerimaan berpaginasi | ✅ Admin / Staff |
 | GET | `/api/spmb/gelombang/resolve` | Menentukan gelombang (otomatis/pilih/tidak tersedia) untuk jalur yang dipilih | ✅ Admin SPMB / Calon Mhs |
+| GET | `/api/spmb/gelombang/prodi-tersedia` | Program studi yang punya gelombang aktif untuk jalur terpilih | ✅ Admin SPMB / Calon Mhs |
 | GET | `/api/spmb/master/gelombang/{id}` | Mendapatkan detail informasi gelombang penerimaan | ✅ Admin / Staff |
 | POST | `/api/spmb/master/gelombang` | Membuat gelombang penerimaan baru | ✅ Admin / Staff |
 | PUT | `/api/spmb/master/gelombang/{id}` | Memperbarui gelombang penerimaan | ✅ Admin / Staff |
@@ -324,6 +325,8 @@ Dokumentasi API untuk referensi master SPMB meliputi tahun akademik, jalur penda
 | `search` | string | - | Pencarian kata kunci pada nama gelombang |
 | `nama` | string | - | Filter spesifik berdasarkan nama gelombang |
 | `jalur_masuk_id` | integer | - | Filter gelombang yang dipetakan ke jalur ini (salah satu jalurnya) |
+| `program_studi_id` | integer | - | Filter gelombang yang dipetakan ke prodi ini |
+| `sort_dir` | string | `desc` | Alias `sort_order` (diutamakan bila keduanya dikirim) |
 | `umum` | boolean | - | `true` hanya menampilkan gelombang umum (tidak dipetakan ke jalur) |
 | `tanggal_buka` | string | - | Filter periode tanggal buka minimal (format `MM-DD`) |
 | `tanggal_tutup` | string | - | Filter periode tanggal tutup maksimal (format `MM-DD`) |
@@ -421,6 +424,7 @@ Dokumentasi API untuk referensi master SPMB meliputi tahun akademik, jalur penda
 | Parameter | Type | Wajib | Deskripsi |
 |---|---|---|---|
 | `jalur_masuk_id` | integer | ✅ | ID jalur pendaftaran yang dipilih |
+| `program_studi_id` | integer | - | ID prodi pilihan 1. Prioritas: gelombang cocok jalur+prodi, lalu jalur saja, prodi saja, umum |
 | `konteks` | string | - | `manual` (default; hanya status `aktif`) atau `online` (status `aktif` dan sedang dalam periode buka) |
 
 ### Nilai `mode`
@@ -669,6 +673,7 @@ Tidak berlaku: jalur yang tidak ditemukan menghasilkan 422 pada `jalur_masuk_id`
 {
     "jalur_masuk_ids": "array<integer>, nullable, tiap id exists:spmb_jalur_masuk,id dan unik (kosong/tidak dikirim = gelombang umum untuk semua jalur; pilihan ganda)",
     "jalur_masuk_id": "integer, nullable (lama; dilipat ke jalur_masuk_ids)",
+    "program_studi_ids": "array<integer>, nullable, tiap id exists:siakad_program_studi,id (kosong = semua prodi; pada PUT hanya diubah bila dikirim)",
     "nama": "string, required",
     "tanggal_buka": "string, required (MM-DD; recurring annual period)",
     "tanggal_tutup": "string, required (MM-DD; recurring annual period)",
@@ -827,6 +832,7 @@ Id jalur yang tidak dikenal menghasilkan 422:
 {
     "jalur_masuk_ids": "array<integer>, nullable, tiap id exists:spmb_jalur_masuk,id dan unik (kosong/tidak dikirim = gelombang umum untuk semua jalur; pilihan ganda)",
     "jalur_masuk_id": "integer, nullable (lama; dilipat ke jalur_masuk_ids)",
+    "program_studi_ids": "array<integer>, nullable, tiap id exists:siakad_program_studi,id (kosong = semua prodi; pada PUT hanya diubah bila dikirim)",
     "nama": "string, required",
     "tanggal_buka": "string, required (MM-DD; recurring annual period)",
     "tanggal_tutup": "string, required (MM-DD; recurring annual period)",
@@ -1061,3 +1067,22 @@ Id jalur yang tidak dikenal menghasilkan 422:
 ---
 
 > **Catatan Keamanan:** Seluruh operasi referensi master SPMB dilindungi oleh autentikasi Sanctum dan otorisasi berbasis peran. Password dan kredensial sensitif pengguna tidak pernah disertakan dalam respons API. Penghapusan dan perubahan status mengikuti aturan integritas referensial dan soft delete pada data transaksional pendaftar aktif.
+
+## Program studi pada gelombang (diperbarui 2026-12-02)
+
+List dan detail gelombang menyertakan `daftar_prodi[]` dan `program_studi_ids[]`; daftar kosong berarti semua prodi. Aturannya sama dengan jalur masuk.
+
+## [GET] /api/spmb/gelombang/prodi-tersedia
+
+Header: `Authorization: Bearer {token}`, `Accept: application/json`. Akses: `spmb.manage` atau role calon mahasiswa.
+
+| Query | Tipe | Wajib | Deskripsi |
+|---|---|---|---|
+| `jalur_masuk_id` | integer | Ya | Jalur yang dipilih |
+| `konteks` | string | Tidak | `manual` (default) atau `online` |
+
+```json
+{"status":"success","message":"Program studi untuk jalur berhasil dimuat.","data":{"semua":false,"program_studi_ids":[1,3]}}
+```
+
+`semua: true` berarti ada gelombang tanpa pembatasan prodi. Error: 401, 403, 422 (`jalur_masuk_id`).

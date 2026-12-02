@@ -98,15 +98,15 @@ class SpmbPaymentChannelsTest extends TestCase
         $this->grant('spmb.manage');
         $path = JalurMasuk::create(['kode' => fake()->unique()->lexify('J????'), 'nama' => fake()->sentence(2)]);
         $payload = [
-            'kode' => 'SCOPE17000', 'nama' => 'Target biaya terbatas', 'tipe_diskon' => 'total_tetap',
-            'nilai' => 17000, 'maksimum_potongan' => null, 'batas_penggunaan' => 5,
+            'kode' => 'SCOPE17000', 'nama' => 'Target biaya terbatas', 'batas_penggunaan' => 5,
+            'items' => [['komponen_biaya_id' => MasterKomponenBiaya::create(['kode' => 'SCOPE', 'nama' => 'Biaya'])->id, 'tipe_diskon' => 'total_tetap', 'nilai' => 17000]],
             'berlaku_mulai' => null, 'berlaku_sampai' => null, 'is_active' => true,
             'jalur_masuk_ids' => [$path->id],
         ];
 
         $created = $this->postJson('/api/spmb/master/kode-diskon', $payload)
             ->assertCreated()
-            ->assertJsonPath('data.tipe_diskon', 'total_tetap')
+            ->assertJsonPath('data.items.0.tipe_diskon', 'total_tetap')
             ->assertJsonPath('data.jalur_masuk.0.id', $path->id);
         $couponId = $created->json('data.id');
         $this->assertDatabaseHas('spmb_kode_diskon_jalur_masuk', ['kode_diskon_id' => $couponId, 'jalur_masuk_id' => $path->id]);
@@ -502,9 +502,9 @@ class SpmbPaymentChannelsTest extends TestCase
             'nominal' => 250000, 'dibebankan_saat_pendaftaran' => true, 'berlaku_diskon' => false,
         ]);
         $coupon = SpmbKodeDiskon::create([
-            'kode' => 'TARGET17000', 'nama' => 'Biaya pendaftaran tetap', 'tipe_diskon' => 'total_tetap',
-            'nilai' => 17000, 'maksimum_potongan' => null, 'batas_penggunaan' => 1, 'is_active' => true,
+            'kode' => 'TARGET17000', 'nama' => 'Biaya pendaftaran tetap', 'batas_penggunaan' => 1, 'is_active' => true,
         ]);
+        $coupon->items()->create(['komponen_biaya_id' => $component->id, 'tipe_diskon' => 'total_tetap', 'nilai' => 17000]);
 
         $this->postJson('/api/spmb/pendaftaran/biodata', [
             'nama_lengkap' => $this->application->nama_lengkap,
@@ -544,8 +544,7 @@ class SpmbPaymentChannelsTest extends TestCase
         $path = $this->application->gelombangPenerimaan->jalurMasuk;
         $otherPath = JalurMasuk::create(['kode' => fake()->unique()->lexify('J????'), 'nama' => fake()->sentence(2)]);
         $coupon = SpmbKodeDiskon::create([
-            'kode' => 'SCOPED', 'nama' => 'Kode terbatas', 'tipe_diskon' => 'nominal',
-            'nilai' => 1000, 'is_active' => true,
+            'kode' => 'SCOPED', 'nama' => 'Kode terbatas', 'is_active' => true,
         ]);
         $coupon->jalurMasuk()->attach($otherPath->id);
 
@@ -579,10 +578,8 @@ class SpmbPaymentChannelsTest extends TestCase
             'master_biaya_id' => $master->id, 'komponen_biaya_id' => $component->id,
             'nominal' => 12000, 'dibebankan_saat_pendaftaran' => true, 'berlaku_diskon' => false,
         ]);
-        SpmbKodeDiskon::create([
-            'kode' => 'TARGET17000', 'nama' => 'Target biaya pendaftaran', 'tipe_diskon' => 'total_tetap',
-            'nilai' => 17000, 'is_active' => true,
-        ]);
+        SpmbKodeDiskon::create(['kode' => 'TARGET17000', 'nama' => 'Target biaya pendaftaran', 'is_active' => true])
+            ->items()->create(['komponen_biaya_id' => $component->id, 'tipe_diskon' => 'total_tetap', 'nilai' => 17000]);
 
         $this->postJson('/api/spmb/pendaftaran/terbitkan-tagihan', ['kode_diskon' => 'TARGET17000'])->assertCreated();
         $invoice = TagihanMahasiswa::where('calon_mahasiswa_id', $this->application->id)->firstOrFail();
@@ -608,9 +605,9 @@ class SpmbPaymentChannelsTest extends TestCase
             'nominal' => 250000, 'dibebankan_saat_pendaftaran' => true, 'berlaku_diskon' => false,
         ]);
         $coupon = SpmbKodeDiskon::create([
-            'kode' => 'ROLLBACK', 'nama' => 'Rollback invoice', 'tipe_diskon' => 'nominal',
-            'nilai' => 10000, 'batas_penggunaan' => 1, 'is_active' => true,
+            'kode' => 'ROLLBACK', 'nama' => 'Rollback invoice', 'batas_penggunaan' => 1, 'is_active' => true,
         ]);
+        $coupon->items()->create(['komponen_biaya_id' => $component->id, 'tipe_diskon' => 'nominal', 'nilai' => 10000]);
         $this->midtrans->update(['is_active' => false]);
         $this->postJson('/api/spmb/pendaftaran/biodata', [
             'nama_lengkap' => $this->application->nama_lengkap, 'kode_diskon' => 'ROLLBACK',

@@ -92,6 +92,7 @@ class SpmbPendaftaranService
                 $pendaftaran->gelombang_id ? GelombangPenerimaan::query()->find($pendaftaran->gelombang_id) : null,
                 $pendaftaran->jalur_masuk_id ? (int) $pendaftaran->jalur_masuk_id : null,
                 'gelombang_id',
+                $pendaftaran->program_studi_id ? (int) $pendaftaran->program_studi_id : null,
             );
             $pendaftaran->save();
             $new = $pendaftaran->getChanges();
@@ -372,7 +373,11 @@ class SpmbPendaftaranService
                 $resolver = app(SpmbGelombangResolver::class);
                 // Jalur dipilih lebih dulu; gelombang otomatis bila hanya ada satu yang cocok.
                 if (! empty($validated['jalur_masuk_id']) && empty($validated['gelombang_id'])) {
-                    $resolved = $resolver->forJalur((int) $validated['jalur_masuk_id'], true);
+                    $resolved = $resolver->forJalur(
+                        (int) $validated['jalur_masuk_id'],
+                        true,
+                        ! empty($validated['program_studi_id']) ? (int) $validated['program_studi_id'] : null,
+                    );
                     if ($resolved['mode'] === SpmbGelombangResolver::MODE_OTOMATIS) {
                         $validated['gelombang_id'] = $resolved['gelombang']->id;
                     }
@@ -382,6 +387,17 @@ class SpmbPendaftaranService
                     $validated['jalur_masuk_id'] = GelombangPenerimaan::query()
                         ->find($validated['gelombang_id'])?->singleJalurId();
                 }
+            }
+
+            // Prodi pilihan 1 harus diizinkan gelombang, termasuk saat gelombang sudah terkunci.
+            if (! empty($validated['program_studi_id'])) {
+                $gelombangId = $validated['gelombang_id'] ?? $existing?->gelombang_id;
+                app(SpmbGelombangResolver::class)->assertCompatible(
+                    $gelombangId ? GelombangPenerimaan::query()->find($gelombangId) : null,
+                    null,
+                    'program_studi_id',
+                    (int) $validated['program_studi_id'],
+                );
             }
 
             // Sanitasi input: jika nik kosong string, jadikan null agar tidak memicu duplikat unique key

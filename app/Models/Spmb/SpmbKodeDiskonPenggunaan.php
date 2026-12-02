@@ -15,6 +15,7 @@ class SpmbKodeDiskonPenggunaan extends Model
         'kode_diskon',
         'subtotal_komponen',
         'nominal_diskon',
+        'aturan',
         'tagihan_id',
         'digunakan_at',
     ];
@@ -22,6 +23,7 @@ class SpmbKodeDiskonPenggunaan extends Model
     protected $casts = [
         'subtotal_komponen' => 'decimal:2',
         'nominal_diskon' => 'decimal:2',
+        'aturan' => 'array',
         'digunakan_at' => 'datetime',
     ];
 

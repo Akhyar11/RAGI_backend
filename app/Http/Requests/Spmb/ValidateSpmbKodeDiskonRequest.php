@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Spmb;
 
+use App\Models\Role;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
 
@@ -14,9 +15,13 @@ class ValidateSpmbKodeDiskonRequest extends FormRequest
         }
     }
 
+    /** Calon mahasiswa yang sedang mendaftar, atau pemegang izin pendaftaran. */
     public function authorize(): bool
     {
-        return (bool) $this->user()?->hasPermission('spmb.pendaftaran.create');
+        $user = $this->user();
+
+        return $user !== null
+            && ($user->hasPermission('spmb.manage') || $user->hasPermission('spmb.pendaftaran.create') || $user->hasRole(Role::SLUG_CALON_MAHASISWA));
     }
 
     public function rules(): array

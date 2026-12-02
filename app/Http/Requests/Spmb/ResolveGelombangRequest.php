@@ -22,6 +22,7 @@ class ResolveGelombangRequest extends FormRequest
     {
         return [
             'jalur_masuk_id' => ['required', 'integer', 'exists:spmb_jalur_masuk,id'],
+            'program_studi_id' => ['sometimes', 'nullable', 'integer', 'exists:siakad_program_studi,id'],
             'konteks' => ['sometimes', Rule::in([SpmbGelombangResolver::KONTEKS_MANUAL, SpmbGelombangResolver::KONTEKS_ONLINE])],
         ];
     }

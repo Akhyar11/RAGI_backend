@@ -41,17 +41,17 @@
 
 | Controller | Deskripsi | Dokumen |
 |---|---|---|
-| MasterSpmbController | Master referensi SPMB (Tahun Akademik, Jalur, Gelombang, Opsi, Rincian Beban Pendaftaran) | [docs/api/SPMB/MasterSpmbController.md](api/SPMB/MasterSpmbController.md) |
+| MasterSpmbController | Master referensi SPMB (Tahun Akademik, Jalur, Gelombang per jalur & prodi termasuk `gelombang/prodi-tersedia`, Opsi, Rincian Beban Pendaftaran) | [docs/api/SPMB/MasterSpmbController.md](api/SPMB/MasterSpmbController.md) |
 | SpmbKuotaProdiController | Manajemen kuota penerimaan calon mahasiswa baru per program studi | [docs/api/SPMB/SpmbKuotaProdiController.md](api/SPMB/SpmbKuotaProdiController.md) |
 | MasterBiayaSpmbController | Master biaya SPMB per jalur masuk & program studi | [docs/api/SPMB/MasterBiayaSpmbController.md](api/SPMB/MasterBiayaSpmbController.md) |
-| SpmbKodeDiskonController | CRUD kode diskon dengan scope jalur masuk, target total biaya, dan preview kupon pendaftaran | [docs/api/SPMB/SpmbKodeDiskonController.md](api/SPMB/SpmbKodeDiskonController.md) |
+| SpmbKodeDiskonController | Kode diskon per komponen biaya dengan scope jalur masuk & program studi, serta pratinjau | [docs/api/SPMB/SpmbKodeDiskonController.md](api/SPMB/SpmbKodeDiskonController.md) |
 | TarifUktSpmbController (DIHAPUS) | Pengganti: MasterBiayaSpmbController (beban pendaftaran/daftar ulang) | [docs/api/SPMB/TarifUktSpmbController.md](api/SPMB/TarifUktSpmbController.md) |
 | CalonMahasiswaController | Draft biodata, penerbitan invoice/klaim diskon transaksional, berkas dan status pembayaran calon | [docs/api/SPMB/CalonMahasiswaController.md](api/SPMB/CalonMahasiswaController.md) |
 | PendaftaranController | Data pendaftar admin SPMB: daftar, detail (termasuk ringkasan pembayaran daftar ulang), verifikasi berkas & status, sinkronisasi API eksternal | [docs/api/SPMB/PendaftaranController.md](api/SPMB/PendaftaranController.md) |
 | PendaftaranManualController | Input pendaftaran dari formulir kertas, akun calon otomatis, referral berbasis pilihan user, daftar pihak ketiga, dan bukti transfer privat | [docs/api/SPMB/PendaftaranManualController.md](api/SPMB/PendaftaranManualController.md) |
 | PendaftaranImportController | Import pendaftar dari Excel legacy (template, preview, simpan) beserta pembuatan akun calon, serta ekspor pendaftar dalam format import | [docs/api/SPMB/PendaftaranImportController.md](api/SPMB/PendaftaranImportController.md) |
 | ReferralController | Kode referral mahasiswa baru: validasi, statistik mandiri, reward per role, payout (bukti PDF) & laporan | [docs/api/SPMB/ReferralController.md](api/SPMB/ReferralController.md) |
-| DaftarUlangController | Tagihan & konfirmasi daftar ulang calon mahasiswa lulus | [docs/api/SPMB/DaftarUlangController.md](api/SPMB/DaftarUlangController.md) |
+| DaftarUlangController | Pratinjau rincian (`/rincian`), tagihan & konfirmasi daftar ulang calon mahasiswa lulus | [docs/api/SPMB/DaftarUlangController.md](api/SPMB/DaftarUlangController.md) |
 | PotonganCalonController | Potongan biaya kustom per calon mahasiswa (per komponen biaya) | [docs/api/SPMB/PotonganCalonController.md](api/SPMB/PotonganCalonController.md) |
 | HasilSeleksiController | Penetapan hasil seleksi/kelulusan calon mahasiswa | [docs/api/SPMB/HasilSeleksiController.md](api/SPMB/HasilSeleksiController.md) |
 | LaporanSpmbController | Statistik & export laporan pendaftaran SPMB | [docs/api/SPMB/LaporanSpmbController.md](api/SPMB/LaporanSpmbController.md) |

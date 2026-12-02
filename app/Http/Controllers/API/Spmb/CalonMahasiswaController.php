@@ -260,7 +260,7 @@ class CalonMahasiswaController extends Controller
             );
             $potongan = array_merge(
                 $potonganCalon,
-                $this->kodeDiskonService->toTagihanPotongan($penggunaanDiskon),
+                $this->kodeDiskonService->toTagihanPotongan($penggunaanDiskon, $details, $potonganCalon),
             );
 
             $result = $billing->issue([

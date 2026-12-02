@@ -368,4 +368,70 @@ class SpmbGelombangJalurTest extends TestCase
         $this->assertSame([], $partial[1]->jalurIds());
         $this->assertTrue($partial[1]->isUmum());
     }
+
+    public function test_resolve_prefers_the_most_specific_gelombang_for_jalur_and_prodi(): void
+    {
+        $lain = ProgramStudi::create(['kode_prodi' => 'D3-X', 'nama' => 'Lain', 'jenjang' => 'D3', 'is_active' => true]);
+        $umum = $this->gelombang(null, 'Umum');
+        $prodiSaja = $this->gelombang(null, 'Prodi saja');
+        $jalurSaja = $this->gelombang($this->jalurA, 'Jalur saja');
+        $keduanya = $this->gelombang($this->jalurA, 'Jalur dan prodi');
+        $prodiSaja->daftarProdi()->sync([$this->prodi->id]);
+        $keduanya->daftarProdi()->sync([$this->prodi->id]);
+        $url = fn (ProgramStudi $p) => "/api/spmb/gelombang/resolve?jalur_masuk_id={$this->jalurA->id}&program_studi_id={$p->id}";
+        $pick = fn (ProgramStudi $p) => $this->actingAs($this->admin, 'api')->getJson($url($p))->assertOk()->json('data');
+
+        $this->assertSame($keduanya->id, $pick($this->prodi)['gelombang']['id']);
+        $this->assertSame($jalurSaja->id, $pick($lain)['gelombang']['id']);
+
+        $keduanya->update(['status' => 'ditutup']);
+        $this->assertSame($jalurSaja->id, $pick($this->prodi)['gelombang']['id']);
+
+        $jalurSaja->update(['status' => 'ditutup']);
+        $this->assertSame($prodiSaja->id, $pick($this->prodi)['gelombang']['id']);
+        $this->assertSame([$umum->id], collect($pick($lain)['options'])->pluck('id')->all());
+    }
+
+    public function test_prodi_mapping_limits_available_prodi_and_manual_registration_only_for_first_choice(): void
+    {
+        $lain = ProgramStudi::create(['kode_prodi' => 'D3-X', 'nama' => 'Lain', 'jenjang' => 'D3', 'is_active' => true]);
+        $response = $this->actingAs($this->admin, 'api')->postJson('/api/spmb/gelombang', [
+            'nama' => 'Khusus Farmasi', 'tanggal_buka' => '01-01', 'tanggal_tutup' => '12-31',
+            'kuota_total' => 10, 'status' => 'aktif', 'program_studi_ids' => [$this->prodi->id],
+        ])->assertStatus(201)->assertJsonPath('data.program_studi_ids', [$this->prodi->id]);
+
+        $this->actingAs($this->admin, 'api')
+            ->getJson('/api/spmb/gelombang/prodi-tersedia?jalur_masuk_id='.$this->jalurA->id)
+            ->assertOk()->assertJsonPath('data.semua', false)->assertJsonPath('data.program_studi_ids', [$this->prodi->id]);
+
+        $base = ['jalur_masuk_id' => $this->jalurA->id, 'gelombang_id' => $response->json('data.id')];
+        $this->actingAs($this->admin, 'api')
+            ->postJson('/api/spmb/pendaftaran/manual', array_merge($this->manualPayload($base), ['program_studi_id' => $lain->id]))
+            ->assertStatus(422)->assertJsonValidationErrors('gelombang_id');
+        $this->actingAs($this->admin, 'api')
+            ->postJson('/api/spmb/pendaftaran/manual', $this->manualPayload($base + ['program_studi_pilihan2_id' => $lain->id]))
+            ->assertStatus(201);
+    }
+
+    public function test_gelombang_list_filters_and_sort_direction(): void
+    {
+        $a = $this->gelombang($this->jalurA, 'Alfa');
+        $b = $this->gelombang($this->jalurB, 'Beta', 'draft');
+        $a->daftarProdi()->sync([$this->prodi->id]);
+        $b->update(['kuota_terisi' => 10, 'tanggal_buka' => '03-01', 'tanggal_tutup' => '04-30']);
+        $ids = fn (string $query) => collect($this->actingAs($this->admin, 'api')
+            ->getJson('/api/spmb/gelombang?'.$query)->assertOk()->json('data'))->pluck('id')->all();
+
+        $this->assertSame([$a->id], $ids('program_studi_id='.$this->prodi->id));
+        $this->assertSame([], $ids('program_studi_id='.$this->prodi->id.'&jalur_masuk_id='.$this->jalurB->id));
+        $this->assertSame([$a->id], $ids('nama=Alf'));
+        $this->assertSame([$b->id], $ids('jalur_masuk_id='.$this->jalurB->id));
+        $this->assertSame([$b->id], $ids('status=draft'));
+        $this->assertSame([$b->id], $ids('kuota=penuh'));
+        $this->assertSame([$a->id], $ids('kuota=tersedia'));
+        $this->assertSame([$b->id], $ids('tanggal_buka=02-01'));
+        $this->assertSame([$b->id], $ids('tanggal_tutup=06-30'));
+        $this->assertSame([$a->id, $b->id], $ids('sort_by=nama&sort_dir=asc'));
+        $this->assertSame([$b->id, $a->id], $ids('sort_by=nama&sort_dir=desc'));
+    }
 }

@@ -20,12 +20,12 @@ class SpmbKodeDiskon extends Model
 
     protected $table = 'spmb_kode_diskon';
 
+    /** Kolom nilai tunggal lama; digantikan aturan per komponen (items). */
+    protected $hidden = ['tipe_diskon', 'nilai', 'maksimum_potongan'];
+
     protected $fillable = [
         'kode',
         'nama',
-        'tipe_diskon',
-        'nilai',
-        'maksimum_potongan',
         'batas_penggunaan',
         'berlaku_mulai',
         'berlaku_sampai',
@@ -33,8 +33,6 @@ class SpmbKodeDiskon extends Model
     ];
 
     protected $casts = [
-        'nilai' => 'decimal:2',
-        'maksimum_potongan' => 'decimal:2',
         'batas_penggunaan' => 'integer',
         'berlaku_mulai' => 'date',
         'berlaku_sampai' => 'date',
@@ -44,6 +42,18 @@ class SpmbKodeDiskon extends Model
     public function penggunaan()
     {
         return $this->hasMany(SpmbKodeDiskonPenggunaan::class, 'kode_diskon_id');
+    }
+
+    public function items()
+    {
+        return $this->hasMany(SpmbKodeDiskonItem::class, 'kode_diskon_id')->orderBy('id');
+    }
+
+    /** Prodi yang boleh memakai kode; kosong = semua prodi. */
+    public function programStudi()
+    {
+        return $this->belongsToMany(\App\Models\Siakad\ProgramStudi::class, 'spmb_kode_diskon_program_studi', 'kode_diskon_id', 'program_studi_id')
+            ->withTimestamps();
     }
 
     public function jalurMasuk()

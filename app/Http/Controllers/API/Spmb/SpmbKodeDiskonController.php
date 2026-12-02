@@ -21,7 +21,7 @@ class SpmbKodeDiskonController extends Controller
         abort_unless($request->user()?->hasPermission('spmb.manage'), 403, 'Akses ditolak.');
 
         $query = SpmbKodeDiskon::query()->withCount('penggunaan')
-            ->with(['jalurMasuk:id,kode,nama']);
+            ->with(['jalurMasuk:id,kode,nama', 'programStudi:id,nama,jenjang', 'items.komponenBiaya:id,kode,nama,kategori']);
 
         if ($request->filled('search')) {
             $search = $request->input('search');
@@ -40,25 +40,16 @@ class SpmbKodeDiskonController extends Controller
             $query->where('is_active', filter_var($request->input('is_active'), FILTER_VALIDATE_BOOLEAN));
         }
 
-        if ($request->filled('tipe_diskon')) {
-            $query->where('tipe_diskon', $request->input('tipe_diskon'));
-        }
-        if ($request->filled('nilai_min')) {
-            $query->where('nilai', '>=', (float) $request->input('nilai_min'));
-        }
-        if ($request->filled('nilai_max')) {
-            $query->where('nilai', '<=', (float) $request->input('nilai_max'));
-        }
-        if ($request->filled('maksimum_potongan_min')) {
-            $query->where('maksimum_potongan', '>=', (float) $request->input('maksimum_potongan_min'));
-        }
-        if ($request->filled('maksimum_potongan_max')) {
-            $query->where('maksimum_potongan', '<=', (float) $request->input('maksimum_potongan_max'));
-        }
-        if ($request->input('potongan_status') === 'berbatas') {
-            $query->whereNotNull('maksimum_potongan');
-        } elseif ($request->input('potongan_status') === 'tanpa_batas') {
-            $query->whereNull('maksimum_potongan');
+        // Jenis dan komponen harus cocok pada baris aturan yang sama.
+        if ($request->filled('tipe_diskon') || $request->filled('komponen_biaya_id')) {
+            $query->whereHas('items', function ($q) use ($request) {
+                if ($request->filled('tipe_diskon')) {
+                    $q->where('tipe_diskon', $request->input('tipe_diskon'));
+                }
+                if ($request->filled('komponen_biaya_id')) {
+                    $q->where('komponen_biaya_id', $request->integer('komponen_biaya_id'));
+                }
+            });
         }
 
         $kuotaStatus = $request->input('kuota_status');
@@ -79,7 +70,7 @@ class SpmbKodeDiskonController extends Controller
             }
         }
 
-        $allowedSorts = ['kode', 'nama', 'tipe_diskon', 'nilai', 'batas_penggunaan', 'berlaku_mulai', 'berlaku_sampai', 'is_active', 'created_at', 'updated_at'];
+        $allowedSorts = ['kode', 'nama', 'batas_penggunaan', 'berlaku_mulai', 'berlaku_sampai', 'is_active', 'created_at', 'updated_at'];
         $sortBy = in_array($request->input('sort_by'), $allowedSorts, true) ? $request->input('sort_by') : 'created_at';
         $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
         $perPage = min(100, $request->integer('per_page', 15));
@@ -100,11 +91,7 @@ class SpmbKodeDiskonController extends Controller
                     'search' => $request->input('search'),
                     'is_active' => $request->input('is_active'),
                     'tipe_diskon' => $request->input('tipe_diskon'),
-                    'nilai_min' => $request->input('nilai_min'),
-                    'nilai_max' => $request->input('nilai_max'),
-                    'maksimum_potongan_min' => $request->input('maksimum_potongan_min'),
-                    'maksimum_potongan_max' => $request->input('maksimum_potongan_max'),
-                    'potongan_status' => $request->input('potongan_status'),
+                    'komponen_biaya_id' => $request->input('komponen_biaya_id'),
                     'kuota_status' => $kuotaStatus,
                     'berlaku_mulai' => $request->input('berlaku_mulai'),
                     'berlaku_sampai' => $request->input('berlaku_sampai'),
@@ -131,7 +118,7 @@ class SpmbKodeDiskonController extends Controller
         abort_unless($request->user()?->hasPermission('spmb.manage'), 403, 'Akses ditolak.');
 
         $discountCode = SpmbKodeDiskon::withCount('penggunaan')
-            ->with(['jalurMasuk:id,kode,nama'])
+            ->with(['jalurMasuk:id,kode,nama', 'programStudi:id,nama,jenjang', 'items.komponenBiaya:id,kode,nama,kategori'])
             ->findOrFail($id);
 
         return response()->json([

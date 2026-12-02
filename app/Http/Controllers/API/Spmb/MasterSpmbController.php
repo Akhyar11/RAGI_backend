@@ -170,7 +170,7 @@ class MasterSpmbController extends Controller
      */
     public function getGelombang(Request $request): JsonResponse
     {
-        $query = GelombangPenerimaan::with(['jalurMasuk', 'daftarJalur']);
+        $query = GelombangPenerimaan::with(['jalurMasuk', 'daftarJalur', 'daftarProdi']);
 
         if ($request->filled('nama')) {
             $query->where('nama', 'like', '%' . $request->nama . '%');
@@ -178,6 +178,11 @@ class MasterSpmbController extends Controller
 
         if ($request->filled('jalur_masuk_id')) {
             $query->untukJalur($request->integer('jalur_masuk_id'));
+        }
+
+        if ($request->filled('program_studi_id')) {
+            $prodiId = $request->integer('program_studi_id');
+            $query->whereHas('daftarProdi', fn ($q) => $q->where('siakad_program_studi.id', $prodiId));
         }
 
         if ($request->boolean('umum')) {
@@ -214,7 +219,7 @@ class MasterSpmbController extends Controller
         $perPage = min(100, $request->integer('per_page', $request->integer('limit', 15)));
         $allowedSortColumns = ['id', 'nama', 'tanggal_buka', 'tanggal_tutup', 'kuota_total', 'status', 'created_at'];
         $sortBy = in_array($request->sort_by, $allowedSortColumns) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $sortOrder = $request->input('sort_dir', $request->input('sort_order')) === 'asc' ? 'asc' : 'desc';
         $sortColumns = [
             'tanggal_buka' => 'tanggal_buka_siklus',
             'tanggal_tutup' => 'tanggal_tutup_siklus',
@@ -239,6 +244,7 @@ class MasterSpmbController extends Controller
                 'search' => $request->search,
                 'nama' => $request->nama,
                 'jalur_masuk_id' => $request->jalur_masuk_id,
+                'program_studi_id' => $request->program_studi_id,
                 'tanggal_buka' => $request->tanggal_buka,
                 'tanggal_tutup' => $request->tanggal_tutup,
                 'kuota' => $request->kuota,
@@ -255,7 +261,11 @@ class MasterSpmbController extends Controller
     public function resolveGelombang(ResolveGelombangRequest $request, SpmbGelombangResolver $resolver): JsonResponse
     {
         $jalurId = $request->integer('jalur_masuk_id');
-        $result = $resolver->forJalur($jalurId, $request->input('konteks') === SpmbGelombangResolver::KONTEKS_ONLINE);
+        $result = $resolver->forJalur(
+            $jalurId,
+            $request->input('konteks') === SpmbGelombangResolver::KONTEKS_ONLINE,
+            $request->filled('program_studi_id') ? $request->integer('program_studi_id') : null,
+        );
 
         return response()->json([
             'status' => 'success',
@@ -271,11 +281,27 @@ class MasterSpmbController extends Controller
     }
 
     /**
+     * Program studi yang punya gelombang aktif untuk jalur yang dipilih.
+     * Otorisasi: ResolveGelombangRequest::authorize() (spmb.manage atau calon mahasiswa).
+     */
+    public function prodiTersedia(ResolveGelombangRequest $request, SpmbGelombangResolver $resolver): JsonResponse
+    {
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Program studi untuk jalur berhasil dimuat.',
+            'data' => $resolver->availableProdi(
+                $request->integer('jalur_masuk_id'),
+                $request->input('konteks') === SpmbGelombangResolver::KONTEKS_ONLINE,
+            ),
+        ]);
+    }
+
+    /**
      * Show Gelombang
      */
     public function showGelombang($id): JsonResponse
     {
-        $gelombang = GelombangPenerimaan::with(['jalurMasuk', 'daftarJalur'])->findOrFail($id);
+        $gelombang = GelombangPenerimaan::with(['jalurMasuk', 'daftarJalur', 'daftarProdi'])->findOrFail($id);
         return response()->json([
             'status' => 'success',
             'message' => 'Data detail gelombang berhasil dimuat.',
@@ -292,6 +318,8 @@ class MasterSpmbController extends Controller
             'jalur_masuk_id' => 'nullable|exists:spmb_jalur_masuk,id',
             'jalur_masuk_ids' => 'nullable|array',
             'jalur_masuk_ids.*' => 'integer|distinct|exists:spmb_jalur_masuk,id',
+            'program_studi_ids' => 'nullable|array',
+            'program_studi_ids.*' => 'integer|distinct|exists:siakad_program_studi,id',
             'nama' => 'required|string',
             'tanggal_buka' => ['required', 'string', 'regex:/^\\d{2}-\\d{2}$/'],
             'tanggal_tutup' => ['required', 'string', 'regex:/^\\d{2}-\\d{2}$/'],
@@ -305,15 +333,17 @@ class MasterSpmbController extends Controller
         $this->validateCyclePeriodDates($validated);
 
         $jalurIds = $this->extractJalurIds($validated);
-        unset($validated['jalur_masuk_id'], $validated['jalur_masuk_ids']);
+        $prodiIds = array_map('intval', $validated['program_studi_ids'] ?? []);
+        unset($validated['jalur_masuk_id'], $validated['jalur_masuk_ids'], $validated['program_studi_ids']);
 
-        $gelombang = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $jalurIds) {
+        $gelombang = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $jalurIds, $prodiIds) {
             $created = GelombangPenerimaan::create($validated)->refresh();
             $created->daftarJalur()->sync($jalurIds);
+            $created->daftarProdi()->sync($prodiIds);
 
             return $created;
         });
-        $gelombang->load(['jalurMasuk', 'daftarJalur']);
+        $gelombang->load(['jalurMasuk', 'daftarJalur', 'daftarProdi']);
 
         return response()->json([
             'status' => 'success',
@@ -333,6 +363,8 @@ class MasterSpmbController extends Controller
             'jalur_masuk_id' => 'nullable|exists:spmb_jalur_masuk,id',
             'jalur_masuk_ids' => 'nullable|array',
             'jalur_masuk_ids.*' => 'integer|distinct|exists:spmb_jalur_masuk,id',
+            'program_studi_ids' => 'nullable|array',
+            'program_studi_ids.*' => 'integer|distinct|exists:siakad_program_studi,id',
             'nama' => 'required|string',
             'tanggal_buka' => ['required', 'string', 'regex:/^\\d{2}-\\d{2}$/'],
             'tanggal_tutup' => ['required', 'string', 'regex:/^\\d{2}-\\d{2}$/'],
@@ -348,18 +380,24 @@ class MasterSpmbController extends Controller
         // Pemetaan jalur hanya diubah bila dikirim; array kosong = gelombang umum.
         $syncJalur = $request->exists('jalur_masuk_ids') || $request->exists('jalur_masuk_id');
         $jalurIds = $syncJalur ? $this->extractJalurIds($validated) : [];
-        unset($validated['jalur_masuk_id'], $validated['jalur_masuk_ids']);
+        // Sama seperti jalur: hanya diubah bila dikirim; array kosong = semua prodi.
+        $syncProdi = $request->exists('program_studi_ids');
+        $prodiIds = array_map('intval', $validated['program_studi_ids'] ?? []);
+        unset($validated['jalur_masuk_id'], $validated['jalur_masuk_ids'], $validated['program_studi_ids']);
         if ($syncJalur) {
             $validated['jalur_masuk_id'] = null; // kolom lama tidak dipakai lagi
         }
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($gelombang, $validated, $syncJalur, $jalurIds) {
+        \Illuminate\Support\Facades\DB::transaction(function () use ($gelombang, $validated, $syncJalur, $jalurIds, $syncProdi, $prodiIds) {
             $gelombang->update($validated);
             if ($syncJalur) {
                 $gelombang->daftarJalur()->sync($jalurIds);
             }
+            if ($syncProdi) {
+                $gelombang->daftarProdi()->sync($prodiIds);
+            }
         });
-        $gelombang->refresh()->load(['jalurMasuk', 'daftarJalur']);
+        $gelombang->refresh()->load(['jalurMasuk', 'daftarJalur', 'daftarProdi']);
 
         return response()->json([
             'status' => 'success',

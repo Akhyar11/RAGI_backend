@@ -35,6 +35,7 @@ Route::post('sekolah-mitra', [SpmbSekolahMitraController::class, 'store']);
 
 Route::get('gelombang', [MasterSpmbController::class, 'getGelombang']);
 Route::get('gelombang/resolve', [MasterSpmbController::class, 'resolveGelombang']);
+Route::get('gelombang/prodi-tersedia', [MasterSpmbController::class, 'prodiTersedia']);
 Route::get('gelombang/{id}', [MasterSpmbController::class, 'showGelombang']);
 Route::post('gelombang', [MasterSpmbController::class, 'storeGelombang']);
 Route::put('gelombang/{id}', [MasterSpmbController::class, 'updateGelombang']);
@@ -82,6 +83,7 @@ Route::middleware('can:spmb.seleksi.update')->post('pendaftaran/{id}/tetapkan-ke
 Route::apiResource('kuota-prodi', SpmbKuotaProdiController::class);
 
 // Daftar Ulang
+Route::get('daftar-ulang/{pendaftaran_id}/rincian', [DaftarUlangController::class, 'rincian']);
 Route::post('daftar-ulang/{pendaftaran_id}/generate-tagihan', [DaftarUlangController::class, 'generateTagihan']);
 Route::post('daftar-ulang/{pendaftaran_id}/konfirmasi', [DaftarUlangController::class, 'konfirmasi']);
 
@@ -90,7 +92,7 @@ Route::get('laporan/statistik', [LaporanSpmbController::class, 'statistik']);
 Route::get('laporan/export-csv', [LaporanSpmbController::class, 'exportCsv']);
 
 // Referral (Kode Rujukan Mahasiswa Baru) — data milik pengguna yang login.
-Route::middleware('can:spmb.pendaftaran.create')->post('kode-diskon/validate', [SpmbKodeDiskonController::class, 'validateCode']);
+Route::post('kode-diskon/validate', [SpmbKodeDiskonController::class, 'validateCode']);
 
 Route::get('referral/saya', [\App\Http\Controllers\API\Spmb\ReferralController::class, 'me']);
 Route::get('referral/saya/usages', [\App\Http\Controllers\API\Spmb\ReferralController::class, 'usages']);

@@ -2,6 +2,7 @@
 
 namespace App\Models\Spmb;
 
+use App\Models\Siakad\ProgramStudi;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -35,7 +36,7 @@ class GelombangPenerimaan extends Model
         'potongan_biaya_daftar_ulang' => 'decimal:2',
     ];
 
-    protected $appends = ['pendaftaran_dibuka', 'jalur_masuk_ids'];
+    protected $appends = ['pendaftaran_dibuka', 'jalur_masuk_ids', 'program_studi_ids'];
 
     /**
      * API exposes recurring periods as MM-DD. The old required DATE columns
@@ -203,6 +204,34 @@ class GelombangPenerimaan extends Model
     public function getJalurMasukIdsAttribute(): array
     {
         return $this->jalurIds();
+    }
+
+    /** Prodi yang dipetakan ke gelombang ini. Kosong = berlaku untuk semua prodi. */
+    public function daftarProdi()
+    {
+        return $this->belongsToMany(ProgramStudi::class, 'spmb_gelombang_program_studi', 'gelombang_id', 'program_studi_id')
+            ->select('siakad_program_studi.id', 'siakad_program_studi.nama', 'siakad_program_studi.jenjang')
+            ->orderBy('siakad_program_studi.nama');
+    }
+
+    /** @return list<int> */
+    public function prodiIds(): array
+    {
+        $prodi = $this->relationLoaded('daftarProdi') ? $this->daftarProdi : $this->daftarProdi()->get();
+
+        return $prodi->pluck('id')->map(fn ($id) => (int) $id)->all();
+    }
+
+    public function isBerlakuUntukProdi(int $programStudiId): bool
+    {
+        $ids = $this->prodiIds();
+
+        return $ids === [] || in_array($programStudiId, $ids, true);
+    }
+
+    public function getProgramStudiIdsAttribute(): array
+    {
+        return $this->prodiIds();
     }
 
     /** @deprecated Recurring periods do not encode a registration year. Use the candidate's created_at. */

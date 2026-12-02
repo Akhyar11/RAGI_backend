@@ -18,6 +18,7 @@ class CheckMenuAccess
         'GET /spmb/jalur',
         'GET /spmb/gelombang',
         'GET /spmb/gelombang/resolve',
+        'GET /spmb/gelombang/prodi-tersedia',
         'GET /spmb/tahun-akademik',
         'GET /spmb/master-jalur-kelas',
         'GET /spmb/tarif',
@@ -33,6 +34,7 @@ class CheckMenuAccess
         'POST /spmb/pembayaran/{id}/checkout',
         'POST /spmb/pendaftaran/biodata',
         'POST /spmb/pendaftaran/terbitkan-tagihan',
+        'POST /spmb/kode-diskon/validate',
         'POST /spmb/pendaftaran/berkas',
         'POST /spmb/pendaftaran/finalize',
         'POST /spmb/pendaftaran/reissue-va',
@@ -40,6 +42,7 @@ class CheckMenuAccess
         // Referral self-service calon mahasiswa
         'GET /spmb/referral/saya',
         // Daftar ulang mandiri
+        'GET /spmb/daftar-ulang/{pendaftaran_id}/rincian',
         'POST /spmb/daftar-ulang/{pendaftaran_id}/generate-tagihan',
         'POST /spmb/daftar-ulang/{pendaftaran_id}/konfirmasi',
         // SIKEU Portal Mahasiswa (Self-Service)

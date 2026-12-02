@@ -164,7 +164,10 @@ Membuat akun role `calon_mhs` serta pendaftaran dengan status `submitted`, sumbe
 | `info_daftar`, `ket_info_daftar` | string | Tidak | Sumber informasi calon mengetahui pendaftaran |
 | `referrer_user_id` | integer/null | Tidak | Pengguna aktif dengan kode referral |
 | `pihak_ketiga_user_ids[]` | integer[] | Tidak | Maksimal 20 ID akun aktif dengan role pihak ketiga terkonfigurasi |
+| `kode_diskon` | string/null | Tidak | Maksimal 50 karakter; diklaim saat disimpan |
 | `bukti_transfer` | file | Tidak | PDF/JPG/PNG maksimal 10 MB; disimpan privat |
+
+`kode_diskon` (2026-12-02): kuota diklaim langsung dan dicatat di audit log; respons memuat `pendaftaran.kode_diskon_usage`. Potongan diterapkan saat tagihan pendaftaran/daftar ulang diterbitkan. Kode tidak valid menghasilkan 422 `errors.kode_diskon` dan tidak ada akun maupun pendaftaran yang tersimpan.
 
 Password akun sementara dibuat acak. Nilai plaintext hanya dikembalikan pada respons pembuatan ini; database hanya menyimpan hash dan password tidak dicatat pada audit log. Bukti transfer berstatus `menunggu_verifikasi`; unggahan tidak membuat tagihan ataupun menandai pembayaran lunas.
 

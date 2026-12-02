@@ -30,6 +30,8 @@ class SpmbPendaftaranManualService
         $proof = $data['bukti_transfer'] ?? null;
         $referrerId = $data['referrer_user_id'] ?? null;
         $email = $data['email'];
+        $kodeDiskon = \Illuminate\Support\Str::upper(trim((string) ($data['kode_diskon'] ?? ''))) ?: null;
+        unset($data['kode_diskon']);
         $thirdPartyIds = array_values($data['pihak_ketiga_user_ids'] ?? []);
         unset($data['email'], $data['bukti_transfer'], $data['referrer_user_id'], $data['pihak_ketiga_user_ids']);
 
@@ -38,13 +40,13 @@ class SpmbPendaftaranManualService
             : null;
 
         try {
-            return DB::transaction(function () use ($data, $email, $adminId, $request, $referrerId, $thirdPartyIds, $proof, $proofPath) {
+            return DB::transaction(function () use ($data, $email, $adminId, $request, $referrerId, $thirdPartyIds, $proof, $proofPath, $kodeDiskon) {
                 $jalurId = (int) $data['jalur_masuk_id'];
                 if (empty($data['gelombang_id'])) {
-                    $resolved = $this->gelombangResolver->forJalur($jalurId);
+                    $resolved = $this->gelombangResolver->forJalur($jalurId, false, (int) $data['program_studi_id']);
                     if ($resolved['mode'] !== SpmbGelombangResolver::MODE_OTOMATIS) {
                         throw ValidationException::withMessages([
-                            'gelombang_id' => 'Gelombang belum dapat ditentukan otomatis untuk jalur ini. Pilih gelombang aktif.',
+                            'gelombang_id' => 'Gelombang belum dapat ditentukan otomatis untuk jalur dan program studi ini. Pilih gelombang aktif.',
                         ]);
                     }
                     $data['gelombang_id'] = $resolved['gelombang']->id;
@@ -56,7 +58,7 @@ class SpmbPendaftaranManualService
                         'gelombang_id' => 'Pendaftaran manual hanya dapat menggunakan gelombang berstatus aktif.',
                     ]);
                 }
-                $this->gelombangResolver->assertCompatible($gelombang, $jalurId);
+                $this->gelombangResolver->assertCompatible($gelombang, $jalurId, 'gelombang_id', (int) $data['program_studi_id']);
 
                 $calonRole = Role::where('slug', 'calon_mhs')->first();
                 if (! $calonRole) {
@@ -93,7 +95,18 @@ class SpmbPendaftaranManualService
                     'status_pembayaran' => PendaftaranCalonMhs::STATUS_PEMBAYARAN_BELUM,
                     'sumber_pendaftaran' => 'manual',
                     'diinput_oleh' => $adminId,
+                    'kode_diskon' => $kodeDiskon,
                 ]));
+
+                // Input manual tidak menerbitkan tagihan, jadi kode diklaim di sini agar potongannya
+                // terbawa ke invoice pendaftaran dan daftar ulang. Kode tidak valid membatalkan semuanya.
+                if ($kodeDiskon) {
+                    app(SpmbKodeDiskonService::class)->applyToRegistration(
+                        $pendaftaran,
+                        $kodeDiskon,
+                        app(MasterBiayaService::class)->buildDetailTagihan($jalurId, (int) $data['program_studi_id'], true),
+                    );
+                }
 
                 if ($referrerId) {
                     $referrer = User::query()
@@ -156,6 +169,7 @@ class SpmbPendaftaranManualService
                     'referrer:id,username,name,referral_code',
                     'pihakKetiga',
                     'buktiPembayaranManual',
+                    'kodeDiskonUsage',
                 ]);
 
                 return [
