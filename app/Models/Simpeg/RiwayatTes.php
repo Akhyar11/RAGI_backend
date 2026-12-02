@@ -18,6 +18,7 @@ class RiwayatTes extends Model
         'penyelenggara',
         'tahun',
         'skor',
+        'tanggal_terbit',
         'masa_berlaku',
         'file_path',
         'tautan',
@@ -26,6 +27,7 @@ class RiwayatTes extends Model
     protected $casts = [
         'tahun' => 'integer',
         'skor' => 'float',
+        'tanggal_terbit' => 'date:Y-m-d',
         'masa_berlaku' => 'date:Y-m-d',
     ];
 

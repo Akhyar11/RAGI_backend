@@ -4,7 +4,7 @@
 > **Base URL**: `/api/simpeg/jabatan-fungsional`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-09-24  
-> **Diperbarui**: 2026-09-25  
+> **Diperbarui**: 2026-12-02  
 
 ## Daftar Endpoint
 
@@ -12,6 +12,8 @@
 |---|---|---|---|
 | GET | `/api/simpeg/jabatan-fungsional` | Daftar seluruh jenjang jabatan fungsional dosen dengan pagination & filter | ✅ Staff / Admin SIMPEG |
 | POST | `/api/simpeg/jabatan-fungsional` | Menambahkan master jabatan fungsional dosen baru | ✅ Admin SIMPEG |
+| PUT | `/api/simpeg/jabatan-fungsional/{id}` | Memperbarui data & nomor urut jenjang jabatan fungsional dosen | ✅ Admin SIMPEG |
+| DELETE | `/api/simpeg/jabatan-fungsional/{id}` | Menghapus master jabatan fungsional dosen (bila tidak sedang digunakan) | ✅ Admin SIMPEG |
 | GET | `/api/simpeg/jabatan-fungsional/master/golongan` | Daftar distinct golongan jabatan fungsional akademik | ✅ Staff / Admin SIMPEG |
 
 ---
@@ -33,8 +35,8 @@
 |---|---|---|---|---|
 | `search` | string | ❌ | — | Cari nama jafung atau nama golongan |
 | `golongan` | string | ❌ | — | Filter golongan (`tenaga_pengajar`, `asisten_ahli`, `lektor`, `lektor_kepala`, `guru_besar`) |
-| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan (`nama`, `golongan`, `angka_kredit_min`, `created_at`) |
-| `sort_order` | string | ❌ | `desc` | Arah urutan: `asc` / `desc` |
+| `sort_by` | string | ❌ | `urutan` | Kolom pengurutan (`urutan`, `nama`, `golongan`, `angka_kredit_min`, `angka_kredit_max`, `created_at`, `id`) |
+| `sort_order` | string | ❌ | `asc` | Arah urutan: `asc` / `desc` |
 | `per_page` | integer | ❌ | `15` | Jumlah data per halaman (maks. 100) |
 | `page` | integer | ❌ | `1` | Halaman yang diminta |
 
@@ -114,7 +116,8 @@
     "nama": "Tenaga Pengajar",
     "angka_kredit_min": 0,
     "angka_kredit_max": 100,
-    "golongan": "tenaga_pengajar"
+    "golongan": "tenaga_pengajar",
+    "urutan": 1
 }
 ```
 
@@ -131,6 +134,7 @@
         "angka_kredit_min": 0,
         "angka_kredit_max": 100,
         "golongan": "tenaga_pengajar",
+        "urutan": 1,
         "created_at": "2026-09-25T12:00:00.000000Z",
         "updated_at": "2026-09-25T12:00:00.000000Z"
     }
@@ -176,6 +180,58 @@
             "Golongan wajib diisi."
         ]
     }
+}
+```
+
+---
+
+## PUT /api/simpeg/jabatan-fungsional/{id}
+
+> Memperbarui data jenjang jabatan fungsional akademik (JAD) termasuk nomor urut tampilan dropdown.
+
+### Request Body
+
+```json
+{
+    "nama": "Tenaga Pengajar (Revisi)",
+    "angka_kredit_min": 0,
+    "angka_kredit_max": 100,
+    "golongan": "tenaga_pengajar",
+    "urutan": 1
+}
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "Jabatan Fungsional berhasil diperbarui.",
+    "data": {
+        "id": 2,
+        "nama": "Tenaga Pengajar (Revisi)",
+        "angka_kredit_min": 0,
+        "angka_kredit_max": 100,
+        "golongan": "tenaga_pengajar",
+        "urutan": 1
+    }
+}
+```
+
+---
+
+## DELETE /api/simpeg/jabatan-fungsional/{id}
+
+> Menghapus data master jenjang jabatan fungsional akademik (JAD). Akan ditolak (422) jika masih dipakai pada data pegawai, riwayat jabatan, atau penetapan SK JAD.
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "Jabatan Fungsional 'Tenaga Pengajar' berhasil dihapus."
 }
 ```
 

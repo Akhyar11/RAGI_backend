@@ -35,7 +35,7 @@ Modul ini mengelola arsip e-file dokumen kepegawaian (KTP, KK, Ijazah, SK, Serdo
 | Parameter | Type | Required | Default | Deskripsi |
 |---|---|---|---|---|
 | `search` | string | ❌ | — | Cari nama dokumen, nama pegawai, NIP, NIDN |
-| `jenis_dokumen` | string | ❌ | — | Filter jenis: `ktp`, `kk`, `ijazah`, `sk`, `serdos`, `sertifikat`, `lainnya` |
+| `jenis_dokumen` | string | ❌ | — | Filter jenis: `ijazah`, `ktp`, `kk` |
 | `pegawai_id` | integer | ❌ | — | Filter ID pegawai tertentu (khusus admin) |
 | `sort_by` | string | ❌ | `created_at` | Kolom urutan (`created_at`, `nama_dokumen`, `jenis_dokumen`, `file_size`) |
 | `sort_order` | string | ❌ | `desc` | Arah urutan: `asc` / `desc` |
@@ -140,15 +140,15 @@ Modul ini mengelola arsip e-file dokumen kepegawaian (KTP, KK, Ijazah, SK, Serdo
 |---|---|---|---|---|
 | `pegawai_id` | integer | ✅ | `required|exists:pegawai,id` | ID Pegawai pemilik dokumen |
 | `nama_dokumen` | string | ✅ | `required|string|max:255` | Nama/judul dokumen |
-| `jenis_dokumen` | string | ✅ | `required|in:ktp,kk,ijazah,sk,serdos,sertifikat,lainnya` | Kategori dokumen |
+| `jenis_dokumen` | string | ✅ | `required|in:ijazah,ktp,kk` | Kategori dokumen (`ijazah`, `ktp`, `kk`) |
 | `file` | file | ✅ | `required|file|mimes:pdf,jpg,jpeg,png,doc,docx|max:10240` | File berkas yang diunggah (maks 10MB) |
 
 Contoh representasi form:
 ```json
 {
     "pegawai_id": 10,
-    "nama_dokumen": "Sertifikat Pendidik Dosen",
-    "jenis_dokumen": "serdos",
+    "nama_dokumen": "Ijazah S3 Ilmu Komputer",
+    "jenis_dokumen": "ijazah",
     "file": "(binary file PDF/Gambar)"
 }
 ```
@@ -162,9 +162,9 @@ Contoh representasi form:
     "data": {
         "id": 2,
         "pegawai_id": 10,
-        "nama_dokumen": "Sertifikat Pendidik Dosen",
-        "jenis_dokumen": "serdos",
-        "file_path": "simpeg/dokumen_pegawai/serdos.pdf",
+        "nama_dokumen": "Ijazah S3 Ilmu Komputer",
+        "jenis_dokumen": "ijazah",
+        "file_path": "simpeg/dokumen_pegawai/ijazah.pdf",
         "file_size": "1.2 MB",
         "created_at": "2026-09-19T08:15:00.000000Z",
         "updated_at": "2026-09-19T08:15:00.000000Z"

@@ -19,6 +19,8 @@ class RiwayatPelatihan extends Model
         'tingkat_id',
         'tanggal_mulai',
         'tanggal_selesai',
+        'tanggal_terbit',
+        'masa_berlaku',
         'jumlah_jam',
         'penyelenggara',
         'tempat',
@@ -30,6 +32,8 @@ class RiwayatPelatihan extends Model
     protected $casts = [
         'tanggal_mulai' => 'date:Y-m-d',
         'tanggal_selesai' => 'date:Y-m-d',
+        'tanggal_terbit' => 'date:Y-m-d',
+        'masa_berlaku' => 'date:Y-m-d',
         'jumlah_jam' => 'integer',
     ];
 

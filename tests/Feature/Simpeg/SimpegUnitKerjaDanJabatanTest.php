@@ -21,7 +21,7 @@ class SimpegUnitKerjaDanJabatanTest extends TestCase
         parent::setUp();
         $this->setUpPassport();
 
-        $roleSuper = Role::firstOrCreate(['slug' => 'super-admin'], ['name' => 'Super Administrator', 'is_active' => true]);
+        $roleSuper = Role::firstOrCreate(['slug' => 'superadmin'], ['name' => 'Super Administrator', 'is_active' => true]);
 
         $this->admin = User::factory()->create([
             'id' => 1,
@@ -350,6 +350,94 @@ class SimpegUnitKerjaDanJabatanTest extends TestCase
 
         $this->assertDatabaseHas('simpeg_jabatan', [
             'id' => $jabatan->id,
+        ]);
+    }
+
+    public function test_jabatan_fungsional_can_be_ordered_updated_and_deleted()
+    {
+        $second = \App\Models\Simpeg\JabatanFungsionalAkademik::create([
+            'nama' => 'Lektor',
+            'angka_kredit_min' => 200,
+            'angka_kredit_max' => 300,
+            'golongan' => 'lektor',
+            'urutan' => 2,
+        ]);
+
+        $first = \App\Models\Simpeg\JabatanFungsionalAkademik::create([
+            'nama' => 'Asisten Ahli',
+            'angka_kredit_min' => 150,
+            'angka_kredit_max' => 200,
+            'golongan' => 'asisten_ahli',
+            'urutan' => 1,
+        ]);
+
+        // List default terurut berdasarkan urutan ASC
+        $listRes = $this->actingAs($this->admin, 'api')
+            ->getJson('/api/simpeg/jabatan-fungsional');
+
+        $listRes->assertStatus(200)
+            ->assertJsonPath('data.0.id', $first->id)
+            ->assertJsonPath('data.1.id', $second->id);
+
+        // Update urutan & nama
+        $updateRes = $this->actingAs($this->admin, 'api')
+            ->putJson("/api/simpeg/jabatan-fungsional/{$second->id}", [
+                'nama' => 'Lektor (Revisi)',
+                'golongan' => 'lektor',
+                'angka_kredit_min' => 200,
+                'angka_kredit_max' => 300,
+                'urutan' => 0,
+            ]);
+
+        $updateRes->assertStatus(200)
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('data.nama', 'Lektor (Revisi)')
+            ->assertJsonPath('data.urutan', 0);
+
+        $this->assertDatabaseHas('simpeg_jabatan_fungsional_akademik', [
+            'id' => $second->id,
+            'nama' => 'Lektor (Revisi)',
+            'urutan' => 0,
+        ]);
+
+        // Delete saat tidak dipakai
+        $deleteRes = $this->actingAs($this->admin, 'api')
+            ->deleteJson("/api/simpeg/jabatan-fungsional/{$first->id}");
+
+        $deleteRes->assertStatus(200)
+            ->assertJsonPath('status', 'success');
+
+        $this->assertDatabaseMissing('simpeg_jabatan_fungsional_akademik', [
+            'id' => $first->id,
+        ]);
+    }
+
+    public function test_cannot_delete_jabatan_fungsional_when_in_use()
+    {
+        $jafung = \App\Models\Simpeg\JabatanFungsionalAkademik::create([
+            'nama' => 'Guru Besar',
+            'angka_kredit_min' => 850,
+            'angka_kredit_max' => 1050,
+            'golongan' => 'guru_besar',
+            'urutan' => 5,
+        ]);
+
+        \App\Models\Simpeg\Pegawai::create([
+            'user_id' => $this->admin->id,
+            'nip' => 'PEG-JAD-001',
+            'nama_lengkap' => 'Prof. Test JAD',
+            'jabatan_fungsional_id' => $jafung->id,
+            'is_active' => true,
+        ]);
+
+        $response = $this->actingAs($this->admin, 'api')
+            ->deleteJson("/api/simpeg/jabatan-fungsional/{$jafung->id}");
+
+        $response->assertStatus(422)
+            ->assertJsonValidationErrors(['jabatan_fungsional']);
+
+        $this->assertDatabaseHas('simpeg_jabatan_fungsional_akademik', [
+            'id' => $jafung->id,
         ]);
     }
 }

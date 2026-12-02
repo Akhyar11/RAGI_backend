@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Simpeg;
 
 use App\Http\Controllers\Controller;
-use App\Models\Simpeg\JabatanFungsionalAkademik;
 use App\Http\Requests\Simpeg\StoreJabatanFungsionalRequest;
+use App\Http\Requests\Simpeg\UpdateJabatanFungsionalRequest;
+use App\Models\Simpeg\JabatanFungsionalAkademik;
+use App\Services\AuditLogService;
 use App\Services\Simpeg\JabatanFungsionalService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class JabatanFungsionalController extends Controller
 {
@@ -22,7 +25,7 @@ class JabatanFungsionalController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('nama', 'like', "%{$search}%")
-                  ->orWhere('golongan', 'like', "%{$search}%");
+                    ->orWhere('golongan', 'like', "%{$search}%");
             });
         }
 
@@ -30,13 +33,15 @@ class JabatanFungsionalController extends Controller
             $query->where('golongan', $request->golongan);
         }
 
-        $sortBy = in_array($request->sort_by, ['nama', 'golongan', 'angka_kredit_min', 'created_at'], true) ? $request->sort_by : 'nama';
+        $allowedSort = ['urutan', 'nama', 'golongan', 'angka_kredit_min', 'angka_kredit_max', 'created_at', 'id'];
+        $sortBy = in_array($request->sort_by, $allowedSort, true) ? $request->sort_by : 'urutan';
         $sortDir = ($request->sort_dir === 'desc' || $request->sort_order === 'desc') ? 'desc' : 'asc';
-        $query->orderBy($sortBy, $sortDir);
+        $query->orderBy($sortBy, $sortDir)->orderBy('id', 'asc');
 
         if ($request->has('page') || $request->has('limit') || $request->has('per_page')) {
             $perPage = min(100, $request->integer('per_page', $request->integer('limit', 15)));
             $paginated = $query->paginate($perPage);
+
             return response()->json([
                 'status' => 'success',
                 'data' => $paginated->items(),
@@ -47,6 +52,11 @@ class JabatanFungsionalController extends Controller
                     'last_page' => $paginated->lastPage(),
                     'from' => $paginated->firstItem() ?? 0,
                     'to' => $paginated->lastItem() ?? 0,
+                ],
+                'filters' => [
+                    'search' => (string) $request->input('search', ''),
+                    'sort_by' => $sortBy,
+                    'sort_order' => $sortDir,
                 ],
             ]);
         }
@@ -59,13 +69,93 @@ class JabatanFungsionalController extends Controller
 
     public function store(StoreJabatanFungsionalRequest $request)
     {
-        $jafung = $this->jabatanFungsionalService->create($request->validated());
+        $validated = $request->validated();
+        $jafung = $this->jabatanFungsionalService->create($validated);
+
+        try {
+            AuditLogService::record(
+                module: 'SIMPEG',
+                action: 'create',
+                tableName: 'simpeg_jabatan_fungsional_akademik',
+                recordId: $jafung->id,
+                oldValues: null,
+                newValues: $jafung->toArray(),
+                request: $request
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log tambah jabatan fungsional: ' . $e->getMessage());
+        }
 
         return response()->json([
             'status' => 'success',
             'message' => 'Jabatan Fungsional berhasil dibuat.',
             'data' => $jafung,
         ], 201);
+    }
+
+    public function update(UpdateJabatanFungsionalRequest $request, int $id)
+    {
+        $jafung = JabatanFungsionalAkademik::findOrFail($id);
+        $oldValues = $jafung->getOriginal();
+        $validated = $request->validated();
+        $updated = $this->jabatanFungsionalService->update($jafung, $validated);
+        $newValues = array_intersect_key($updated->toArray(), $validated);
+
+        try {
+            AuditLogService::record(
+                module: 'SIMPEG',
+                action: 'update',
+                tableName: 'simpeg_jabatan_fungsional_akademik',
+                recordId: $updated->id,
+                oldValues: $oldValues,
+                newValues: $newValues,
+                request: $request
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log update jabatan fungsional: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Jabatan Fungsional berhasil diperbarui.',
+            'data' => $updated,
+        ]);
+    }
+
+    public function destroy(Request $request, int $id)
+    {
+        $user = $request->user();
+        if (! $user || (! $user->hasPermission('simpeg.jabatan.delete') && ! $user->hasPermission('simpeg.jabatan.manage'))) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki hak akses (permission) untuk menghapus Jabatan Akademik Dosen.',
+            ], 403);
+        }
+
+        $jafung = JabatanFungsionalAkademik::findOrFail($id);
+        $nama = $jafung->nama;
+        $oldValues = $jafung->getOriginal();
+        $this->jabatanFungsionalService->delete($jafung);
+
+        try {
+            AuditLogService::record(
+                module: 'SIMPEG',
+                action: 'delete',
+                tableName: 'simpeg_jabatan_fungsional_akademik',
+                recordId: $id,
+                oldValues: $oldValues,
+                newValues: null,
+                request: $request
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log hapus jabatan fungsional: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Jabatan Fungsional '{$nama}' berhasil dihapus.",
+            'data' => null,
+        ]);
     }
 
     /**
@@ -81,7 +171,7 @@ class JabatanFungsionalController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('nama', 'like', "%{$search}%")
-                  ->orWhere('kode', 'like', "%{$search}%");
+                    ->orWhere('kode', 'like', "%{$search}%");
             });
         }
 
@@ -92,7 +182,7 @@ class JabatanFungsionalController extends Controller
 
         $paginated = $query->paginate($perPage);
 
-        $items = collect($paginated->items())->map(fn($item) => [
+        $items = collect($paginated->items())->map(fn ($item) => [
             'id' => $item->id,
             'value' => $item->kode,
             'label' => $item->nama,

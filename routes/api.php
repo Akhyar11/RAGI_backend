@@ -226,6 +226,8 @@ Route::middleware('auth:api')->prefix('simpeg')->group(function () {
     Route::apiResource('jabatan', App\Http\Controllers\Simpeg\JabatanController::class);
     Route::get('jabatan-fungsional', [App\Http\Controllers\Simpeg\JabatanFungsionalController::class, 'index']);
     Route::post('jabatan-fungsional', [App\Http\Controllers\Simpeg\JabatanFungsionalController::class, 'store']);
+    Route::put('jabatan-fungsional/{id}', [App\Http\Controllers\Simpeg\JabatanFungsionalController::class, 'update'])->whereNumber('id');
+    Route::delete('jabatan-fungsional/{id}', [App\Http\Controllers\Simpeg\JabatanFungsionalController::class, 'destroy'])->whereNumber('id');
     Route::get('jabatan-fungsional/master/golongan', [App\Http\Controllers\Simpeg\JabatanFungsionalController::class, 'getGolongan']);
     Route::apiResource('master-golongan-pangkat', App\Http\Controllers\Simpeg\MasterGolonganPangkatController::class);
 

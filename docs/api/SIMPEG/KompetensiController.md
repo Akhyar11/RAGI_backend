@@ -48,6 +48,8 @@ Mengambil semua data referensi dinamis (Zero Hardcode).
   - `nomor_registrasi`: optional, string
   - `nomor_sk`: optional, string
   - `tahun_sertifikasi`: required, integer
+  - `tanggal_terbit`: required, date (Y-m-d)
+  - `masa_berlaku`: required, date (Y-m-d), `after_or_equal:tanggal_terbit`
   - `penyelenggara`: required, string
   - `tautan`: optional, url
   - `file`: optional, file (PDF/JPG/PNG max 10MB)
@@ -80,7 +82,8 @@ Mengambil semua data referensi dinamis (Zero Hardcode).
   - `penyelenggara`: required, string
   - `tahun`: required, integer
   - `skor`: required, numeric
-  - `masa_berlaku`: optional, date
+  - `tanggal_terbit`: required, date (Y-m-d)
+  - `masa_berlaku`: required, date (Y-m-d), `after_or_equal:tanggal_terbit`
   - `tautan`: optional, url
   - `file`: optional, file (PDF/JPG/PNG max 10MB)
 
@@ -113,6 +116,8 @@ Mengambil semua data referensi dinamis (Zero Hardcode).
   - `tingkat_id`: optional, integer
   - `tanggal_mulai`: required, date
   - `tanggal_selesai`: optional, date
+  - `tanggal_terbit`: required, date (Y-m-d)
+  - `masa_berlaku`: required, date (Y-m-d), `after_or_equal:tanggal_terbit`
   - `jumlah_jam`: optional, integer
   - `penyelenggara`: required, string
   - `tempat`: optional, string

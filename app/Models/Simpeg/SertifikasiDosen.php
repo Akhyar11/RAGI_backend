@@ -19,6 +19,8 @@ class SertifikasiDosen extends Model
         'nomor_registrasi',
         'nomor_sk',
         'tahun_sertifikasi',
+        'tanggal_terbit',
+        'masa_berlaku',
         'penyelenggara',
         'file_path',
         'tautan',
@@ -26,6 +28,8 @@ class SertifikasiDosen extends Model
 
     protected $casts = [
         'tahun_sertifikasi' => 'integer',
+        'tanggal_terbit' => 'date:Y-m-d',
+        'masa_berlaku' => 'date:Y-m-d',
     ];
 
     public function pegawai()

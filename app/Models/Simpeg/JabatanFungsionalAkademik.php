@@ -17,6 +17,7 @@ class JabatanFungsionalAkademik extends Model
         'angka_kredit_max',
         'golongan',
         'golongan_pangkat_id',
+        'urutan',
         'tunjangan_nominal',
     ];
 
@@ -24,6 +25,7 @@ class JabatanFungsionalAkademik extends Model
         'angka_kredit_min' => 'integer',
         'angka_kredit_max' => 'integer',
         'golongan_pangkat_id' => 'integer',
+        'urutan' => 'integer',
         'tunjangan_nominal' => 'float',
     ];
 

@@ -8,6 +8,7 @@ use App\Services\Storage\FileStorageService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class DokumenController extends Controller
 {
@@ -93,7 +94,7 @@ class DokumenController extends Controller
         $validated = $request->validate([
             'pegawai_id' => 'required|exists:simpeg_pegawai,id',
             'nama_dokumen' => 'required|string|max:255',
-            'jenis_dokumen' => 'required|in:ktp,kk,ijazah,sk,serdos,sertifikat,lainnya',
+            'jenis_dokumen' => ['required', Rule::in(DokumenPegawai::JENIS_DOKUMEN)],
             'file' => 'nullable|file|mimes:pdf,jpg,jpeg,png,doc,docx|max:10240',
             'file_path' => 'nullable|string',
             'file_size' => 'nullable|string',

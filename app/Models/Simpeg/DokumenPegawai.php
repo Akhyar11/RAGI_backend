@@ -12,8 +12,8 @@ class DokumenPegawai extends Model
 
     protected $table = 'simpeg_dokumen_pegawai';
 
-    /** Jenis dokumen e-file: nilai tetap domain sesuai enum kolom `jenis_dokumen`. */
-    public const JENIS_DOKUMEN = ['ktp', 'kk', 'ijazah', 'sk', 'serdos', 'sertifikat', 'lainnya'];
+    /** Jenis dokumen e-file: nilai tetap domain sesuai pilihan resmi. */
+    public const JENIS_DOKUMEN = ['ijazah', 'ktp', 'kk'];
 
     protected $fillable = [
         'pegawai_id',
