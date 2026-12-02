@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1` (atau `/api`)  
 > **Autentikasi**: Bearer Token (Sanctum / Passport)  
 > **Dibuat**: 2026-10-12  
-> **Diperbarui**: 2026-11-21
+> **Diperbarui**: 2026-12-02
 
 Controller ini mengelola registrasi integrasi API eksternal tingkat sistem yang dikunci oleh developer dan memberikan akses bagi Admin IAM untuk mengonfigurasi URL endpoint, kredensial token, menguji koneksi, serta menjalankan sinkronisasi data yang didukung.
 
@@ -607,6 +607,13 @@ Selama fase `reading`, jumlah total belum diketahui dan field `total`/`work_tota
 - `id_periode` hanya diterima jika berbentuk `YYYY` diikuti digit semester; empat digit tahun menjadi `angkatan`. `id_registrasi_mahasiswa` disimpan pada `id_feeder_riwayat`, sedangkan UUID `id_mahasiswa` disimpan pada `id_feeder` dan `id_feeder_biodata`.
 - `preview: true` mengembalikan jumlah kandidat create/update/skip tanpa menulis tabel mahasiswa dan tanpa meminta biodata. Preview tidak mengunci snapshot; sync berikutnya membaca ulang sumber dan menghitung ulang hasil.
 - Sync tidak membuat atau mengubah akun `core_users`, role, password, atau email login. Field biodata sumber kosong tidak menimpa field lokal. Record tidak dihapus ketika absen dari respons sumber.
+- **Mode Custom API SIAKAD Legacy (`/api/v1/siakad/kelas`, `/api/v1/siakad/krs`, `/api/v1/siakad/nilai`, `/api/v1/siakad/khs`)**:
+  - `siakad_kelas` (`source_type=custom_api`): menyinkronkan `siakad_jadwal_kelas` (termasuk `hari`, `jam_mulai`, `jam_selesai`, `ruangan_id` opsional dari `sinapra_ruangan`), `siakad_dosen_pengampu` (pencocokan dosen deterministik via `id_feeder`/`source_id`/`nidn` tanpa membuat record dosen baru secara implisit), dan keterkaitan rombel `siakad_master_kelas` secara deterministik (`nama_kelas` + `tahun_angkatan` eksplisit) tanpa membuat atau menebak entitas master secara implisit. Melewatkan baris bila `nama_kelas` sumber kosong.
+  - `siakad_krs` (`source_type=custom_api`): menyinkronkan `siakad_krs` dan `siakad_krs_detail` serta mengaitkan `kelas_id` ke `siakad_jadwal_kelas` bila kelas ditemukan, lalu menghitung ulang `total_sks_diambil` disertai audit log.
+  - `siakad_nilai` (`source_type=custom_api`): menyinkronkan `siakad_nilai_mahasiswa` (menandai `sumber = 'legacy'`, mempertahankan nilai `sumber = 'lokal'`, melewatkan nilai huruf kosong/`T`), menghitung ulang KHS per pasangan secara transaksional dengan `lockForUpdate()` (kegagalan dicatat pada `failed` dan `skip_reasons['khs_recalc_failed']`), serta melaporkan jumlah `khs_recalculated`.
+  - `siakad_khs` (`source_type=custom_api`): menyinkronkan rekap `siakad_khs` (`ips`, `total_sks_semester`, `ipk`, `sks_kumulatif`) sambil mempertahankan baris dengan `is_locked = true`.
+  - Metadata otorisasi dan dispatch (`required_permission` dan `sync_handler`) disimpan pada kolom registry `iam_api_integrations` yang hanya diisi idempoten oleh `IamApiIntegrationSeeder` (tidak masuk `$fillable` dan tidak dapat diubah lewat request API). Eksekusi memeriksa `iam.api_integration.manage` serta `required_permission` (`siakad.feeder.manage`), melempar `AuthorizationException` (HTTP `403`) bila permission kosong/tidak terpenuhi.
+  - Seluruh mode Custom API SIAKAD mendukung skema autentikasi eksplisit `bearer` (`Authorization: Bearer <token>`) atau `header_key` (`X-API-KEY: <token>`), pagination berbatas (`per_page` 1–100, `max_pages` 1–500 terpusat pada konstanta service), resolusi master deterministik (tanpa tebak nama teks bebas maupun menimpa nilai lokal dengan `0` untuk field yang absen), mode `preview` (`read_only`) yang mengevaluasi perubahan sebenarnya tanpa penulisan DB, sinkronisasi idempoten yang melewatkan baris identik (`skipped_items` aman tanpa PII + `skip_reasons['unchanged']`), pencatatan audit log terunified modul `SIAKAD` melalui `AuditLogService` (perbedaan perubahan aktual via `getChanges()` dan baseline `oldValues`), pelaporan `failed` (mengembalikan HTTP `500` bila seluruh baris sumber gagal dipersist), eksekusi transaksional per halaman dengan savepoint per baris, serta pemetaan HTTP `400`/`404` untuk kesalahan konfigurasi/permintaan dan `502` untuk kegagalan upstream.
 
 ### Contoh Respons dengan Baris Dilewati
 

@@ -17,10 +17,12 @@ use App\Services\IAM\MataKuliahIntegrationSyncService;
 use App\Services\IAM\ProgramStudiIntegrationSyncService;
 use App\Services\IAM\KrsHistorisIntegrationSyncService;
 use App\Services\IAM\NilaiHistorisIntegrationSyncService;
+use App\Services\IAM\SiakadLegacyIntegrationSyncService;
 use App\Services\IAM\SkalaNilaiIntegrationSyncService;
 use App\Services\IAM\SiakadMahasiswaIntegrationSyncService;
 use App\Services\IAM\SikeuIntegrationSyncService;
 use App\Services\IAM\TahunAkademikIntegrationSyncService;
+use App\Services\Siakad\SiakadLegacyPerkuliahanSyncService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Gate;
@@ -365,11 +367,23 @@ class IamApiIntegrationController extends Controller
         KelasPddiktiIntegrationSyncService $kelasSyncService,
         SkalaNilaiIntegrationSyncService $skalaNilaiSyncService,
         KrsHistorisIntegrationSyncService $krsSyncService,
-        NilaiHistorisIntegrationSyncService $nilaiSyncService
+        NilaiHistorisIntegrationSyncService $nilaiSyncService,
+        SiakadLegacyIntegrationSyncService $legacySiakadSyncService
     ) {
         Gate::authorize('iam.api_integration.manage');
 
         $integration = IamApiIntegration::findOrFail($id);
+        if ($legacySiakadSyncService->supports($integration)) {
+            $ability = $legacySiakadSyncService->requiredPermission($integration);
+            if ($ability === '') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Konfigurasi sync handler/permission integrasi tidak sah.',
+                ], 400);
+            }
+            Gate::authorize($ability);
+        }
+
         $oldValues = $integration->only(['last_synced_at', 'last_status']);
 
         if ($integration->module === 'siakad'
@@ -437,6 +451,13 @@ class IamApiIntegrationController extends Controller
                     && ($integration->source_schemas[$integration->source_type]['target_entity'] ?? null) === 'mahasiswa' => $siakadMahasiswaSyncService->syncPddikti($integration, $request->boolean('preview')),
                 $integration->module === 'siakad' && $integration->key === 'siakad_program_studi' => $syncService->sync($integration),
                 $integration->module === 'siakad' && $integration->key === 'siakad_mahasiswa' => $siakadMahasiswaSyncService->sync($integration),
+                $legacySiakadSyncService->supports($integration) => $legacySiakadSyncService->sync($integration, $request->validate([
+                    'semester' => ['nullable', 'string', 'max:20'],
+                    'since' => ['nullable', 'date'],
+                    'per_page' => ['nullable', 'integer', 'min:1', 'max:' . SiakadLegacyPerkuliahanSyncService::MAX_PER_PAGE],
+                    'max_pages' => ['nullable', 'integer', 'min:1', 'max:' . SiakadLegacyPerkuliahanSyncService::MAX_API_PAGES],
+                    'preview' => ['nullable', 'boolean'],
+                ])),
                 $integration->module === 'siakad'
                     && $integration->source_type === 'pddikti'
                     && in_array('pddikti', $integration->supported_sources ?? [], true)

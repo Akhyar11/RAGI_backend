@@ -12,6 +12,17 @@ class TahunAkademik extends Model
 
     protected $table = 'siakad_tahun_akademik';
 
+    public const MODE_FULL_OBE = 'full_obe';
+    public const MODE_SEMI_OBE = 'semi_obe';
+    public const MODE_PERSENTASE = 'persentase';
+    public const MODE_KONVENSIONAL = 'konvensional';
+    public const MODE_PENILAIAN_OPTIONS = [
+        self::MODE_FULL_OBE,
+        self::MODE_SEMI_OBE,
+        self::MODE_PERSENTASE,
+        self::MODE_KONVENSIONAL,
+    ];
+
     protected $fillable = [
         'kode',
         'id_feeder',

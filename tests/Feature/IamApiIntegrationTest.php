@@ -2541,4 +2541,322 @@ class IamApiIntegrationTest extends TestCase
 
         $syncResponse->assertStatus(403);
     }
+
+    public function test_custom_api_legacy_siakad_kelas_krs_nilai_and_khs_sync_idempotently(): void
+    {
+        app(IamApiIntegrationSeeder::class)->run();
+
+        $prodi = ProgramStudi::create([
+            'source_id' => 'prodi-legacy-58302',
+            'kode_prodi' => '58302',
+            'nama' => 'Teknologi Rekayasa Perangkat Lunak',
+            'jenjang' => 'D4',
+            'is_active' => true,
+        ]);
+
+        $taId = DB::table('siakad_tahun_akademik')->insertGetId([
+            'kode' => '20251',
+            'id_feeder' => '20251',
+            'nama' => '2025/2026 Ganjil',
+            'tahun_mulai' => 2025,
+            'tahun_selesai' => 2026,
+            'is_active' => true,
+            'mode_penilaian' => 'semi_obe',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $kurikulumId = DB::table('siakad_kurikulum')->insertGetId([
+            'program_studi_id' => $prodi->id,
+            'kode' => 'KUR-58302',
+            'nama' => 'Kurikulum TRPL 2025',
+            'tahun_berlaku' => 2025,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('siakad_mata_kuliah')->insert([
+            'kurikulum_id' => $kurikulumId,
+            'kode_mk' => 'TRPL101',
+            'source_id' => 'mk-legacy-101',
+            'nama' => 'Pemrograman Web',
+            'sks_teori' => 2,
+            'sks_praktik' => 1,
+            'total_sks' => 3,
+            'semester_anjuran' => 1,
+            'tipe' => 'wajib',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $mhsId = DB::table('siakad_mahasiswa')->insertGetId([
+            'program_studi_id' => $prodi->id,
+            'nim' => 'F25001',
+            'nama_lengkap' => 'Mahasiswa Legacy',
+            'angkatan' => 2025,
+            'status' => 'A',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $dosenId = DB::table('siakad_dosen')->insertGetId([
+            'nidn' => '0601018901',
+            'source_id' => 'dsn-001',
+            'nama_lengkap' => 'Dosen Legacy Test',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $kelasInt = IamApiIntegration::where('key', 'siakad_kelas')->firstOrFail();
+        $kelasInt->update([
+            'source_type' => 'custom_api',
+            'url_api' => 'https://migrator.example.test/api/v1/siakad/kelas',
+            'token' => 'secret-migrator-token',
+            'auth_type' => 'bearer',
+            'is_active' => true,
+        ]);
+
+        $krsInt = IamApiIntegration::where('key', 'siakad_krs')->firstOrFail();
+        $krsInt->update([
+            'source_type' => 'custom_api',
+            'url_api' => 'https://migrator.example.test/api/v1/siakad/krs',
+            'token' => 'secret-migrator-token',
+            'auth_type' => 'bearer',
+            'is_active' => true,
+        ]);
+
+        $nilaiInt = IamApiIntegration::where('key', 'siakad_nilai')->firstOrFail();
+        $nilaiInt->update([
+            'source_type' => 'custom_api',
+            'url_api' => 'https://migrator.example.test/api/v1/siakad/nilai',
+            'token' => 'secret-migrator-token',
+            'auth_type' => 'bearer',
+            'is_active' => true,
+        ]);
+
+        $khsInt = IamApiIntegration::where('key', 'siakad_khs')->firstOrFail();
+        $khsInt->update([
+            'source_type' => 'custom_api',
+            'url_api' => 'https://migrator.example.test/api/v1/siakad/khs',
+            'token' => 'secret-migrator-token',
+            'auth_type' => 'bearer',
+            'is_active' => true,
+        ]);
+
+        Http::fake([
+            'https://migrator.example.test/api/v1/siakad/kelas*' => Http::response([
+                'status' => 'success',
+                'data' => [
+                    [
+                        'source_id' => 'kls-legacy-001',
+                        'kode_prodi' => '58302',
+                        'id_semester' => '20251',
+                        'kode_mk' => 'TRPL101',
+                        'nama_kelas' => '25A',
+                        'sks_mk' => 3,
+                        'jadwal' => [
+                            'hari' => 'senin',
+                            'jam_mulai' => '08:00:00',
+                            'jam_selesai' => '10:30:00',
+                            'ruang' => 'Lab Komputer 1',
+                        ],
+                        'dosen_pengajar' => [
+                            [
+                                'dosen_source_id' => 'dsn-001',
+                                'nidn' => '0601018901',
+                                'nama_dosen' => 'Dosen Legacy Test',
+                                'sks_substansi_total' => 3,
+                                'rencana_minggu_pertemuan' => 16,
+                                'realisasi_minggu_pertemuan' => 14,
+                            ],
+                        ],
+                    ],
+                ],
+                'meta' => ['current_page' => 1, 'last_page' => 1],
+            ], 200),
+            'https://migrator.example.test/api/v1/siakad/krs*' => Http::response([
+                'status' => 'success',
+                'data' => [
+                    [
+                        'id_nilai' => 'nil-001',
+                        'nim' => 'F25001',
+                        'id_semester' => '20251',
+                        'kelas_source_id' => 'kls-legacy-001',
+                        'kode_prodi' => '58302',
+                        'kode_mk' => 'TRPL101',
+                        'nama_kelas' => '25A',
+                    ],
+                ],
+                'meta' => ['current_page' => 1, 'last_page' => 1],
+            ], 200),
+            'https://migrator.example.test/api/v1/siakad/nilai*' => Http::response([
+                'status' => 'success',
+                'data' => [
+                    [
+                        'id_nilai' => 'nil-001',
+                        'nim' => 'F25001',
+                        'id_semester' => '20251',
+                        'kelas_source_id' => 'kls-legacy-001',
+                        'kode_mk' => 'TRPL101',
+                        'nilai_harian' => 85,
+                        'nilai_uts' => 88,
+                        'nilai_uas' => 90,
+                        'nilai_akhir' => 88,
+                        'nilai_huruf' => 'A',
+                        'bobot_mutu' => 4.0,
+                    ],
+                ],
+                'meta' => ['current_page' => 1, 'last_page' => 1],
+            ], 200),
+            'https://migrator.example.test/api/v1/siakad/khs*' => Http::response([
+                'status' => 'success',
+                'data' => [
+                    [
+                        'id_aktifitas' => 'akt-001',
+                        'nim' => 'F25001',
+                        'id_semester' => '20251',
+                        'ips' => 3.92,
+                        'total_sks_semester' => 3,
+                        'ipk' => 3.92,
+                        'sks_kumulatif' => 3,
+                    ],
+                ],
+                'meta' => ['current_page' => 1, 'last_page' => 1],
+            ], 200),
+        ]);
+
+        // 0. Validation check (per_page > 100) and read-only preview mode
+        $invalidRes = $this->actingAs($this->admin, 'api')
+            ->postJson("/api/admin/api-integrations/{$kelasInt->id}/sync", ['per_page' => 500]);
+        $invalidRes->assertStatus(422);
+
+        $previewRes = $this->actingAs($this->admin, 'api')
+            ->postJson("/api/admin/api-integrations/{$kelasInt->id}/sync", ['preview' => true]);
+        $previewRes->assertStatus(200)
+            ->assertJsonPath('data.preview', true)
+            ->assertJsonPath('data.read_only', true)
+            ->assertJsonPath('data.created', 1);
+        $this->assertDatabaseCount('siakad_jadwal_kelas', 0);
+
+        // 1. Sync Kelas + Jadwal + Dosen
+        $resKelas = $this->actingAs($this->admin, 'api')
+            ->postJson("/api/admin/api-integrations/{$kelasInt->id}/sync");
+        $resKelas->assertStatus(200)->assertJsonPath('data.created', 1);
+
+        // Repeat sync must be idempotent without duplicating kelas/dosen_pengampu or counting unchanged rows as updated
+        $resKelasRepeat = $this->actingAs($this->admin, 'api')
+            ->postJson("/api/admin/api-integrations/{$kelasInt->id}/sync");
+        $resKelasRepeat->assertStatus(200)
+            ->assertJsonPath('data.updated', 0)
+            ->assertJsonPath('data.skipped', 1);
+        $this->assertDatabaseCount('siakad_jadwal_kelas', 1);
+        $this->assertDatabaseCount('siakad_dosen_pengampu', 1);
+
+        $this->assertDatabaseHas('siakad_jadwal_kelas', [
+            'source_id' => 'kls-legacy-001',
+            'hari' => 'senin',
+            'jam_mulai' => '08:00:00',
+            'jam_selesai' => '10:30:00',
+            'status' => 'aktif',
+        ]);
+        $this->assertDatabaseHas('siakad_dosen_pengampu', [
+            'dosen_id' => $dosenId,
+            'peran' => 'pengampu_utama',
+            'sks_substansi_total' => 3.00,
+        ]);
+
+        // 2. Sync KRS -> links kelas_id
+        $resKrs = $this->actingAs($this->admin, 'api')
+            ->postJson("/api/admin/api-integrations/{$krsInt->id}/sync");
+        $resKrs->assertStatus(200)->assertJsonPath('data.created', 1);
+
+        $this->assertDatabaseHas('siakad_krs', [
+            'mahasiswa_id' => $mhsId,
+            'tahun_akademik_id' => $taId,
+            'total_sks_diambil' => 3,
+        ]);
+
+        // 3. Sync Nilai -> records grade & recalculates KHS
+        $resNilai = $this->actingAs($this->admin, 'api')
+            ->postJson("/api/admin/api-integrations/{$nilaiInt->id}/sync");
+        $resNilai->assertStatus(200)
+            ->assertJsonPath('data.created', 1)
+            ->assertJsonPath('data.khs_recalculated', 1);
+
+        $this->assertDatabaseHas('siakad_nilai_mahasiswa', [
+            'nilai_huruf' => 'A',
+            'sumber' => 'legacy',
+        ]);
+
+        // 4. Sync KHS -> updates KHS summary
+        $resKhs = $this->actingAs($this->admin, 'api')
+            ->postJson("/api/admin/api-integrations/{$khsInt->id}/sync");
+        $resKhs->assertStatus(200)->assertJsonPath('data.updated', 1);
+
+        $this->assertDatabaseHas('siakad_khs', [
+            'mahasiswa_id' => $mhsId,
+            'tahun_akademik_id' => $taId,
+            'ips' => 3.92,
+            'ipk' => 3.92,
+        ]);
+    }
+
+    public function test_custom_api_legacy_siakad_upstream_failure_returns_502(): void
+    {
+        app(IamApiIntegrationSeeder::class)->run();
+
+        $khsInt = IamApiIntegration::where('key', 'siakad_khs')->firstOrFail();
+        $khsInt->update([
+            'source_type' => 'custom_api',
+            'url_api' => 'https://migrator.example.test/api/v1/siakad/khs',
+            'token' => 'secret-migrator-token',
+            'auth_type' => 'bearer',
+            'is_active' => true,
+        ]);
+
+        Http::fake([
+            'https://migrator.example.test/api/v1/siakad/khs*' => Http::response(['error' => 'db crash'], 500),
+        ]);
+
+        $resFail = $this->actingAs($this->admin, 'api')
+            ->postJson("/api/admin/api-integrations/{$khsInt->id}/sync");
+        $resFail->assertStatus(502);
+    }
+
+    public function test_custom_api_legacy_siakad_requires_target_siakad_permission(): void
+    {
+        app(IamApiIntegrationSeeder::class)->run();
+
+        $kelasInt = IamApiIntegration::where('key', 'siakad_kelas')->firstOrFail();
+        $kelasInt->update([
+            'source_type' => 'custom_api',
+            'url_api' => 'https://migrator.example.test/api/v1/siakad/kelas',
+            'token' => 'secret-migrator-token',
+            'auth_type' => 'bearer',
+            'is_active' => true,
+        ]);
+
+        $iamPerm = Permission::firstOrCreate(
+            ['slug' => 'iam.api_integration.manage'],
+            ['name' => 'Kelola Integrasi API', 'module' => 'iam', 'action' => 'update']
+        );
+        $iamOnlyRole = Role::firstOrCreate(['slug' => 'iam_only_test'], ['name' => 'IAM Only', 'is_active' => true]);
+        $iamOnlyRole->permissions()->sync([$iamPerm->id]);
+
+        $iamOnlyUser = User::create([
+            'username' => 'iam_only_user',
+            'email' => 'iam_only@test.com',
+            'password' => bcrypt('password'),
+            'is_active' => true,
+            'is_verified' => true,
+        ]);
+        $iamOnlyUser->roles()->sync([$iamOnlyRole->id]);
+
+        $res = $this->actingAs($iamOnlyUser, 'api')
+            ->postJson("/api/admin/api-integrations/{$kelasInt->id}/sync");
+        $res->assertStatus(403);
+    }
 }

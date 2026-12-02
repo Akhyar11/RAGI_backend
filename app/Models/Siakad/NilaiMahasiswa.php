@@ -10,6 +10,17 @@ class NilaiMahasiswa extends Model
 {
     use SoftDeletes;
 
+    public const SUMBER_LOKAL = 'lokal';
+    public const SUMBER_LEGACY = 'legacy';
+    public const SUMBER_PDDIKTI = 'pddikti';
+    public const SUMBER_OPTIONS = [
+        self::SUMBER_LOKAL,
+        self::SUMBER_LEGACY,
+        self::SUMBER_PDDIKTI,
+    ];
+    // Natural key huruf mutu standar pada kolom nilai_huruf (tabel ini tidak menyimpan FK skala_nilai_id).
+    public const HURUF_MUTU_OPTIONS = ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D', 'E', 'T'];
+
     protected $table = 'siakad_nilai_mahasiswa';
 
     protected $fillable = [

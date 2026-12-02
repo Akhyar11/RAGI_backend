@@ -1812,6 +1812,8 @@ satu jalur dijamin berasal dari program studi yang sama.
 
 > **Catatan (2026-11-25):** field `skala_nilai` pada respons berisi skala aktif yang berlaku untuk prodi kelas (diturunkan dari kurikulum mata kuliah, cadangan `program_studi_id` kelas):
 > skala khusus prodi bila ada (mis. hasil sync PDDIKTI `GetListSkalaNilaiProdi`), jika tidak skala standar (`program_studi_id` NULL). Sebelumnya berisi seluruh skala aktif tanpa penyaringan prodi.
+>
+> **Catatan (2026-12-02):** endpoint bersifat read-only; pembuatan komponen nilai dilakukan melalui `POST /kelas/{kelasId}/sync-komponen-obe`. Untuk kelas periode historis (`mode_penilaian: 'persentase'`) yang belum memiliki komponen OBE (`siakad_komponen_penilaian`), respons mengembalikan `has_persisted_grades` beserta field nilai tersimpan (`nilai_harian`, `nilai_uts`, `nilai_uas`, `nilai_akhir`, `nilai_huruf`, `bobot_mutu`, `sumber`) dari `siakad_nilai_mahasiswa` agar nilai migrasi/historis tetap tampil akurat alih-alih `0.00 (E)`.
 
 ### Response Sukses
 

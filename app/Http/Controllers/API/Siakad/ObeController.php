@@ -32,6 +32,7 @@ use App\Models\Lms\LmsSetting;
 use App\Models\Siakad\SkalaNilai;
 use App\Models\Siakad\Mahasiswa;
 use App\Models\Siakad\MataKuliah;
+use App\Models\Siakad\TahunAkademik;
 use App\Services\Siakad\LmsModuleSettingService;
 use App\Services\Siakad\SiakadAkademikService;
 use App\Services\Siakad\NilaiKomponenSyncService;
@@ -952,7 +953,7 @@ class ObeController extends Controller
     public function getKelasNilaiObe(Request $request, $kelasId)
     {
         $kelas = Kelas::with(['mataKuliah.cpmks.cpl', 'programStudi', 'programStudis', 'dosenPengampu.dosen', 'tahunAkademik'])->findOrFail($kelasId);
-        $mode = $kelas->tahunAkademik?->mode_penilaian ?? 'semi_obe';
+        $mode = $kelas->tahunAkademik?->mode_penilaian ?? TahunAkademik::MODE_SEMI_OBE;
 
         // Dosen murni hanya boleh membuka matriks kelas yang diampunya
         $reqUser = $request->user();
@@ -966,7 +967,7 @@ class ObeController extends Controller
         }
         
         // 1. Define the components list based on the active mode
-        if ($mode === 'full_obe') {
+        if ($mode === TahunAkademik::MODE_FULL_OBE) {
             // In Full OBE, components are the CPMKs themselves
             $komponenList = $kelas->mataKuliah->cpmks->map(function ($cpmk) {
                 return (object) [
@@ -977,24 +978,8 @@ class ObeController extends Controller
                 ];
             });
         } else {
-            // For Semi-OBE and Conventional, use traditional components
+            // Mode baca murni (pembuatan komponen via POST /kelas/{kelasId}/sync-komponen-obe).
             $komponenList = KomponenPenilaian::with('cpmk')->where('kelas_id', $kelasId)->orderBy('urutan')->get();
-            // Auto sync if empty
-            if ($komponenList->isEmpty() && $kelas->mataKuliah && $kelas->mataKuliah->cpmks->isNotEmpty()) {
-                $urutan = 1;
-                foreach ($kelas->mataKuliah->cpmks as $cpmk) {
-                    KomponenPenilaian::create([
-                        'kelas_id' => $kelasId,
-                        'cpmk_id' => $cpmk->id,
-                        'nama_komponen' => 'Asesmen ' . $cpmk->kode_cpmk,
-                        'teknik_penilaian' => 'tugas',
-                        'bobot' => $cpmk->bobot_persentase > 0 ? $cpmk->bobot_persentase : 25,
-                        'urutan' => $urutan++,
-                        'is_aktif' => true,
-                    ]);
-                }
-                $komponenList = KomponenPenilaian::with('cpmk')->where('kelas_id', $kelasId)->orderBy('urutan')->get();
-            }
         }
 
         // Ambil semua mahasiswa yang terdaftar di kelas ini via KRS
@@ -1014,7 +999,7 @@ class ObeController extends Controller
             $scores = [];
             $cpmkAttainment = [];
 
-            if ($mode === 'full_obe') {
+            if ($mode === TahunAkademik::MODE_FULL_OBE) {
                 $cpmkRecords = $kd->ketercapaianCpmks->keyBy('cpmk_id');
                 foreach ($kelas->mataKuliah->cpmks as $cpmk) {
                     $rec = $cpmkRecords->get($cpmk->id);
@@ -1054,7 +1039,7 @@ class ObeController extends Controller
             }
 
             // 2. Map CPMK attainment depending on the mode
-            if ($mode === 'full_obe') {
+            if ($mode === TahunAkademik::MODE_FULL_OBE) {
                 foreach ($kelas->mataKuliah->cpmks as $cpmk) {
                     $skor = isset($scores[$cpmk->id]) ? $scores[$cpmk->id]['nilai_angka'] : 0.0;
                     $cpmkAttainment[$cpmk->id] = [
@@ -1065,7 +1050,7 @@ class ObeController extends Controller
                         'is_tercapai' => $skor >= 65.0,
                     ];
                 }
-            } elseif ($mode === 'semi_obe') {
+            } elseif ($mode === TahunAkademik::MODE_SEMI_OBE) {
                 foreach ($kelas->mataKuliah->cpmks as $cpmk) {
                     $relatedComps = $komponenList->where('cpmk_id', $cpmk->id);
                     $totalCompWeight = $relatedComps->sum('bobot');
@@ -1102,17 +1087,38 @@ class ObeController extends Controller
                 }
             }
 
-            // Nilai Huruf & Mutu — sumber tunggal: master skala nilai (fallback baku bila kosong)
-            [$huruf, $mutu] = $this->konversiHurufMutu((float) $totalAkhir, $kelas->mataKuliah?->kurikulum?->program_studi_id);
+            // Gunakan nilai tersimpan jika belum ada skor komponen/CPMK (mis. impor legacy / pddikti / persentase)
+            $persistedNilai = $kd->nilai;
+            $usesPersistedGrade = $persistedNilai !== null
+                && $kd->nilaiKomponens->isEmpty()
+                && $kd->ketercapaianCpmks->isEmpty();
+
+            if ($usesPersistedGrade) {
+                $totalAkhir = (float) $persistedNilai->nilai_akhir;
+                if ($persistedNilai->nilai_huruf !== null && $persistedNilai->nilai_huruf !== '') {
+                    $huruf = (string) $persistedNilai->nilai_huruf;
+                    $mutu = (float) $persistedNilai->bobot_mutu;
+                } else {
+                    [$huruf, $mutu] = $this->konversiHurufMutu((float) $totalAkhir, $kelas->mataKuliah?->kurikulum?->program_studi_id);
+                }
+            } else {
+                // Nilai Huruf & Mutu — sumber tunggal: master skala nilai (fallback baku bila kosong)
+                [$huruf, $mutu] = $this->konversiHurufMutu((float) $totalAkhir, $kelas->mataKuliah?->kurikulum?->program_studi_id);
+            }
 
             return [
                 'krs_detail_id' => $kd->id,
                 'mahasiswa' => $mhs,
                 'scores' => $scores,
                 'cpmk_attainment' => $cpmkAttainment,
+                'nilai_harian' => $persistedNilai ? round((float) $persistedNilai->nilai_harian, 2) : 0.0,
+                'nilai_uts' => $persistedNilai ? round((float) $persistedNilai->nilai_uts, 2) : 0.0,
+                'nilai_uas' => $persistedNilai ? round((float) $persistedNilai->nilai_uas, 2) : 0.0,
                 'nilai_akhir' => round($totalAkhir, 2),
                 'nilai_huruf' => $huruf,
-                'bobot_mutu' => $mutu,
+                'bobot_mutu' => round((float) $mutu, 2),
+                'sumber' => (string) ($persistedNilai?->sumber ?? NilaiMahasiswa::SUMBER_LOKAL),
+                'uses_persisted_grade' => $usesPersistedGrade,
                 'is_final' => (bool) ($kd->nilai?->is_final ?? false),
             ];
         });
@@ -1122,12 +1128,13 @@ class ObeController extends Controller
             'data' => [
                 'kelas' => $kelas,
                 'komponen' => $komponenList,
-                'cpmks' => $mode === 'konvensional' ? [] : $kelas->mataKuliah->cpmks,
+                'cpmks' => $mode === TahunAkademik::MODE_KONVENSIONAL ? [] : $kelas->mataKuliah->cpmks,
                 'peserta' => $peserta,
                 'mode_penilaian' => $mode,
+                'has_persisted_grades' => $peserta->contains('uses_persisted_grade', true),
                 'total_bobot_komponen' => round((float) $komponenList->sum('bobot'), 2),
                 'total_bobot_cpmk' => round((float) $kelas->mataKuliah->cpmks->sum('bobot_persentase'), 2),
-                'is_valid_100' => $mode === 'full_obe'
+                'is_valid_100' => $mode === TahunAkademik::MODE_FULL_OBE
                     ? abs((float) $kelas->mataKuliah->cpmks->sum('bobot_persentase') - 100.0) < 0.01
                     : abs((float) $komponenList->sum('bobot') - 100.0) < 0.01,
                 'kelayakan' => $this->kelayakanInputNilai($kelas, $mode, $komponenList),

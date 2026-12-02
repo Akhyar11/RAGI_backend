@@ -253,13 +253,33 @@ class IamApiIntegrationSeeder extends Seeder
             ],
             [
                 'key' => 'siakad_kelas',
+                'required_permission' => 'siakad.feeder.manage',
+                'sync_handler' => 'syncKelas',
                 'name' => 'Sinkronisasi Kelas Perkuliahan SIAKAD',
                 'module' => 'siakad',
                 'http_method' => 'GET',
-                'description' => 'Menarik kelas kuliah dan pengajar aktual dari Neo Feeder ke master kelas, kelas kuliah, serta distribusi mengajar OBE. Dosen koordinator tidak ditebak; tidak mengimpor peserta, mahasiswa, KRS, atau nilai.',
+                'description' => 'Menarik kelas kuliah, jadwal (hari, jam, ruang), serta dosen pengajar dari SIAKAD Legacy (Custom API /api/v1/siakad/kelas) maupun Neo Feeder PDDIKTI.',
                 'source_type' => 'pddikti',
-                'supported_sources' => ['pddikti'],
+                'supported_sources' => ['pddikti', 'custom_api'],
                 'source_schemas' => [
+                    'custom_api' => [
+                        'source' => 'SIAKAD Legacy (siakaddb via Migrator API)',
+                        'endpoint' => '/api/v1/siakad/kelas',
+                        'connection_managed' => false,
+                        'target_entity' => 'kelas',
+                        'fields' => [
+                            'source_id' => 'ID kelas kuliah stabil (wsia_kelas_kuliah.xid_kls).',
+                            'id_semester' => 'Kode semester (mis. 20251, 20261).',
+                            'kode_prodi' => 'Kode program studi (mis. 58302).',
+                            'kode_mk' => 'Kode mata kuliah.',
+                            'nama_kelas' => 'Nama rombel/kelas (mis. 24A, 23C).',
+                            'jadwal.hari' => 'Hari kuliah terstandarisasi (senin..minggu).',
+                            'jadwal.jam_mulai' => 'Jam mulai (HH:MM:SS).',
+                            'jadwal.jam_selesai' => 'Jam selesai (HH:MM:SS).',
+                            'jadwal.ruang' => 'Nama ruang kelas/lab.',
+                            'dosen_pengajar' => 'Daftar dosen pengajar (nidn, nama_dosen, sks_substansi_total, rencana_minggu_pertemuan).',
+                        ],
+                    ],
                     'pddikti' => [
                         'source' => 'Neo Feeder PDDikti',
                         'action' => 'GetListKelasKuliah',
@@ -317,13 +337,29 @@ class IamApiIntegrationSeeder extends Seeder
             ],
             [
                 'key' => 'siakad_krs',
-                'name' => 'Sinkronisasi KRS Historis SIAKAD',
+                'required_permission' => 'siakad.feeder.manage',
+                'sync_handler' => 'syncKrs',
+                'name' => 'Sinkronisasi KRS Mahasiswa SIAKAD',
                 'module' => 'siakad',
                 'http_method' => 'GET',
-                'description' => 'Menarik KRS historis (mahasiswa x periode x mata kuliah) dari Neo Feeder (GetKRSMahasiswa) ke siakad_krs dan siakad_krs_detail tanpa kelas konkret: detail disimpan dengan kelas_id NULL, mata_kuliah_id terisi, dan rombel (Master Kelas) bila ditemukan. siakad_jadwal_kelas tidak disentuh. Mahasiswa (id_feeder_riwayat), tahun akademik, dan mata kuliah tujuan harus sudah dipetakan; baris yang belum terpetakan dilewati dengan alasan.',
+                'description' => 'Menarik KRS mahasiswa (mahasiswa x periode x mata kuliah & kelas kuliah konkret bila tersedia) dari SIAKAD Legacy (Custom API /api/v1/siakad/krs) maupun Neo Feeder PDDIKTI.',
                 'source_type' => 'pddikti',
-                'supported_sources' => ['pddikti'],
+                'supported_sources' => ['pddikti', 'custom_api'],
                 'source_schemas' => [
+                    'custom_api' => [
+                        'source' => 'SIAKAD Legacy (siakaddb via Migrator API)',
+                        'endpoint' => '/api/v1/siakad/krs',
+                        'connection_managed' => false,
+                        'target_entity' => 'krs',
+                        'fields' => [
+                            'id_nilai' => 'ID record pengambilan mata kuliah.',
+                            'nim' => 'NIM mahasiswa.',
+                            'id_semester' => 'Kode semester.',
+                            'kelas_source_id' => 'ID kelas kuliah sumber untuk menghubungkan ke siakad_jadwal_kelas.',
+                            'kode_mk' => 'Kode mata kuliah.',
+                            'nama_kelas' => 'Label rombel mahasiswa.',
+                        ],
+                    ],
                     'pddikti' => [
                         'source' => 'Neo Feeder PDDikti',
                         'action' => 'GetKRSMahasiswa',
@@ -355,13 +391,33 @@ class IamApiIntegrationSeeder extends Seeder
             ],
             [
                 'key' => 'siakad_nilai',
-                'name' => 'Sinkronisasi Nilai Historis SIAKAD',
+                'required_permission' => 'siakad.feeder.manage',
+                'sync_handler' => 'syncNilai',
+                'name' => 'Sinkronisasi Nilai Mahasiswa SIAKAD',
                 'module' => 'siakad',
                 'http_method' => 'GET',
-                'description' => 'Menarik nilai akhir historis (mahasiswa x periode x mata kuliah) dari Neo Feeder (GetDetailNilaiPerkuliahanKelas) ke siakad_nilai_mahasiswa, menempel pada detail KRS historis yang sudah ditarik sync KRS. Tidak membuat KRS atau detail. Nilai lokal tidak ditimpa; nilai bersumber PDDikti diperbarui bila berubah di Feeder. KHS pasangan mahasiswa x periode yang tersentuh dihitung ulang. Mendukung pratinjau dan filter satu periode.',
+                'description' => 'Menarik nilai akhir & komponen nilai mahasiswa (harian, UTS, UAS, angka, huruf, indeks) dan menghitung ulang KHS dari SIAKAD Legacy (Custom API /api/v1/siakad/nilai) maupun Neo Feeder PDDIKTI.',
                 'source_type' => 'pddikti',
-                'supported_sources' => ['pddikti'],
+                'supported_sources' => ['pddikti', 'custom_api'],
                 'source_schemas' => [
+                    'custom_api' => [
+                        'source' => 'SIAKAD Legacy (siakaddb via Migrator API)',
+                        'endpoint' => '/api/v1/siakad/nilai',
+                        'connection_managed' => false,
+                        'target_entity' => 'nilai',
+                        'fields' => [
+                            'nim' => 'NIM mahasiswa.',
+                            'id_semester' => 'Kode semester.',
+                            'kelas_source_id' => 'ID kelas kuliah sumber.',
+                            'kode_mk' => 'Kode mata kuliah.',
+                            'nilai_harian' => 'Komponen nilai harian/absen/tugas.',
+                            'nilai_uts' => 'Nilai UTS.',
+                            'nilai_uas' => 'Nilai UAS.',
+                            'nilai_akhir' => 'Nilai angka akhir (0-100).',
+                            'nilai_huruf' => 'Nilai huruf (A/B/C/D/E).',
+                            'bobot_mutu' => 'Indeks mutu (0-4).',
+                        ],
+                    ],
                     'pddikti' => [
                         'source' => 'Neo Feeder PDDikti',
                         'action' => 'GetDetailNilaiPerkuliahanKelas',
@@ -386,6 +442,58 @@ class IamApiIntegrationSeeder extends Seeder
                     'properties' => [
                         'data' => ['type' => 'array', 'items' => ['type' => 'object']],
                         'error_code' => ['type' => 'integer'],
+                    ],
+                ],
+                'auth_type' => 'bearer',
+                'is_active' => true,
+            ],
+            [
+                'key' => 'siakad_khs',
+                'required_permission' => 'siakad.feeder.manage',
+                'sync_handler' => 'syncKhs',
+                'name' => 'Sinkronisasi Rekap KHS (IPS & IPK) SIAKAD',
+                'module' => 'siakad',
+                'http_method' => 'GET',
+                'description' => 'Menarik rekap Kartu Hasil Studi (IPS, total SKS semester, IPK, dan SKS kumulatif) per mahasiswa per periode dari SIAKAD Legacy (/api/v1/siakad/khs).',
+                'source_type' => 'custom_api',
+                'supported_sources' => ['custom_api'],
+                'source_schemas' => [
+                    'custom_api' => [
+                        'source' => 'SIAKAD Legacy (siakaddb via Migrator API)',
+                        'endpoint' => '/api/v1/siakad/khs',
+                        'connection_managed' => false,
+                        'target_entity' => 'khs',
+                        'fields' => [
+                            'id_aktifitas' => 'ID aktivitas kuliah mahasiswa sumber.',
+                            'nim' => 'NIM mahasiswa.',
+                            'id_semester' => 'Kode semester.',
+                            'ips' => 'Indeks Prestasi Semester.',
+                            'total_sks_semester' => 'Jumlah SKS yang diambil pada semester tersebut.',
+                            'ipk' => 'Indeks Prestasi Kumulatif.',
+                            'sks_kumulatif' => 'Total SKS kumulatif sampai semester tersebut.',
+                        ],
+                    ],
+                ],
+                'expected_schema' => [
+                    'type' => 'object',
+                    'description' => 'Respons paginasi KHS SIAKAD Legacy.',
+                    'properties' => [
+                        'data' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'id_aktifitas' => ['type' => 'string'],
+                                    'nim' => ['type' => 'string'],
+                                    'id_semester' => ['type' => 'string'],
+                                    'ips' => ['type' => 'number'],
+                                    'total_sks_semester' => ['type' => 'integer'],
+                                    'ipk' => ['type' => 'number'],
+                                    'sks_kumulatif' => ['type' => 'integer'],
+                                ],
+                                'required' => ['nim', 'id_semester', 'ips', 'total_sks_semester', 'ipk', 'sks_kumulatif'],
+                            ],
+                        ],
                     ],
                 ],
                 'auth_type' => 'bearer',
@@ -545,7 +653,6 @@ class IamApiIntegrationSeeder extends Seeder
             $connectionSettings = $existing
                 ? [
                     'url_api' => $existing->url_api,
-                    'token' => $existing->token,
                     'auth_type' => $existing->auth_type,
                     'is_active' => $existing->is_active,
                     'source_type' => $existing->source_type ?? $item['source_type'] ?? 'custom_api',
@@ -562,7 +669,7 @@ class IamApiIntegrationSeeder extends Seeder
                     'source_schemas' => $item['source_schemas'] ?? [],
                 ];
 
-            IamApiIntegration::updateOrCreate(
+            $integration = IamApiIntegration::updateOrCreate(
                 ['key' => $item['key']],
                 array_merge([
                     'name' => $item['name'],
@@ -575,6 +682,12 @@ class IamApiIntegrationSeeder extends Seeder
                     'source_schemas' => $connectionSettings['source_schemas'],
                 ], $connectionSettings)
             );
+
+            // Kolom otorisasi & handler sync tidak masuk $fillable agar tidak dapat diubah lewat request API.
+            $integration->forceFill([
+                'required_permission' => $item['required_permission'] ?? null,
+                'sync_handler' => $item['sync_handler'] ?? null,
+            ])->save();
         }
     }
 }

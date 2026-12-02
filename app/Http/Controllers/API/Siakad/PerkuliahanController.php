@@ -65,19 +65,26 @@ class PerkuliahanController extends Controller
 
     public function listKelas(Request $request)
     {
+        Gate::authorize('siakad.kelas.read');
+        $validatedKelas = $request->validate([
+            'tahun_akademik_id' => ['nullable', 'integer', 'exists:siakad_tahun_akademik,id'],
+            'program_studi_id' => ['nullable', 'integer', 'exists:siakad_program_studi,id'],
+            'mode_penilaian' => ['nullable', 'string', \Illuminate\Validation\Rule::in(\App\Models\Siakad\TahunAkademik::MODE_PENILAIAN_OPTIONS)],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
         $user = $request->user();
-        $taId = $request->input('tahun_akademik_id') ?? TahunAkademik::where('is_active', true)->value('id');
+        $taId = $validatedKelas['tahun_akademik_id'] ?? TahunAkademik::where('is_active', true)->value('id');
 
         $query = Kelas::with(['mataKuliah', 'ruangan.gedung', 'programStudi', 'programStudis', 'dosenPengampu.dosen', 'parent.mataKuliah', 'children', 'rombels.programStudi'])
             ->withCount(['krsDetails', 'krsDetails as krs_details_aktif_count' => fn($q) => $q->where('status', 'aktif')])
             ->when($taId, fn($q) => $q->where('tahun_akademik_id', $taId));
 
         // Jika user adalah dosen, filter jadwal mengajar mereka
-        if ($request->boolean('my_teaching_only') && $user) {
-            $dosen = Dosen::where('user_id', $user->id)->first();
-            if ($dosen) {
-                $query->whereHas('dosenPengampu', fn($dp) => $dp->where('dosen_id', $dosen->id));
-            }
+        $dosen = $user ? Dosen::where('user_id', $user->id)->first() : null;
+        $isPrivKelas = $user && ($user->isSuperAdmin() || $user->hasRole('admin') || $user->hasRole('kaprodi') || $user->hasRole('wakil_prodi'));
+        if ($dosen && (!$isPrivKelas || $request->boolean('my_teaching_only'))) {
+            $query->whereHas('dosenPengampu', fn($dp) => $dp->where('dosen_id', $dosen->id));
         }
 
         // Jika user adalah mahasiswa, filter kelas yang diambil
@@ -101,8 +108,8 @@ class PerkuliahanController extends Controller
             $query->where('hari', $request->hari);
         }
 
-        if ($request->filled('program_studi_id')) {
-            $prodiId = $request->program_studi_id;
+        if (isset($validatedKelas['program_studi_id'])) {
+            $prodiId = $validatedKelas['program_studi_id'];
             $query->where(function ($q) use ($prodiId) {
                 $q->where('program_studi_id', $prodiId)
                   ->orWhereHas('mataKuliah.kurikulum', fn($kq) => $kq->where('program_studi_id', $prodiId))
@@ -126,7 +133,13 @@ class PerkuliahanController extends Controller
             $query->whereHas('rombels', fn($q) => $q->where('siakad_master_kelas.id', $request->input('rombel_id')));
         }
 
-        $data = $query->paginate($request->integer('per_page', 25));
+        if (!empty($validatedKelas['mode_penilaian'])) {
+            $mode = $validatedKelas['mode_penilaian'];
+            $query->whereHas('tahunAkademik', fn($q) => $q->where('mode_penilaian', $mode));
+        }
+
+        $perPage = (int) ($validatedKelas['per_page'] ?? 25);
+        $data = $query->paginate($perPage);
 
         return response()->json([
             'status' => 'success',
@@ -135,6 +148,8 @@ class PerkuliahanController extends Controller
                 'current_page' => $data->currentPage(),
                 'per_page' => $data->perPage(),
                 'total' => $data->total(),
+                'last_page' => $data->lastPage(),
+                'from' => $data->firstItem(),
             ]
         ]);
     }
@@ -1508,7 +1523,25 @@ class PerkuliahanController extends Controller
     // --- NILAI & KHS CRUD ---
     public function listNilai(Request $request)
     {
+        Gate::authorize('siakad.nilai.read');
+
+        $filters = $request->validate([
+            'tahun_akademik_id' => ['nullable', 'integer', 'exists:siakad_tahun_akademik,id'],
+            'kelas_id' => ['nullable', 'integer', 'exists:siakad_jadwal_kelas,id'],
+            'mahasiswa_id' => ['nullable', 'integer', 'exists:siakad_mahasiswa,id'],
+            'angkatan' => ['nullable', 'integer', 'min:1900', 'max:2100'],
+            'program_studi_id' => ['nullable', 'integer', 'exists:siakad_program_studi,id'],
+            'sumber' => ['nullable', 'string', \Illuminate\Validation\Rule::in(NilaiMahasiswa::SUMBER_OPTIONS)],
+            'nilai_huruf' => ['nullable', 'string', \Illuminate\Validation\Rule::in(NilaiMahasiswa::HURUF_MUTU_OPTIONS)],
+            'nilai_min' => ['nullable', 'numeric', 'between:0,100'],
+            'nilai_max' => array_values(array_filter(['nullable', 'numeric', 'between:0,100', $request->filled('nilai_min') ? 'gte:nilai_min' : null])),
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'sort_order' => ['nullable', 'in:asc,desc'],
+            'search' => ['nullable', 'string', 'max:150'],
+        ]);
+
         $user = $request->user();
+        $nilaiTable = (new NilaiMahasiswa())->getTable();
         $query = NilaiMahasiswa::with([
             'krsDetail.krs.mahasiswa.programStudi',
             'krsDetail.krs.tahunAkademik',
@@ -1524,20 +1557,20 @@ class PerkuliahanController extends Controller
             $query->whereHas('krsDetail.krs', fn($kq) => $kq->where('mahasiswa_id', $mhs->id));
         }
 
-        // Cek jika login sebagai Dosen
+        // Cek jika login sebagai Dosen: wajib terbatas ke kelas yang diampunya kecuali memiliki peran pengelola
         $dosen = $user ? Dosen::where('user_id', $user->id)->first() : null;
         $isDosenMurniNilai = $dosen && !($user->isSuperAdmin() || $user->hasRole('admin') || $user->hasRole('kaprodi') || $user->hasRole('wakil_prodi'));
-        if ($isDosenMurniNilai && $request->boolean('my_classes_only')) {
+        if ($isDosenMurniNilai) {
             $query->whereHas('krsDetail.kelas.dosenPengampu', fn($dq) => $dq->where('dosen_id', $dosen->id));
         }
 
-        $taId = $request->input('tahun_akademik_id');
-        if ($taId) {
+        $taId = $filters['tahun_akademik_id'] ?? null;
+        if ($taId !== null) {
             $query->whereHas('krsDetail.krs', fn($kq) => $kq->where('tahun_akademik_id', $taId));
         }
 
-        if ($request->filled('search')) {
-            $s = $request->search;
+        if (!empty($filters['search'])) {
+            $s = $filters['search'];
             $query->where(function ($wq) use ($s) {
                 $wq->whereHas('krsDetail.krs.mahasiswa', fn($mq) => $mq->where('nama_lengkap', 'like', "%{$s}%")->orWhere('nim', 'like', "%{$s}%"))
                    ->orWhereHas('krsDetail.kelas.mataKuliah', fn($mkq) => $mkq->where('nama', 'like', "%{$s}%")->orWhere('kode_mk', 'like', "%{$s}%"))
@@ -1545,18 +1578,44 @@ class PerkuliahanController extends Controller
             });
         }
 
-        if ($request->filled('kelas_id')) {
-            $query->whereHas('krsDetail', fn($q) => $q->where('kelas_id', $request->kelas_id));
+        if (isset($filters['kelas_id'])) {
+            $query->whereHas('krsDetail', fn($q) => $q->where('kelas_id', $filters['kelas_id']));
         }
 
-        if ($request->filled('mahasiswa_id')) {
-            if ($guard = $this->assertDosenBolehLihatMahasiswa($user, (int) $request->mahasiswa_id)) {
+        if (isset($filters['angkatan'])) {
+            $query->whereHas('krsDetail.krs.mahasiswa', fn($mq) => $mq->where('angkatan', $filters['angkatan']));
+        }
+
+        if (isset($filters['program_studi_id'])) {
+            $query->whereHas('krsDetail.krs.mahasiswa', fn($mq) => $mq->where('program_studi_id', $filters['program_studi_id']));
+        }
+
+        if (!empty($filters['sumber'])) {
+            $query->where('sumber', $filters['sumber']);
+        }
+
+        if (!empty($filters['nilai_huruf'])) {
+            $query->where('nilai_huruf', $filters['nilai_huruf']);
+        }
+
+        if (isset($filters['nilai_min'])) {
+            $query->where('nilai_akhir', '>=', (float) $filters['nilai_min']);
+        }
+
+        if (isset($filters['nilai_max'])) {
+            $query->where('nilai_akhir', '<=', (float) $filters['nilai_max']);
+        }
+
+        if (isset($filters['mahasiswa_id'])) {
+            if ($guard = $this->assertDosenBolehLihatMahasiswa($user, (int) $filters['mahasiswa_id'])) {
                 return $guard;
             }
-            $query->whereHas('krsDetail.krs', fn($q) => $q->where('mahasiswa_id', $request->mahasiswa_id));
+            $query->whereHas('krsDetail.krs', fn($q) => $q->where('mahasiswa_id', $filters['mahasiswa_id']));
         }
 
-        $data = $query->paginate($request->integer('per_page', 50));
+        $perPage = (int) ($filters['per_page'] ?? 15);
+        $sortOrder = ($filters['sort_order'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
+        $data = $query->orderBy("{$nilaiTable}.id", $sortOrder)->paginate($perPage);
 
         // Hitung KHS / Ringkasan IPK jika diminta untuk mahasiswa
         $summary = null;
@@ -1598,6 +1657,8 @@ class PerkuliahanController extends Controller
                 'current_page' => $data->currentPage(),
                 'per_page' => $data->perPage(),
                 'total' => $data->total(),
+                'last_page' => $data->lastPage(),
+                'from' => $data->firstItem(),
             ]
         ]);
     }
@@ -1756,6 +1817,7 @@ class PerkuliahanController extends Controller
 
                 $items[] = [
                     'semester_label' => 'Transfer Penyetaraan',
+                    'semester' => $mk?->semester_anjuran,
                     'kode_mk' => $mk ? $mk->kode_mk : $konv->kode_mk_asal,
                     'nama_mk' => $mk ? $mk->nama : $konv->nama_mk_asal,
                     'sks' => $sks,
@@ -1792,6 +1854,7 @@ class PerkuliahanController extends Controller
 
             $items[] = [
                 'semester_label' => $krs?->tahunAkademik?->nama ?? 'Semester Reguler',
+                'semester' => $mk?->semester_anjuran,
                 'tahun_akademik_id' => $krs?->tahun_akademik_id,
                 'kode_mk' => $mk?->kode_mk ?? 'MK',
                 'nama_mk' => $mk?->nama ?? 'Mata Kuliah',

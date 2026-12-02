@@ -78,8 +78,10 @@ class SiakadNilaiHistorisKonsumenTest extends TestCase
         $response = $this->getJson('/api/v1/siakad/perkuliahan/transkrip?mahasiswa_id=' . $this->mahasiswa->id)->assertOk();
 
         $response->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.mahasiswa.program_studi.nama', 'Informatika Historis')
             ->assertJsonPath('data.items.0.kode_mk', 'HIS-101')
             ->assertJsonPath('data.items.0.nama_mk', 'Algoritma Historis')
+            ->assertJsonPath('data.items.0.semester', 1)
             ->assertJsonPath('data.items.0.sks', 4)
             ->assertJsonPath('data.items.0.nilai_huruf', 'A')
             ->assertJsonPath('data.ringkasan.total_sks', 4);

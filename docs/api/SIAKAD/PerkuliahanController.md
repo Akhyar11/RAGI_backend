@@ -514,6 +514,8 @@ Rincian konversi berstatus `ditolak` atau usulan yang belum mencapai status fina
 ## [GET] /api/v1/siakad/perkuliahan/transkrip
 
 > **Perubahan 2026-11-30:** nama mata kuliah dan SKS dibaca dari mata kuliah efektif (`kelas.mata_kuliah`, jika kelas kosong `mata_kuliah` pada detail KRS), sehingga baris KRS historis hasil sync PDDikti (`kelas_id` NULL) tampil dengan nama dan SKS yang benar dan mata kuliah yang diulang dideduplikasi. `GET /api/v1/siakad/perkuliahan/nilai` juga memuat `krs_detail.mata_kuliah` dan pencarian `search` mencakup mata kuliah baris historis; field nilai menambah `sumber` (`lokal`/`pddikti`) dan `synced_at`.
+>
+> **Perubahan 2026-12-02:** `GET /api/v1/siakad/perkuliahan/nilai` dilindungi Gate `siakad.nilai.read` (dosen pengampu otomatis dibatasi ke kelas yang diampu), memvalidasi filter `angkatan`, `program_studi_id`, `sumber` (`lokal`/`pddikti`/`legacy`), `nilai_huruf` (`NilaiMahasiswa::HURUF_MUTU_OPTIONS`), `nilai_min`, dan `nilai_max` (mengembalikan `422` bila tidak valid), membatasi `per_page` hingga maksimal `100`, serta melengkapi `meta` paginasi (`last_page`, `from`) pada daftar nilai dan `GET /api/v1/siakad/perkuliahan/kelas` (dilindungi Gate `siakad.kelas.read`, memvalidasi filter `mode_penilaian`).
 
 ### Query Parameters
 
