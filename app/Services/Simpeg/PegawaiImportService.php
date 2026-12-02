@@ -828,6 +828,23 @@ class PegawaiImportService
             try {
                 DB::beginTransaction();
 
+                // Bersihkan arsip pegawai yang sebelumnya terhapus lunak (soft-delete) agar identitas unik dapat diimpor ulang
+                if ($nip || $nidn || $nuptk || $nik) {
+                    $trashedConflicts = Pegawai::onlyTrashed()
+                        ->where(function ($q) use ($nip, $nidn, $nuptk, $nik) {
+                            foreach (['nip' => $nip, 'nidn' => $nidn, 'nuptk' => $nuptk, 'nik' => $nik] as $col => $val) {
+                                if ($val) {
+                                    $q->orWhere($col, $val);
+                                }
+                            }
+                        })
+                        ->get();
+
+                    foreach ($trashedConflicts as $trashed) {
+                        $pegawaiService->forceDeleteRecord($trashed);
+                    }
+                }
+
                 // 1. Simpan Data Pegawai di simpeg_pegawai (kolom kosong tetap null)
                 $pegawai = Pegawai::create([
                     'unit_kerja_id' => $unitKerjaId,

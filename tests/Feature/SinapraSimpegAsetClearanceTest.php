@@ -247,14 +247,14 @@ class SinapraSimpegAsetClearanceTest extends TestCase
         $updateResponse->assertStatus(200)
             ->assertJsonPath('status', 'success');
 
-        // Delete pegawai juga diperbolehkan
+        // Delete pegawai juga diperbolehkan (hard delete)
         $deleteResponse = $this->actingAs($this->admin, 'api')
             ->deleteJson("/api/simpeg/pegawai/{$this->pegawai->id}");
 
         $deleteResponse->assertStatus(200)
             ->assertJsonPath('status', 'success');
 
-        $this->assertSoftDeleted('simpeg_pegawai', ['id' => $this->pegawai->id]);
+        $this->assertDatabaseMissing('simpeg_pegawai', ['id' => $this->pegawai->id]);
     }
 
     public function test_can_delete_pegawai_with_dosen_record_and_deactivate_dosen(): void
@@ -274,9 +274,10 @@ class SinapraSimpegAsetClearanceTest extends TestCase
         $deleteResponse->assertStatus(200)
             ->assertJsonPath('status', 'success');
 
-        $this->assertSoftDeleted('simpeg_pegawai', ['id' => $this->pegawai->id]);
+        $this->assertDatabaseMissing('simpeg_pegawai', ['id' => $this->pegawai->id]);
         $this->assertDatabaseHas('siakad_dosen', [
             'id' => $dosen->id,
+            'pegawai_id' => null,
             'status_aktif' => 'Tidak Aktif',
             'is_active' => false,
         ]);

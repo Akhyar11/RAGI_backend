@@ -482,15 +482,46 @@ class PegawaiService
             ]);
         }
 
+        return $this->forceDeleteRecord($pegawai);
+    }
+
+    /**
+     * Menghapus data pegawai secara permanen (hard delete) agar identitas unik (NIP/NIK/NIDN/NUPTK)
+     * dapat langsung diimpor atau didaftarkan ulang tanpa bentrok indeks unik database.
+     */
+    public function forceDeleteRecord(Pegawai $pegawai): bool
+    {
         return DB::transaction(function () use ($pegawai) {
-            if ($pegawai->dosen) {
-                $pegawai->dosen->update([
+            $dosen = $pegawai->dosen()->withTrashed()->first();
+            if ($dosen) {
+                $dosen->update([
+                    'pegawai_id' => null,
                     'status_aktif' => 'Tidak Aktif',
                     'is_active' => false,
                 ]);
             }
 
-            return $pegawai->delete();
+            $user = $pegawai->user()->withTrashed()->first();
+            $deleted = (bool) $pegawai->forceDelete();
+
+            // Bersihkan akun SSO standalone agar email/username tidak menjadi yatim saat re-impor
+            if ($user
+                && !$user->isAdmin()
+                && !$user->mahasiswa()->withTrashed()->exists()
+                && !$user->dosen()->withTrashed()->exists()
+                && !Pegawai::withTrashed()->where('user_id', $user->id)->exists()
+            ) {
+                try {
+                    DB::transaction(function () use ($user) {
+                        $user->roles()->detach();
+                        $user->forceDelete();
+                    });
+                } catch (\Throwable $e) {
+                    $user->update(['is_active' => false]);
+                }
+            }
+
+            return $deleted;
         });
     }
 

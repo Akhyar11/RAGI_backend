@@ -580,7 +580,7 @@ Content-Type: application/json
 
 ## DELETE /api/simpeg/pegawai/{id}
 
-> Menghapus data pegawai secara lembut (*soft-delete*). Data diproteksi dengan kolom `deleted_at` dan tidak dihapus secara permanen dari database.
+> Menghapus data pegawai secara permanen (*hard delete*) beserta pembersihan relasi turunan agar NIP, NIK, NIDN, dan NUPTK dapat langsung digunakan atau diimpor ulang. Sebelum penghapusan dieksekusi, sistem memvalidasi clearance inventaris SINAPRA dan menonaktifkan relasi dosen SIAKAD (`siakad_dosen`) jika ada.
 
 ### Headers
 ```http
@@ -597,7 +597,23 @@ Accept: application/json
 ```json
 {
   "status": "success",
-  "message": "Data Pegawai berhasil dinonaktifkan (soft-delete)."
+  "message": "Data Pegawai berhasil dihapus."
+}
+```
+
+### Response Error (401 Unauthorized)
+```json
+{
+  "status": "error",
+  "message": "Token tidak valid atau sesi telah berakhir."
+}
+```
+
+### Response Error (403 Forbidden)
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses (permission) untuk menghapus Data Pegawai."
 }
 ```
 
@@ -606,6 +622,19 @@ Accept: application/json
 {
   "status": "error",
   "message": "Pegawai tidak ditemukan."
+}
+```
+
+### Response Error (422 Unprocessable Content)
+```json
+{
+  "status": "error",
+  "message": "Tidak dapat menghapus pegawai karena pegawai masih memegang 1 aset dinas. Selesaikan clearance inventaris di SINAPRA terlebih dahulu.",
+  "errors": {
+    "pegawai": [
+      "Tidak dapat menghapus pegawai karena pegawai masih memegang 1 aset dinas. Selesaikan clearance inventaris di SINAPRA terlebih dahulu."
+    ]
+  }
 }
 ```
 
@@ -698,7 +727,7 @@ Accept: application/json
 ---
 
 ## Catatan Keamanan & Sistem
-1. **Penerapan Soft-Delete**: Model `Pegawai` menggunakan trait `Illuminate\Database\Eloquent\SoftDeletes`. Menghapus data pegawai melalui endpoint `DELETE` hanya akan mengisi kolom `deleted_at` untuk menjamin integritas riwayat presensi, gaji, dan riwayat jabatan.
+1. **Penerapan Hard-Delete & Pembersihan Arsip Impor**: Endpoint `DELETE /api/simpeg/pegawai/{id}` menghapus record pegawai secara permanen (`forceDelete()`) setelah memvalidasi clearance inventaris SINAPRA, menonaktifkan relasi `siakad_dosen` (jika dosen), dan membersihkan akun SSO standalone yang tidak terpakai agar NIP/NIK/NIDN/NUPTK dapat langsung didaftarkan atau diimpor ulang. Proses impor massal juga otomatis membersihkan arsip *soft-deleted* lama yang memiliki bentrok identitas unik tersebut.
 2. **Proteksi Password Akun SSO**: Password default (`indonusa`) yang di-generate untuk akun login SSO (`core_users`) disimpan dalam bentuk hash terenkripsi Bcrypt dan **TIDAK PERNAH dikembalikan** pada respons JSON endpoint API manapun demi privasi dan keamanan sistem.
 3. **Validasi Clearance Aset SINAPRA**: Setiap percobaan mengubah status kepegawaian menjadi `keluar`, `pensiun`, atau `berhenti`, serta tindakan penghapusan data pegawai (`DELETE`), secara otomatis divalidasi oleh sistem. Jika pegawai masih memegang aset dinas aktif atau memiliki pinjaman fasilitas yang belum dikembalikan, sistem akan memblokir aksi tersebut dengan HTTP 422 Unprocessable Entity.
 4. **Restriksi Role & Akun Khusus**: Akun dengan peran Super Administrator (`superadmin`) atau role yang masuk dalam konfigurasi Restriksi Role SSO (`restricted_role_ids`) secara otomatis dikecualikan dari daftar pegawai (`GET /api/simpeg/pegawai`), daftar pilihan role SIMPEG (`GET /api/simpeg/pegawai/roles`), dan dicegah pembuatan otomatis record kepegawaian pada `GET /api/simpeg/pegawai/me`.

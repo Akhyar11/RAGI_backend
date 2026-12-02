@@ -500,6 +500,97 @@ class SimpegPegawaiImportTest extends TestCase
             'name' => 'Prof. Dr. Ir. Hendra Gunawan, M.Sc., Ph.D.',
         ]);
     }
+
+    public function test_deleted_pegawai_is_hard_deleted_and_can_be_reimported(): void
+    {
+        $pegawaiService = app(\App\Services\Simpeg\PegawaiService::class);
+        $pegawai = $pegawaiService->create([
+            'nama_lengkap' => 'Damar Ageng Fadilah',
+            'nip' => '230626184',
+            'email' => 'damar@campus.ac.id',
+            'jenis_pegawai' => 'tendik',
+            'status_kepegawaian' => 'tetap_yayasan',
+            'status' => 'aktif',
+        ]);
+        $oldUserId = $pegawai->user_id;
+
+        $deleteResponse = $this->actingAs($this->admin, 'api')
+            ->deleteJson("/api/simpeg/pegawai/{$pegawai->id}");
+        $deleteResponse->assertStatus(200);
+
+        $this->assertDatabaseMissing('simpeg_pegawai', ['id' => $pegawai->id]);
+        $this->assertDatabaseMissing('core_users', ['id' => $oldUserId]);
+
+        $csvContent = "\xEF\xBB\xBF" .
+            "nidn,nuptk,nip,nama_lengkap,email,jenis_pegawai,status_kepegawaian\n" .
+            ",,230626184,Damar Ageng Fadilah,damar@campus.ac.id,tendik,tetap_yayasan\n";
+
+        $file = UploadedFile::fake()->createWithContent('reimport_tendik.csv', $csvContent);
+
+        $importResponse = $this->actingAs($this->admin, 'api')
+            ->postJson('/api/simpeg/pegawai/import', ['file' => $file]);
+
+        $importResponse->assertStatus(200)
+            ->assertJson([
+                'status' => 'success',
+                'data' => [
+                    'total' => 1,
+                    'success' => 1,
+                    'failed' => 0,
+                ],
+            ]);
+
+        $this->assertDatabaseHas('simpeg_pegawai', [
+            'nip' => '230626184',
+            'nama_lengkap' => 'Damar Ageng Fadilah',
+            'deleted_at' => null,
+        ]);
+    }
+
+    public function test_import_pegawai_purges_stale_soft_deleted_records_on_reimport(): void
+    {
+        $staleUser = User::factory()->create([
+            'username' => '230726185',
+            'email' => 'yudha@campus.ac.id',
+        ]);
+        $stalePegawai = Pegawai::create([
+            'user_id' => $staleUser->id,
+            'nip' => '230726185',
+            'nama_lengkap' => 'Yudha Lama',
+            'jenis_pegawai' => 'tendik',
+            'status_kepegawaian' => 'tetap_yayasan',
+            'status' => 'aktif',
+        ]);
+        // Simulasi data terhapus dengan mekanisme soft-delete sebelumnya
+        $stalePegawai->delete();
+        $this->assertSoftDeleted('simpeg_pegawai', ['id' => $stalePegawai->id]);
+
+        $csvContent = "\xEF\xBB\xBF" .
+            "nidn,nuptk,nip,nama_lengkap,email,jenis_pegawai,status_kepegawaian\n" .
+            ",,230726185,Yudha Wahyu Yulianto,yudha@campus.ac.id,tendik,tetap_yayasan\n";
+
+        $file = UploadedFile::fake()->createWithContent('reimport_stale.csv', $csvContent);
+
+        $importResponse = $this->actingAs($this->admin, 'api')
+            ->postJson('/api/simpeg/pegawai/import', ['file' => $file]);
+
+        $importResponse->assertStatus(200)
+            ->assertJson([
+                'status' => 'success',
+                'data' => [
+                    'total' => 1,
+                    'success' => 1,
+                    'failed' => 0,
+                ],
+            ]);
+
+        $this->assertDatabaseMissing('simpeg_pegawai', ['id' => $stalePegawai->id]);
+        $this->assertDatabaseHas('simpeg_pegawai', [
+            'nip' => '230726185',
+            'nama_lengkap' => 'Yudha Wahyu Yulianto',
+            'deleted_at' => null,
+        ]);
+    }
 }
 
 
