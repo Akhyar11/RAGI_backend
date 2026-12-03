@@ -254,6 +254,34 @@ class ForumController extends Controller
         Gate::authorize('viewAny', ForumPost::class);
 
         $perPage = min(100, max(1, $request->integer('per_page', 15)));
+        $useEfficient = $request->filled('since')
+            || $request->filled('after_id')
+            || $request->filled('before_id')
+            || $request->boolean('latest');
+
+        if ($useEfficient) {
+            $result = $this->forumService->listPostEfficient(
+                $topikId,
+                (int) $request->user()->id,
+                [
+                    'per_page' => $perPage,
+                    'since' => $request->input('since'),
+                    'after_id' => $request->integer('after_id', 0),
+                    'before_id' => $request->integer('before_id', 0),
+                    'latest' => $request->boolean('latest'),
+                ]
+            );
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Daftar pesan forum berhasil diambil.',
+                'data' => $result['items'],
+                'meta' => array_merge($result['meta'], [
+                    'mode' => $result['mode'],
+                ]),
+            ]);
+        }
+
         [$sortBy, $sortOrder] = $this->forumService->normalisasiSort(
             (string) $request->input('sort_by', 'id'),
             (string) $request->input('sort_order', 'asc'),
@@ -280,6 +308,7 @@ class ForumController extends Controller
                 'last_page' => $paginator->lastPage(),
                 'from' => $paginator->firstItem(),
                 'to' => $paginator->lastItem(),
+                'server_time' => now()->toIso8601String(),
                 'filters' => [
                     'sort_by' => $sortBy,
                     'sort_order' => $sortOrder,

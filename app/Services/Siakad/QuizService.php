@@ -2,6 +2,7 @@
 
 namespace App\Services\Siakad;
 
+use App\Models\Lms\LmsSetting;
 use App\Models\Lms\Quiz;
 use App\Models\Lms\QuizAttempt;
 use App\Models\Lms\QuizAttemptJawaban;
@@ -15,6 +16,7 @@ use App\Models\Siakad\KrsDetail;
 use App\Models\Siakad\Mahasiswa;
 use App\Models\Siakad\NilaiKomponenMahasiswa;
 use App\Models\Siakad\Pertemuan;
+use App\Models\Siakad\Rps;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -587,6 +589,104 @@ class QuizService
                 'urutan' => $urutan ?? ((QuizSoal::where('quiz_id', $quizId)->max('urutan') ?? 0) + 1),
                 'poin' => $poin ?? 1,
             ]);
+        });
+    }
+
+    /**
+     * Import soal langsung dari file XLSX/XLS/CSV/TXT (Aiken) ke `siakad_bank_soal`
+     * lalu otomatis melampirkan seluruh soal yang berhasil diimport ke quiz/tryout.
+     *
+     * @param  array<string, mixed>  $context
+     * @return array{
+     *     total_imported: int,
+     *     total_attached: int,
+     *     bank_soal_ids: array<int, int>,
+     *     quiz_soal_ids: array<int, int>,
+     *     rps_id: int,
+     *     errors: array<int, string>
+     * }
+     */
+    public function importSoalKeQuiz(
+        int $quizId,
+        string $filePath,
+        ?string $extension,
+        array $context,
+        int $userId
+    ): array {
+        $quiz = Quiz::with(['pertemuan.kelas', 'kelas'])->findOrFail($quizId);
+        $this->assertCanManageQuiz($quiz, $userId);
+        $this->assertStrukturFleksibel($quiz);
+
+        $rpsId = !empty($context['rps_id']) ? (int) $context['rps_id'] : null;
+        if (!$rpsId) {
+            $kelas = $quiz->kelas ?? $quiz->pertemuan?->kelas;
+            if ($kelas && $kelas->mata_kuliah_id) {
+                $rpsId = Rps::where('mata_kuliah_id', $kelas->mata_kuliah_id)
+                    ->orderByDesc('id')
+                    ->value('id');
+                $rpsId = $rpsId ? (int) $rpsId : null;
+            }
+        }
+
+        if (!$rpsId) {
+            throw ValidationException::withMessages([
+                'rps_id' => ['RPS tujuan belum tersedia untuk quiz/tryout ini. Silakan pilih RPS tujuan terlebih dahulu.'],
+            ]);
+        }
+
+        $maxRows = (int) (app(LmsModuleSettingService::class)->all()[LmsSetting::KEY_MAX_SOAL_IMPORT] ?? SoalImportService::MAX_ROWS);
+        $parsed = SoalImportService::parseFile($filePath, max(1, $maxRows), $extension);
+
+        if (empty($parsed['rows'])) {
+            throw ValidationException::withMessages([
+                'file' => !empty($parsed['errors'])
+                    ? $parsed['errors']
+                    : ['Tidak ada baris soal valid yang ditemukan dalam file import.'],
+            ]);
+        }
+
+        $importContext = [
+            'rps_id' => $rpsId,
+            'rps_mingguan_id' => $context['rps_mingguan_id'] ?? null,
+            'sub_cpmk_id' => $context['sub_cpmk_id'] ?? null,
+            'kategori_id' => $context['kategori_id'] ?? null,
+            'tingkat_kesulitan' => $context['tingkat_kesulitan'] ?? null,
+            'dibuat_oleh' => $userId,
+        ];
+
+        $poinDefault = isset($context['poin_default']) && $context['poin_default'] !== ''
+            ? (float) $context['poin_default']
+            : null;
+
+        return DB::transaction(function () use ($quizId, $parsed, $importContext, $poinDefault, $rpsId): array {
+            $importResult = app(SoalImportService::class)->importRows($parsed['rows'], $importContext);
+            $bankSoalIds = $importResult['ids'];
+            $bankSoalMap = BankSoal::whereIn('id', $bankSoalIds)
+                ->get(['id', 'bobot'])
+                ->keyBy('id');
+
+            $nextUrutan = (int) (QuizSoal::where('quiz_id', $quizId)->max('urutan') ?? 0) + 1;
+            $quizSoalIds = [];
+
+            foreach ($bankSoalIds as $bankSoalId) {
+                $poin = $poinDefault ?? (float) ($bankSoalMap[$bankSoalId]->bobot ?? SoalImportService::DEFAULT_BOBOT);
+                $quizSoal = QuizSoal::create([
+                    'quiz_id' => $quizId,
+                    'bank_soal_id' => $bankSoalId,
+                    'urutan' => $nextUrutan++,
+                    'poin' => $poin > 0 ? $poin : SoalImportService::DEFAULT_BOBOT,
+                ]);
+                $quizSoalIds[] = $quizSoal->id;
+            }
+
+            return [
+                'total_imported' => $importResult['imported'],
+                'total_attached' => count($quizSoalIds),
+                'bank_soal_ids' => $bankSoalIds,
+                'quiz_soal_ids' => $quizSoalIds,
+                'rps_id' => $rpsId,
+                'errors' => array_values(array_merge($parsed['errors'], $importResult['errors'])),
+            ];
         });
     }
 
@@ -1247,7 +1347,20 @@ class QuizService
 
         $this->syncNilaiKeObe($attempt->fresh(['quiz', 'jawaban']));
 
-        return $attempt->fresh(['jawaban.quizSoal.bankSoal', 'quiz']);
+        $freshAttempt = $attempt->fresh(['jawaban.quizSoal.bankSoal', 'quiz', 'mahasiswa']);
+        if ($freshAttempt && $freshAttempt->butuh_penilaian_manual && $freshAttempt->quiz) {
+            try {
+                app(LmsNotificationService::class)->pushAntreanPenilaianQuiz(
+                    $freshAttempt,
+                    $freshAttempt->quiz,
+                    $freshAttempt->mahasiswa
+                );
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal mengirim notifikasi penilaian esai kuis ke dosen: '.$e->getMessage());
+            }
+        }
+
+        return $freshAttempt;
     }
 
     protected function cocokIsian(?string $jawaban, ?string $kunci): bool

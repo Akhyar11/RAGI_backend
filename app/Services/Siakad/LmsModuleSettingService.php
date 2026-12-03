@@ -45,6 +45,14 @@ class LmsModuleSettingService
                 'public' => true,
                 'description' => 'Mengaktifkan fitur presensi lokal LMS untuk dosen/mahasiswa.',
             ],
+            LmsSetting::KEY_GATE_KARTU_UJIAN_PRESENSI => [
+                'label' => 'Gate Kehadiran Cetak Kartu Ujian',
+                'group' => 'fitur',
+                'type' => 'boolean',
+                'default' => false,
+                'public' => true,
+                'description' => 'Wajibkan persentase kehadiran minimal kelas sebelum mahasiswa dapat mencetak kartu ujian.',
+            ],
             LmsSetting::KEY_MAX_SOAL_IMPORT => [
                 'label' => 'Maksimal Soal per Import',
                 'group' => 'bank_soal',
@@ -74,6 +82,101 @@ class LmsModuleSettingService
                 'default' => 500,
                 'public' => true,
                 'description' => 'Ukuran maksimum berkas video materi yang dapat diunggah.',
+            ],
+            LmsSetting::KEY_TRANSLATION_ENABLED => [
+                'label' => 'Aktifkan Translasi Multi-Bahasa',
+                'group' => 'translasi',
+                'type' => 'boolean',
+                'default' => true,
+                'public' => true,
+                'description' => 'Mengaktifkan pengalih bahasa ID/EN dan terjemahan otomatis materi, tugas, dan forum LMS.',
+            ],
+            LmsSetting::KEY_TRANSLATION_PROVIDER => [
+                'label' => 'Provider Translasi',
+                'group' => 'translasi',
+                'type' => 'string',
+                'options' => ['gemini', 'deepl', 'google', 'libretranslate'],
+                'default' => 'google',
+                'public' => true,
+                'description' => 'Layanan penerjemah aktif (gemini, deepl, google, atau libretranslate).',
+            ],
+            LmsSetting::KEY_TRANSLATION_DEFAULT_LANG => [
+                'label' => 'Bahasa Default Sistem',
+                'group' => 'translasi',
+                'type' => 'string',
+                'options' => ['id', 'en'],
+                'default' => 'id',
+                'public' => true,
+                'description' => 'Bahasa bawaan antarmuka & konten LMS (id atau en).',
+            ],
+            LmsSetting::KEY_TRANSLATION_MODE_DEFAULT => [
+                'label' => 'Gaya Bahasa Default',
+                'group' => 'translasi',
+                'type' => 'string',
+                'options' => ['formal', 'standard'],
+                'default' => 'formal',
+                'public' => true,
+                'description' => 'Mode translasi akademik formal atau standar.',
+            ],
+            LmsSetting::KEY_TRANSLATION_CACHE_ENABLED => [
+                'label' => 'Simpan Cache Translasi di Database',
+                'group' => 'translasi',
+                'type' => 'boolean',
+                'default' => true,
+                'public' => false,
+                'description' => 'Menyimpan hasil terjemahan ke tabel lms_translations agar hemat kuota API.',
+            ],
+            LmsSetting::KEY_TRANSLATION_GEMINI_KEY => [
+                'label' => 'Gemini API Key',
+                'group' => 'translasi',
+                'type' => 'string',
+                'default' => '',
+                'public' => false,
+                'secret' => true,
+                'description' => 'API key Google Gemini untuk translasi kontekstual akademik.',
+            ],
+            LmsSetting::KEY_TRANSLATION_GEMINI_MODEL => [
+                'label' => 'Gemini Model',
+                'group' => 'translasi',
+                'type' => 'string',
+                'default' => 'gemini-2.5-flash',
+                'public' => false,
+                'description' => 'Nama model Gemini yang dipakai untuk translasi.',
+            ],
+            LmsSetting::KEY_TRANSLATION_DEEPL_KEY => [
+                'label' => 'DeepL API Key',
+                'group' => 'translasi',
+                'type' => 'string',
+                'default' => '',
+                'public' => false,
+                'secret' => true,
+                'description' => 'API key DeepL (mendukung Free :fx dan Pro).',
+            ],
+            LmsSetting::KEY_TRANSLATION_GOOGLE_KEY => [
+                'label' => 'Google Cloud Translation API Key',
+                'group' => 'translasi',
+                'type' => 'string',
+                'default' => '',
+                'public' => false,
+                'secret' => true,
+                'description' => 'Opsional: API key resmi Google Cloud Translation v2. Jika kosong memakai endpoint standar.',
+            ],
+            LmsSetting::KEY_TRANSLATION_LIBRETRANSLATE_URL => [
+                'label' => 'URL Endpoint LibreTranslate',
+                'group' => 'translasi',
+                'type' => 'string',
+                'default' => 'http://localhost:5000',
+                'public' => false,
+                'description' => 'URL server LibreTranslate self-hosted.',
+            ],
+            LmsSetting::KEY_TRANSLATION_LIBRETRANSLATE_KEY => [
+                'label' => 'LibreTranslate API Key',
+                'group' => 'translasi',
+                'type' => 'string',
+                'default' => '',
+                'public' => false,
+                'secret' => true,
+                'description' => 'API key opsional bila instance LibreTranslate mewajibkan autentikasi.',
             ],
         ];
     }
@@ -162,14 +265,23 @@ class LmsModuleSettingService
 
         $newValues = $this->all();
 
+        $auditOld = [];
+        $auditNew = [];
+        foreach ($changed as $key => $val) {
+            $isSecret = !empty($definitions[$key]['secret']);
+            $auditOld[$key] = $isSecret ? (!empty($oldValues[$key]) ? '***' : '') : ($oldValues[$key] ?? null);
+            $auditNew[$key] = $isSecret ? (!empty($val) ? '***' : '') : $val;
+        }
+
         try {
             AuditLogService::record(
                 module: 'LMS',
                 action: 'update',
                 tableName: 'core_system_settings',
                 recordId: null,
-                oldValues: array_intersect_key($oldValues, $changed),
-                newValues: $changed
+                oldValues: $auditOld,
+                newValues: $auditNew,
+                actorId: $actorId
             );
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log pengaturan LMS: ' . $e->getMessage());
@@ -196,6 +308,7 @@ class LmsModuleSettingService
         return match ($definition['type']) {
             'boolean' => filter_var($value, FILTER_VALIDATE_BOOLEAN),
             'integer' => (int) $value,
+            'string' => trim((string) ($value ?? '')),
             default => $value,
         };
     }

@@ -278,6 +278,38 @@ class MobileMahasiswaController extends Controller
         ]);
     }
 
+    /**
+     * GET /api/v1/mobile/mahasiswa/presensi/pertemuan/{pertemuanId}
+     */
+    public function detailPresensiPertemuan(Request $request, int $pertemuanId): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.read');
+        $this->lmsService->assertPresensiFiturAktif($request->user());
+        $data = $this->mobileService->getDetailPresensiPertemuan((int) $request->user()->id, $pertemuanId);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Detail presensi pertemuan berhasil diambil.',
+            'data' => $data,
+        ]);
+    }
+
+    /**
+     * GET /api/v1/mobile/mahasiswa/lms/kelas/{kelasId}/rekap-absensi
+     */
+    public function rekapAbsensiKelas(Request $request, int $kelasId): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.read');
+        $this->lmsService->assertPresensiFiturAktif($request->user());
+        $data = $this->mobileService->getRekapAbsensiKelas((int) $request->user()->id, $kelasId);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Rekap kehadiran kelas mahasiswa berhasil diambil.',
+            'data' => $data,
+        ]);
+    }
+
     /* =====================================================================
      | B. MODUL LMS MOBILE (OVERVIEW, KELAS, PERTEMUAN, TUGAS, TRYOUT, FORUM)
      | ===================================================================== */

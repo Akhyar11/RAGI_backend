@@ -537,7 +537,8 @@ class LmsService
             'dosenPengampu.dosen',
             'lmsSetting',
             'pertemuans' => function ($q) {
-                $q->orderBy('pertemuan_ke')
+                $q->with('dosenPengajar:id,user_id,nama_lengkap,gelar_depan,gelar_belakang,nidn')
+                  ->orderBy('pertemuan_ke')
                   ->withCount([
                       'materiList',
                       'tugasList',
@@ -610,6 +611,8 @@ class LmsService
             return [
                 'id' => $p->id,
                 'kelas_id' => $p->kelas_id,
+                'dosen_pengajar_id' => $p->dosen_pengajar_id !== null ? (int) $p->dosen_pengajar_id : null,
+                'dosen_pengajar_nama' => $p->dosenPengajar?->nama_gelar ?? $p->dosenPengajar?->nama_lengkap,
                 'pertemuan_ke' => $p->pertemuan_ke,
                 'tanggal' => $p->tanggal,
                 'materi' => $p->materi,
@@ -635,11 +638,29 @@ class LmsService
             ->orderBy('urutan')
             ->get(['id', 'nama_komponen', 'bobot']);
 
+        $rpsTerbaru = \App\Models\Siakad\Rps::where('mata_kuliah_id', $kelas->mata_kuliah_id)
+            ->orderByRaw("CASE WHEN status = 'disetujui' THEN 0 ELSE 1 END")
+            ->orderByDesc('id')
+            ->first(['id', 'kode_rps', 'status', 'catatan_revisi']);
+
         return [
             'kelas' => $kelas,
+            'kelas_gabungan' => $kelas->resolveKelasGabunganInfo(),
             'viewer_context' => $viewerContext,
             'lms_setting' => $kelas->lmsSetting ?? $this->getDefaultKelasSetting($kelas),
             'komponen_obe' => $komponenObe,
+            'rps_status' => [
+                'has_rps' => $rpsTerbaru !== null,
+                'rps_id' => $rpsTerbaru?->id,
+                'kode_rps' => $rpsTerbaru?->kode_rps,
+                'status' => $rpsTerbaru?->status,
+                'is_approved' => $rpsTerbaru?->status === 'disetujui',
+                'catatan_revisi' => $rpsTerbaru?->catatan_revisi,
+                'siakad_rps_path' => $rpsTerbaru
+                    ? "/siakad/obe/rps/{$rpsTerbaru->id}?from=/lms/{$kelasId}"
+                    : "/siakad/obe/rps/kelola/create?mata_kuliah_id={$kelas->mata_kuliah_id}&from=/lms/{$kelasId}",
+                'siakad_rps_list_path' => "/siakad/rps?mata_kuliah_id={$kelas->mata_kuliah_id}",
+            ],
             'pertemuan_list' => $pertemuanList,
             'progress' => [
                 'total' => $totalPertemuan,
@@ -727,6 +748,7 @@ class LmsService
             'kelas.mataKuliah',
             'kelas.ruangan',
             'kelas.lmsSetting',
+            'dosenPengajar:id,user_id,nama_lengkap,gelar_depan,gelar_belakang,nidn',
             'materiList.files',
             'tugasList.komponenPenilaian',
             'tugasList.pengumpulan.mahasiswa',
@@ -898,6 +920,7 @@ class LmsService
             'jurnal' => $this->serializeJurnal($pertemuan, $canSeeBukti),
             'can_edit' => $canEdit,
             'plotting' => $this->resolvePlottingDefault($pertemuan),
+            'dosen_pengajar_options' => $this->loadKelasTeamDosenOptions($kelasId),
             'jenis_kegiatan_options' => collect(Pertemuan::jenisKegiatanOptions())
                 ->map(fn (string $label, string $value): array => [
                     'value' => $value,
@@ -906,6 +929,70 @@ class LmsService
                 ->values()
                 ->all(),
         ];
+    }
+
+    /**
+     * Daftar pilihan dosen pengampu untuk kelas (mendukung team teaching per sesi).
+     *
+     * @return array<int, array{value:int,label:string,peran:string,user_id:int|null}>
+     */
+    protected function loadKelasTeamDosenOptions(int $kelasId): array
+    {
+        return DosenPengampu::with('dosen:id,user_id,nama_lengkap,gelar_depan,gelar_belakang,nidn')
+            ->where('kelas_id', $kelasId)
+            ->orderByRaw("CASE WHEN peran = 'pengampu_utama' THEN 0 ELSE 1 END")
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (DosenPengampu $dp): bool => $dp->dosen !== null)
+            ->map(function (DosenPengampu $dp): array {
+                $dosen = $dp->dosen;
+                $nama = $dosen->nama_gelar ?: $dosen->nama_lengkap;
+                $peranLabel = $dp->peran === 'pengampu_utama' ? 'Koordinator' : 'Anggota Tim';
+
+                return [
+                    'value' => (int) $dosen->id,
+                    'label' => "{$nama} ({$peranLabel})",
+                    'peran' => (string) $dp->peran,
+                    'user_id' => $dosen->user_id !== null ? (int) $dosen->user_id : null,
+                ];
+            })
+            ->unique('value')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Tentukan `dosen_pengajar_id` untuk sesi pertemuan:
+     * - Jika dipilih eksplisit, wajib terdaftar dalam tim pengampu kelas.
+     * - Jika tidak dikirim, otomatis catat dosen pengampu yang sedang login.
+     */
+    protected function resolvePertemuanDosenPengajarId(
+        Pertemuan $pertemuan,
+        mixed $requestedDosenId,
+        int $actorUserId
+    ): ?int {
+        $assignedIds = DosenPengampu::where('kelas_id', (int) $pertemuan->kelas_id)
+            ->pluck('dosen_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if ($requestedDosenId !== null && $requestedDosenId !== '') {
+            $chosen = (int) $requestedDosenId;
+            if (!in_array($chosen, $assignedIds, true)) {
+                throw ValidationException::withMessages([
+                    'dosen_pengajar_id' => ['Dosen pengajar yang dipilih harus terdaftar dalam tim pengampu kelas ini.'],
+                ]);
+            }
+
+            return $chosen;
+        }
+
+        $actorDosenId = Dosen::where('user_id', $actorUserId)->value('id');
+        if ($actorDosenId !== null && in_array((int) $actorDosenId, $assignedIds, true)) {
+            return (int) $actorDosenId;
+        }
+
+        return $pertemuan->dosen_pengajar_id !== null ? (int) $pertemuan->dosen_pengajar_id : null;
     }
 
     /**
@@ -948,6 +1035,12 @@ class LmsService
             $attributes[$field] = is_string($value) && trim($value) === '' ? null : $value;
         }
 
+        $attributes['dosen_pengajar_id'] = $this->resolvePertemuanDosenPengajarId(
+            $pertemuan,
+            $data['dosen_pengajar_id'] ?? null,
+            $actorUserId
+        );
+
         $newPath = null;
         if ($bukti !== null) {
             $newPath = $this->files->store($bukti, 'lms/bukti_pembelajaran', private: true);
@@ -962,7 +1055,9 @@ class LmsService
         });
 
         $newValues = $this->sanitizeJournalAudit($pertemuan->getChanges());
-        $pertemuan->load('ruangan');
+        $pertemuan->load(['ruangan', 'dosenPengajar:id,user_id,nama_lengkap,gelar_depan,gelar_belakang,nidn']);
+
+        $this->syncSiblingPertemuan($pertemuan, array_merge(array_keys($attributes), ['status_pertemuan', 'tanggal']));
 
         // Bersihkan berkas lama hanya setelah transaksi DB berhasil.
         if ($newPath !== null && $oldPath && $oldPath !== $newPath) {
@@ -981,7 +1076,7 @@ class LmsService
      */
     protected function findPertemuanInKelas(int $kelasId, int $pertemuanId): Pertemuan
     {
-        return Pertemuan::with('ruangan')
+        return Pertemuan::with(['ruangan', 'dosenPengajar:id,user_id,nama_lengkap,gelar_depan,gelar_belakang,nidn'])
             ->where('id', $pertemuanId)
             ->where('kelas_id', $kelasId)
             ->firstOrFail();
@@ -998,6 +1093,8 @@ class LmsService
         return [
             'pertemuan_id' => (int) $pertemuan->id,
             'kelas_id' => (int) $pertemuan->kelas_id,
+            'dosen_pengajar_id' => $pertemuan->dosen_pengajar_id !== null ? (int) $pertemuan->dosen_pengajar_id : null,
+            'dosen_pengajar_nama' => $pertemuan->dosenPengajar?->nama_gelar ?? $pertemuan->dosenPengajar?->nama_lengkap,
             'pertemuan_ke' => (int) $pertemuan->pertemuan_ke,
             'tanggal' => $pertemuan->tanggal,
             'materi' => $pertemuan->materi,
@@ -1088,6 +1185,7 @@ class LmsService
 
         return [
             'pertemuan_id' => $pertemuanId,
+            'kelas_gabungan' => Pertemuan::with('kelas')->find($pertemuanId)?->kelas?->resolveKelasGabunganInfo(),
             'absensi_list' => $absensiList,
             'total_peserta' => $absensiList->count(),
             'total_sudah_absen' => $absensiList->where('is_submitted', true)->count(),
@@ -1318,6 +1416,12 @@ class LmsService
             $pengumpulan->is_late = $isLate;
             $pengumpulan->save();
 
+            try {
+                app(LmsNotificationService::class)->pushAntreanPenilaianTugas($pengumpulan, $tugas, $mahasiswa);
+            } catch (\Throwable $e) {
+                Log::warning('Gagal mengirim notifikasi pengumpulan tugas ke dosen: '.$e->getMessage());
+            }
+
             return $pengumpulan->fresh();
         });
     }
@@ -1369,6 +1473,12 @@ class LmsService
 
             $pengumpulan->is_late = $isLate;
             $pengumpulan->save();
+
+            try {
+                app(LmsNotificationService::class)->pushAntreanPenilaianTugas($pengumpulan, $tugas, $mahasiswa);
+            } catch (\Throwable $e) {
+                Log::warning('Gagal mengirim notifikasi update tugas ke dosen: '.$e->getMessage());
+            }
 
             return $pengumpulan->fresh();
         });
@@ -1537,8 +1647,9 @@ class LmsService
         }
         $window = $windowMenit !== null ? max(5, min(180, $windowMenit)) : $defaultWindow;
 
-        if (!empty($pertemuan->token_absensi)) {
-            Cache::put("lms:presensi:prev_token:{$pertemuanId}", (string) $pertemuan->token_absensi, now()->addSeconds(10));
+        $prevToken = !empty($pertemuan->token_absensi) ? (string) $pertemuan->token_absensi : null;
+        if ($prevToken !== null) {
+            Cache::put("lms:presensi:prev_token:{$pertemuanId}", $prevToken, now()->addSeconds(10));
         }
 
         // Generate 6 digit angka acak
@@ -1553,6 +1664,8 @@ class LmsService
             'presensi_closed_at' => null,
             'status_pertemuan'   => 'berlangsung',
         ]);
+
+        $this->syncSiblingPertemuan($pertemuan, null, $prevToken);
 
         return [
             'pertemuan_id'            => $pertemuanId,
@@ -1595,8 +1708,9 @@ class LmsService
             $rotateSeconds = 30;
         }
 
-        if (!empty($pertemuan->token_absensi)) {
-            Cache::put("lms:presensi:prev_token:{$pertemuanId}", (string) $pertemuan->token_absensi, now()->addSeconds(10));
+        $prevToken = !empty($pertemuan->token_absensi) ? (string) $pertemuan->token_absensi : null;
+        if ($prevToken !== null) {
+            Cache::put("lms:presensi:prev_token:{$pertemuanId}", $prevToken, now()->addSeconds(10));
         }
 
         $token = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
@@ -1608,6 +1722,10 @@ class LmsService
             'token_rotated_at' => now(),
             'status_pertemuan' => 'berlangsung',
         ]);
+
+        $this->syncSiblingPertemuan($pertemuan, [
+            'token_absensi', 'token_expired_at', 'token_rotated_at', 'status_pertemuan', 'tanggal', 'presensi_closed_at',
+        ], $prevToken);
 
         return [
             'pertemuan_id'            => $pertemuanId,
@@ -1638,7 +1756,14 @@ class LmsService
             ]);
         }
 
+        $dosenPengajarId = $this->resolvePertemuanDosenPengajarId(
+            $pertemuan,
+            $data['dosen_pengajar_id'] ?? null,
+            $actorUserId
+        );
+
         $pertemuan->update([
+            'dosen_pengajar_id'  => $dosenPengajarId,
             'materi'             => $materi,
             'catatan_pertemuan'  => array_key_exists('catatan_pertemuan', $data) ? $data['catatan_pertemuan'] : $pertemuan->catatan_pertemuan,
             'tanggal'            => !empty($data['tanggal']) ? $data['tanggal'] : ($pertemuan->tanggal ?: now()->toDateString()),
@@ -1659,6 +1784,9 @@ class LmsService
             $pertemuan->update(['window_menit' => max(5, min(180, (int) $data['window_menit']))]);
             $tokenData['window_menit'] = (int) $pertemuan->window_menit;
         }
+
+        $pertemuan->refresh();
+        $this->syncSiblingPertemuan($pertemuan);
 
         return array_merge($tokenData, [
             'mode_presensi' => $pertemuan->mode_presensi,
@@ -1684,7 +1812,81 @@ class LmsService
             'status_pertemuan'   => 'selesai',
         ]);
 
-        return $pertemuan->fresh();
+        $pertemuan = $pertemuan->fresh();
+        $this->syncSiblingPertemuan($pertemuan, [
+            'presensi_closed_at', 'token_absensi', 'token_expired_at', 'status_pertemuan', 'tanggal',
+        ]);
+
+        return $pertemuan;
+    }
+
+    /**
+     * Selaraskan jurnal, status, dan sesi token presensi ke kelas saudara dalam
+     * grup kelas gabungan yang sama (tanpa menyalin roster/absensi lintas kelas).
+     *
+     * @param  array<int, string>|null  $onlyFields
+     */
+    public function syncSiblingPertemuan(Pertemuan $source, ?array $onlyFields = null, ?string $previousToken = null): void
+    {
+        $source->loadMissing('kelas');
+        $siblingIds = $source->kelas?->resolveSiblingKelasIds(false) ?? [];
+        if ($siblingIds === []) {
+            return;
+        }
+
+        $allFields = [
+            'dosen_pengajar_id',
+            'tanggal',
+            'materi',
+            'catatan_pertemuan',
+            'jam_mulai',
+            'jam_selesai',
+            'status_pertemuan',
+            'jenis_kegiatan',
+            'ruangan_id',
+            'mode_presensi',
+            'bukti_pembelajaran_path',
+            'bukti_pembelajaran_disk',
+            'window_menit',
+            'presensi_closed_at',
+            'token_absensi',
+            'token_expired_at',
+            'token_rotated_at',
+        ];
+        $fields = $onlyFields !== null ? array_values(array_intersect($allFields, $onlyFields)) : $allFields;
+
+        $payload = [];
+        foreach ($fields as $field) {
+            $payload[$field] = $source->{$field};
+        }
+        $payload['tanggal'] ??= $source->tanggal ?: now()->toDateString();
+
+        DB::transaction(function () use ($siblingIds, $source, $payload, $previousToken): void {
+            foreach ($siblingIds as $siblingKelasId) {
+                $siblingPertemuan = Pertemuan::firstOrCreate(
+                    [
+                        'kelas_id' => $siblingKelasId,
+                        'pertemuan_ke' => $source->pertemuan_ke,
+                    ],
+                    array_merge([
+                        'materi' => $source->materi ?? '',
+                        'status_pertemuan' => $source->status_pertemuan ?? Pertemuan::STATUS_BELUM,
+                    ], $payload)
+                );
+
+                if (!$siblingPertemuan->wasRecentlyCreated) {
+                    $siblingPertemuan->update($payload);
+                }
+
+                if ($previousToken !== null && $previousToken !== '') {
+                    Cache::put(
+                        "lms:presensi:prev_token:{$siblingPertemuan->id}",
+                        $previousToken,
+                        now()->addSeconds(10)
+                    );
+                }
+            }
+        });
     }
 
     /**
@@ -1730,11 +1932,38 @@ class LmsService
             ]);
         }
 
-        // Mahasiswa wajib peserta kelas (KRS aktif/valid) — cegah presensi ke kelas lain.
+        // Mahasiswa wajib peserta kelas (atau kelas saudara dalam grup kelas gabungan).
+        $targetPertemuanId = $pertemuanId;
         if (!$this->isMahasiswaEnrolledInKelas($mahasiswaId, (int) $pertemuan->kelas_id)) {
-            throw ValidationException::withMessages([
-                'token' => ['Anda tidak terdaftar pada kelas perkuliahan ini.'],
-            ]);
+            $siblingIds = $pertemuan->kelas?->resolveSiblingKelasIds(false) ?? [];
+            $enrolledSiblingKelasId = collect($siblingIds)->first(
+                fn (int $sibId) => $this->isMahasiswaEnrolledInKelas($mahasiswaId, $sibId)
+            );
+
+            if (!$enrolledSiblingKelasId) {
+                throw ValidationException::withMessages([
+                    'token' => ['Anda tidak terdaftar pada kelas perkuliahan ini.'],
+                ]);
+            }
+
+            $siblingPertemuan = Pertemuan::firstOrCreate(
+                [
+                    'kelas_id' => $enrolledSiblingKelasId,
+                    'pertemuan_ke' => $pertemuan->pertemuan_ke,
+                ],
+                [
+                    'tanggal' => $pertemuan->tanggal ?: now()->toDateString(),
+                    'materi' => $pertemuan->materi ?? '',
+                    'catatan_pertemuan' => $pertemuan->catatan_pertemuan,
+                    'jam_mulai' => $pertemuan->jam_mulai,
+                    'jam_selesai' => $pertemuan->jam_selesai,
+                    'status_pertemuan' => $pertemuan->status_pertemuan ?? Pertemuan::STATUS_BERLANGSUNG,
+                    'mode_presensi' => $pertemuan->mode_presensi,
+                    'window_menit' => $pertemuan->window_menit,
+                    'presensi_closed_at' => $pertemuan->presensi_closed_at,
+                ]
+            );
+            $targetPertemuanId = (int) $siblingPertemuan->id;
         }
 
         // Geofence hanya dipaksa untuk sesi offline yang diaktifkan admin.
@@ -1742,7 +1971,7 @@ class LmsService
 
         return AbsensiMahasiswa::updateOrCreate(
             [
-                'pertemuan_id' => $pertemuanId,
+                'pertemuan_id' => $targetPertemuanId,
                 'mahasiswa_id' => $mahasiswaId,
             ],
             [
@@ -1793,7 +2022,7 @@ class LmsService
         }
 
         $absensi = $this->inputTokenAbsensi($pertemuanId, $userId, $token, $catatan, $payload);
-        $pertemuan = Pertemuan::with(['kelas.mataKuliah', 'kelas.dosenPengampu.dosen'])->findOrFail($pertemuanId);
+        $pertemuan = Pertemuan::with(['kelas.mataKuliah', 'kelas.dosenPengampu.dosen'])->findOrFail($absensi->pertemuan_id);
 
         return [
             'pertemuan_id' => $pertemuan->id,
@@ -2801,6 +3030,13 @@ class LmsService
     {
         if ($actorUserId = $userId ?? auth()->id()) {
             $this->assertDosenPengampuKelas((int) $pertemuan->kelas_id, (int) $actorUserId);
+            if (array_key_exists('dosen_pengajar_id', $data) && $data['dosen_pengajar_id'] !== null && $data['dosen_pengajar_id'] !== '') {
+                $data['dosen_pengajar_id'] = $this->resolvePertemuanDosenPengajarId(
+                    $pertemuan,
+                    $data['dosen_pengajar_id'],
+                    (int) $actorUserId
+                );
+            }
         }
 
         return DB::transaction(function () use ($pertemuan, $data) {
@@ -3128,6 +3364,85 @@ class LmsService
             }
 
             return ['disalin_materi' => $disalin, 'dibuat_pertemuan' => $dibuat];
+        });
+    }
+
+    /**
+     * Salin materi dari pertemuan sumber (di kelas sama atau kelas lain yang diampu) ke pertemuan target.
+     *
+     * @param  array{materi_ids?: array<int, int>, copy_deskripsi?: bool, copy_files?: bool}  $opsi
+     * @return array{disalin_materi: int, disalin_berkas: int, target_pertemuan_id: int, sumber_pertemuan_id: int}
+     */
+    public function copyMateriDariPertemuan(
+        int $targetPertemuanId,
+        int $sumberPertemuanId,
+        array $opsi = [],
+        ?int $userId = null
+    ): array {
+        if ($targetPertemuanId === $sumberPertemuanId) {
+            throw ValidationException::withMessages([
+                'sumber_pertemuan_id' => ['Pertemuan sumber tidak boleh sama dengan pertemuan tujuan.'],
+            ]);
+        }
+
+        return DB::transaction(function () use ($targetPertemuanId, $sumberPertemuanId, $opsi, $userId) {
+            $target = Pertemuan::findOrFail($targetPertemuanId);
+            $sumber = Pertemuan::with(['materiList.files'])->findOrFail($sumberPertemuanId);
+
+            if ($actorUserId = $userId ?? auth()->id()) {
+                $this->assertDosenPengampuKelas((int) $target->kelas_id, (int) $actorUserId);
+                $this->assertCanViewKelas((int) $sumber->kelas_id, (int) $actorUserId);
+            }
+
+            $selectedIds = array_values(array_filter(array_map('intval', $opsi['materi_ids'] ?? [])));
+            $copyDeskripsi = array_key_exists('copy_deskripsi', $opsi) ? (bool) $opsi['copy_deskripsi'] : true;
+            $copyFiles = array_key_exists('copy_files', $opsi) ? (bool) $opsi['copy_files'] : true;
+
+            $materiSumber = $sumber->materiList;
+            if (! empty($selectedIds)) {
+                $materiSumber = $materiSumber->whereIn('id', $selectedIds)->values();
+            }
+
+            $nextUrutan = (int) (MateriPertemuan::where('pertemuan_id', $target->id)->max('urutan') ?? 0);
+            $disalin = 0;
+            $disalinBerkas = 0;
+
+            foreach ($materiSumber as $materi) {
+                $nextUrutan++;
+                $salinan = MateriPertemuan::create([
+                    'pertemuan_id'   => $target->id,
+                    'tipe_konten_id' => $materi->tipe_konten_id,
+                    'judul'          => $materi->judul,
+                    'deskripsi'      => $copyDeskripsi ? $materi->deskripsi : null,
+                    'tipe_konten'    => $materi->tipe_konten,
+                    'link_eksternal' => $materi->link_eksternal,
+                    'urutan'         => $nextUrutan,
+                    'is_published'   => $materi->is_published,
+                ]);
+
+                if ($copyFiles) {
+                    foreach ($materi->files as $berkas) {
+                        MateriFile::create([
+                            'materi_id'    => $salinan->id,
+                            'nama_file'    => $berkas->nama_file,
+                            'file_path'    => $berkas->file_path,
+                            'disk'         => $berkas->disk,
+                            'ukuran_bytes' => $berkas->ukuran_bytes,
+                            'mime_type'    => $berkas->mime_type,
+                        ]);
+                        $disalinBerkas++;
+                    }
+                }
+
+                $disalin++;
+            }
+
+            return [
+                'disalin_materi'      => $disalin,
+                'disalin_berkas'      => $disalinBerkas,
+                'target_pertemuan_id' => $target->id,
+                'sumber_pertemuan_id' => $sumber->id,
+            ];
         });
     }
 

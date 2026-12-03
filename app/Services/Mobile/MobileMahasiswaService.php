@@ -2,6 +2,7 @@
 
 namespace App\Services\Mobile;
 
+use App\Models\Lms\IzinAbsensi;
 use App\Models\Lms\KelasLmsSetting;
 use App\Models\Siakad\AbsensiMahasiswa;
 use App\Models\Siakad\Khs;
@@ -19,6 +20,7 @@ use App\Models\Sikeu\TagihanMahasiswa;
 use App\Services\Siakad\ForumService;
 use App\Services\Siakad\LmsService;
 use App\Services\Siakad\QuizService;
+use App\Services\Storage\FileStorageService;
 use Illuminate\Auth\Access\AuthorizationException;
 
 class MobileMahasiswaService
@@ -27,7 +29,10 @@ class MobileMahasiswaService
         private LmsService $lmsService,
         private QuizService $quizService,
         private ForumService $forumService,
-    ) {}
+        private ?FileStorageService $fileStorageService = null,
+    ) {
+        $this->fileStorageService = $fileStorageService ?? app(FileStorageService::class);
+    }
 
     /**
      * Pastikan pemanggil adalah Mahasiswa aktif yang memiliki profil Mahasiswa terhubung ke user_id.
@@ -554,6 +559,77 @@ class MobileMahasiswaService
             ] : null,
             'rekap_kelas' => $rekapKelas,
         ];
+    }
+
+    /**
+     * Detail status presensi dan pengajuan izin mahasiswa untuk satu pertemuan tertentu.
+     */
+    public function getDetailPresensiPertemuan(int $userId, int $pertemuanId): array
+    {
+        $pertemuan = Pertemuan::with(['kelas.mataKuliah', 'kelas.ruangan', 'ruangan'])->findOrFail($pertemuanId);
+        $mahasiswa = $this->lmsService->assertMahasiswaPesertaKelas((int) $pertemuan->kelas_id, $userId);
+
+        $absensi = AbsensiMahasiswa::where('pertemuan_id', $pertemuan->id)
+            ->where('mahasiswa_id', $mahasiswa->id)
+            ->where('is_submitted', true)
+            ->first();
+
+        $izin = IzinAbsensi::where('pertemuan_id', $pertemuan->id)
+            ->where('mahasiswa_id', $mahasiswa->id)
+            ->first();
+
+        $tokenAktif = ! empty($pertemuan->token_absensi)
+            && $pertemuan->token_expired_at
+            && ! $pertemuan->presensi_closed_at
+            && now()->lt($pertemuan->token_expired_at);
+
+        return [
+            'pertemuan' => [
+                'id' => (int) $pertemuan->id,
+                'kelas_id' => (int) $pertemuan->kelas_id,
+                'kode_kelas' => $pertemuan->kelas?->kode_kelas,
+                'nama_kelas' => $pertemuan->kelas?->nama_kelas,
+                'mata_kuliah' => $pertemuan->kelas?->mataKuliah?->nama,
+                'pertemuan_ke' => (int) $pertemuan->pertemuan_ke,
+                'tanggal' => $pertemuan->tanggal ? (is_object($pertemuan->tanggal) ? $pertemuan->tanggal->format('Y-m-d') : (string) $pertemuan->tanggal) : null,
+                'jam_mulai' => $pertemuan->jam_mulai,
+                'jam_selesai' => $pertemuan->jam_selesai,
+                'materi' => $pertemuan->materi,
+                'jenis_kegiatan' => $pertemuan->jenis_kegiatan,
+                'ruangan_nama' => $pertemuan->ruangan?->nama ?? $pertemuan->kelas?->ruangan?->nama,
+                'mode_presensi' => $pertemuan->mode_presensi,
+                'status_pertemuan' => $pertemuan->status_pertemuan,
+                'token_aktif' => $tokenAktif,
+            ],
+            'absensi_saya' => $absensi ? [
+                'id' => (int) $absensi->id,
+                'status' => $absensi->status,
+                'catatan' => $absensi->catatan,
+                'is_submitted' => (bool) $absensi->is_submitted,
+                'waktu_absen' => $absensi->updated_at?->toIso8601String(),
+            ] : null,
+            'izin_saya' => $izin ? [
+                'id' => (int) $izin->id,
+                'tipe_izin' => $izin->tipe_izin,
+                'alasan' => $izin->alasan,
+                'status' => $izin->status,
+                'catatan_dosen' => $izin->catatan_dosen,
+                'diproses_at' => $izin->diproses_at?->toIso8601String(),
+                'file_surat_url' => $izin->surat_path
+                    ? $this->fileStorageService->signedUrl($izin->surat_path)
+                    : null,
+            ] : null,
+        ];
+    }
+
+    /**
+     * Rekap presensi pribadi mahasiswa pada satu kelas tertentu (privat untuk mahasiswa tsb).
+     */
+    public function getRekapAbsensiKelas(int $userId, int $kelasId): array
+    {
+        $mahasiswa = $this->lmsService->assertMahasiswaPesertaKelas($kelasId, $userId);
+
+        return $this->lmsService->getRekapAbsensiKelas($kelasId, (int) $mahasiswa->id);
     }
 
     /**

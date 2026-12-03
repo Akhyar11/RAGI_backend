@@ -5,6 +5,7 @@ use App\Http\Controllers\API\Siakad\ForumController;
 use App\Http\Controllers\API\Siakad\LmsController;
 use App\Http\Controllers\API\Siakad\LmsNotifikasiController;
 use App\Http\Controllers\API\Siakad\LmsPresensiController;
+use App\Http\Controllers\API\Siakad\LmsTranslationController;
 use App\Http\Controllers\API\Siakad\QuizController;
 
 /*
@@ -74,7 +75,12 @@ Route::middleware(['can:lms.pengaturan.read'])->group(function () {
 
 Route::middleware('can:lms.pengaturan.manage')->group(function () {
     Route::put('/pengaturan/modul', [LmsController::class, 'updatePengaturanModul']);
+    Route::post('/translation/test', [LmsTranslationController::class, 'test']);
 });
+
+// --- Translasi Multi-Bahasa LMS (terautentikasi; cache di DB lms_translations) ---
+Route::get('/translation/config', [LmsTranslationController::class, 'config']);
+Route::post('/translation/translate', [LmsTranslationController::class, 'translate']);
 
 // --- Forum Diskusi Kelas ---
 // Forum memakai permission milik modul LMS sendiri (`lms.forum.*`), bukan
@@ -127,7 +133,10 @@ Route::middleware(['can:siakad.kelas.manage'])->group(function () {
     Route::get('/kelas/{kelasId}/export/absensi-izin', [LmsController::class, 'exportIzin']);
     // Cetak laporan PDF (Dompdf) memakai route tersendiri, bukan format pada LmsExportService.
     Route::get('/kelas/{kelasId}/cetak/kehadiran', [LmsController::class, 'cetakKehadiranKelas']);
+    Route::get('/kelas/{kelasId}/cetak/jurnal', [LmsController::class, 'cetakJurnalPerkuliahan']);
+    Route::get('/kelas/{kelasId}/cetak/matriks-kehadiran', [LmsController::class, 'cetakMatriksKehadiran']);
     Route::get('/cetak/rekap-prodi', [LmsController::class, 'cetakRekapProdi']);
+    Route::get('/cetak/rekap-lintas-mk', [LmsController::class, 'cetakRekapLintasMk']);
 });
 
 // Jurnal & presensi kelas sendiri — Dosen Pengampu atau Super Admin.
@@ -163,6 +172,7 @@ Route::middleware('can:siakad.kelas.manage')->group(function () {
     Route::put('/quiz/{quizId}', [QuizController::class, 'update']);
     Route::delete('/quiz/{quizId}', [QuizController::class, 'destroy']);
     Route::post('/quiz/{quizId}/soal', [QuizController::class, 'attachSoal']);
+    Route::post('/quiz/{quizId}/import-soal', [QuizController::class, 'importSoal']);
     Route::delete('/quiz-soal/{quizSoalId}', [QuizController::class, 'detachSoal']);
     Route::post('/attempt/{attemptId}/reset', [QuizController::class, 'resetAttempt']);
     // Tryout — buat & kelola peserta (level kelas maupun ujian khusus lintas mata kuliah)
@@ -176,8 +186,9 @@ Route::middleware('can:siakad.kelas.manage')->group(function () {
     // Manajemen Pertemuan — ubah & hapus
     Route::put('/pertemuan/{pertemuanId}', [LmsController::class, 'updatePertemuan']);
     Route::delete('/pertemuan/{pertemuanId}', [LmsController::class, 'destroyPertemuan']);
-    // Alur LMS baru: import materi antar-kelas (mutasi, tetap manage)
+    // Alur LMS baru: import materi antar-kelas & salin materi antar-pertemuan (mutasi, tetap manage)
     Route::post('/kelas/{kelasId}/import-materi', [LmsController::class, 'importMateri']);
+    Route::post('/pertemuan/{pertemuanId}/copy-materi', [LmsController::class, 'copyMateriPertemuan']);
     // Quiz — kolaborator dosen (pengawas/pemantau/penginput soal)
     Route::post('/quiz/{quizId}/kolaborator', [QuizController::class, 'addKolaborator']);
     Route::delete('/quiz-kolaborator/{id}', [QuizController::class, 'removeKolaborator']);
@@ -198,11 +209,13 @@ Route::middleware(['can:lms.presensi.read'])->group(function () {
     Route::get('/admin/presensi/kelas', [LmsPresensiController::class, 'kelas']);
     Route::get('/admin/presensi/rekap', [LmsPresensiController::class, 'rekap']);
     Route::get('/admin/presensi/keaktifan-dosen', [LmsPresensiController::class, 'keaktifanDosen']);
+    Route::get('/admin/presensi/jurnal-monitoring', [LmsPresensiController::class, 'jurnalMonitoring']);
 });
 
 Route::middleware(['can:lms.presensi.manage'])->group(function () {
     Route::get('/admin/presensi/export', [LmsPresensiController::class, 'export']);
     Route::get('/admin/presensi/keaktifan-dosen/export', [LmsPresensiController::class, 'exportKeaktifanDosen']);
+    Route::get('/admin/presensi/jurnal-monitoring/export', [LmsPresensiController::class, 'exportJurnalMonitoring']);
 });
 
 // Hak Akses Penilaian Akademik (OBE Sync)

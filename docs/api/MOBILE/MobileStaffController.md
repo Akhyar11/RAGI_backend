@@ -47,11 +47,21 @@ Error: 400/401/403/404/422 `{status:"error",message:"...",errors:{...}}` (`error
 | POST | `/api/v1/mobile/staff/bimbingan-pa/catatan/{mahasiswaId}` | Tambah catatan bimbingan akademik baru | ✅ Bearer Token (`auth:api` / `siakad.pa.create`) |
 | GET | `/api/v1/mobile/staff/perkuliahan/kelas` | Daftar kelas yang diampu dosen beserta progres pertemuan | ✅ Bearer Token (`auth:api` / `siakad.kelas.read`) |
 | GET | `/api/v1/mobile/staff/perkuliahan/kelas/{kelasId}` | Rincian kelas & daftar 16 sesi jurnal pertemuan (BAP) | ✅ Bearer Token (`auth:api` / `siakad.kelas.read`) |
+| GET | `/api/v1/mobile/staff/perkuliahan/referensi` | Referensi ruangan aktif, jenis kegiatan, status pertemuan & izin/absensi | ✅ Bearer Token (`auth:api` / `siakad.kelas.read`) |
+| GET | `/api/v1/mobile/staff/perkuliahan/kelas` | Daftar kelas yang diampu beserta progres pertemuan | ✅ Bearer Token (`auth:api` / `siakad.kelas.read`) |
+| GET | `/api/v1/mobile/staff/perkuliahan/kelas/{kelasId}` | Rincian 16 pertemuan kelas & statistik presensi | ✅ Bearer Token (`auth:api` / `siakad.kelas.read`) |
+| GET | `/api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/rekap-absensi` | Rekap persentase kehadiran mahasiswa satu kelas | ✅ Bearer Token (`auth:api` / `siakad.kelas.read`) |
+| GET | `/api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal` | Baca detail jurnal perkuliahan (BAP) & plotting jadwal | ✅ Bearer Token (`auth:api` / `siakad.kelas.read`) |
+| POST | `/api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/jurnal` | Buat/simpan jurnal perkuliahan (BAP) by `pertemuan_ke` + bukti privat | ✅ Bearer Token (`auth:api` / `siakad.kelas.manage`) |
+| PUT/PATCH/POST | `/api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/jurnal` | Perbarui jurnal perkuliahan (BAP) & bukti pembelajaran privat | ✅ Bearer Token (`auth:api` / `siakad.kelas.manage`) |
+| DELETE | `/api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}` | Hapus pertemuan/jurnal sebelum ada data turunan & sebelum cut-off | ✅ Bearer Token (`auth:api` / `siakad.kelas.manage`) |
 | POST | `/api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/mulai` | Mulai sesi perkuliahan & buka token absensi dinamis | ✅ Bearer Token (`auth:api` / `siakad.kelas.manage`) |
 | POST | `/api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/rotate-token` | Putar ulang token absensi dinamis (anti titip-hadir) | ✅ Bearer Token (`auth:api` / `siakad.kelas.manage`) |
 | POST | `/api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/selesai` | Selesaikan sesi perkuliahan & kunci absensi kelas | ✅ Bearer Token (`auth:api` / `siakad.kelas.manage`) |
 | GET | `/api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/presensi` | Rincian presensi mahasiswa & rekap kehadiran kelas | ✅ Bearer Token (`auth:api` / `siakad.kelas.read`) |
 | POST | `/api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/presensi` | Update / override status presensi mahasiswa oleh dosen | ✅ Bearer Token (`auth:api` / `siakad.kelas.manage`) |
+| GET | `/api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/izin` | Daftar pengajuan izin/sakit mahasiswa pada pertemuan | ✅ Bearer Token (`auth:api` / `siakad.kelas.read`) |
+| PATCH | `/api/v1/mobile/staff/perkuliahan/izin/{izinId}/proses` | Setujui/tolak pengajuan izin/sakit mahasiswa oleh dosen | ✅ Bearer Token (`auth:api` / `siakad.kelas.manage`) |
 | GET | `/api/v1/mobile/staff/sippm/proposal` | Daftar proposal penelitian & pengabdian milik dosen | ✅ Bearer Token (`auth:api`) |
 | POST | `/api/v1/mobile/staff/sippm/proposal` | Ajukan proposal penelitian / pengabdian baru via mobile | ✅ Bearer Token (`auth:api`) |
 | GET | `/api/v1/mobile/staff/sippm/luaran` | Daftar luaran publikasi & HKI penelitian milik dosen | ✅ Bearer Token (`auth:api`) |
@@ -4060,6 +4070,19 @@ Response berupa biner PDF (bukan JSON):
       "message": "Dokumen e-file tidak ditemukan."
   }
   ```
+
+---
+
+## 54. API Jurnal Perkuliahan (BAP), Approval Izin, & Referensi (Dosen)
+
+- `GET /api/v1/mobile/staff/perkuliahan/referensi` — daftar `ruangan` aktif (`sinapra_ruangan`), `jenis_kegiatan_options`, `status_pertemuan_options`, `mode_presensi_options`, serta master referensi `status_absensi`, `status_persetujuan_izin`, `tipe_izin`.
+- `GET /api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal` — baca jurnal BAP + `plotting` jadwal default.
+- `POST /api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/jurnal` — buat/simpan jurnal perkuliahan berdasarkan `pertemuan_ke` (1–16) dengan dukungan multipart `bukti_pembelajaran` (PDF/JPG/PNG, maks. 5 MB di private storage).
+- `PUT|PATCH|POST /api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/jurnal` — perbarui jurnal perkuliahan & bukti pembelajaran.
+- `DELETE /api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}` — hapus pertemuan/jurnal oleh dosen pengampu (ditolak 422 bila sudah ada materi/tugas/quiz/izin/absensi atau periode terkunci cut-off).
+- `GET /api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/izin` — daftar pengajuan izin/sakit mahasiswa + signed URL surat.
+- `PATCH /api/v1/mobile/staff/perkuliahan/izin/{izinId}/proses` — setujui/tolak izin (`status_id`, `catatan_dosen`); bila disetujui otomatis memperbarui `siakad_absensi_mahasiswa`.
+- `GET /api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/rekap-absensi` — rekap persentase kehadiran mahasiswa satu kelas.
 - **422 Unprocessable Entity**:
   ```json
   {
@@ -4110,6 +4133,19 @@ Response berupa biner PDF (bukan JSON):
       "message": "Dokumen e-file tidak ditemukan."
   }
   ```
+
+---
+
+## 54. API Jurnal Perkuliahan (BAP), Approval Izin, & Referensi (Dosen)
+
+- `GET /api/v1/mobile/staff/perkuliahan/referensi` — daftar `ruangan` aktif (`sinapra_ruangan`), `jenis_kegiatan_options`, `status_pertemuan_options`, `mode_presensi_options`, serta master referensi `status_absensi`, `status_persetujuan_izin`, `tipe_izin`.
+- `GET /api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal` — baca jurnal BAP + `plotting` jadwal default.
+- `POST /api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/jurnal` — buat/simpan jurnal perkuliahan berdasarkan `pertemuan_ke` (1–16) dengan dukungan multipart `bukti_pembelajaran` (PDF/JPG/PNG, maks. 5 MB di private storage).
+- `PUT|PATCH|POST /api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/jurnal` — perbarui jurnal perkuliahan & bukti pembelajaran.
+- `DELETE /api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}` — hapus pertemuan/jurnal oleh dosen pengampu (ditolak 422 bila sudah ada materi/tugas/quiz/izin/absensi atau periode terkunci cut-off).
+- `GET /api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/izin` — daftar pengajuan izin/sakit mahasiswa + signed URL surat.
+- `PATCH /api/v1/mobile/staff/perkuliahan/izin/{izinId}/proses` — setujui/tolak izin (`status_id`, `catatan_dosen`); bila disetujui otomatis memperbarui `siakad_absensi_mahasiswa`.
+- `GET /api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/rekap-absensi` — rekap persentase kehadiran mahasiswa satu kelas.
 
 
 

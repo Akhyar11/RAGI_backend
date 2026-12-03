@@ -22,10 +22,12 @@
 | POST | `/api/v1/mobile/mahasiswa/presensi/scan` | Scan QR (`RAG-PRESENSI:{pertemuan_id}:{token}`) atau input token 6 digit (rotasi 30 detik) | ✅ `lms.presensi.create` |
 | POST | `/api/v1/mobile/mahasiswa/presensi/check-in` | Alias self check-in mahasiswa (kontrak identik dengan `/presensi/scan`) | ✅ `lms.presensi.create` |
 | POST | `/api/v1/mobile/mahasiswa/presensi/pertemuan/{pertemuanId}/izin` | Ajukan permohonan izin/sakit beserta unggah surat bukti (private storage) | ✅ `lms.presensi.create` |
+| GET | `/api/v1/mobile/mahasiswa/presensi/pertemuan/{pertemuanId}` | Detail status presensi & pengajuan izin mahasiswa pada pertemuan tertentu | ✅ `siakad.kelas.read` |
 | GET | `/api/v1/mobile/mahasiswa/presensi/rekap` | Rekapitulasi kehadiran per mata kuliah beserta status kelayakan UAS (`eligible_uas`) | ✅ `siakad.kelas.read` |
 | GET | `/api/v1/mobile/mahasiswa/lms/overview` | Ringkasan dashboard LMS mahasiswa pada periode terpilih | ✅ `siakad.kelas.read` |
 | GET | `/api/v1/mobile/mahasiswa/lms/kelas` | Daftar kelas perkuliahan LMS yang diikuti mahasiswa (paginated) | ✅ `siakad.kelas.read` |
 | GET | `/api/v1/mobile/mahasiswa/lms/kelas/{kelasId}` | Detail kelas LMS (16 pertemuan, materi, tugas, quiz, absensi) | ✅ `siakad.kelas.read` |
+| GET | `/api/v1/mobile/mahasiswa/lms/kelas/{kelasId}/rekap-absensi` | Rekap kehadiran pribadi mahasiswa pada satu kelas tertentu | ✅ `siakad.kelas.read` |
 | GET | `/api/v1/mobile/mahasiswa/lms/pertemuan/{pertemuanId}` | Detail satu pertemuan LMS (jurnal dosen, materi, tugas, quiz, status presensi) | ✅ `siakad.kelas.read` |
 | GET | `/api/v1/mobile/mahasiswa/lms/tugas` | Daftar seluruh tugas mahasiswa lintas kelas (paginated) | ✅ `siakad.kelas.read` |
 | GET | `/api/v1/mobile/mahasiswa/lms/tryout` | Daftar tryout kelas & ujian khusus di luar mata kuliah (paginated) | ✅ `siakad.kelas.read` |
@@ -1535,3 +1537,15 @@ Tidak memerlukan request body (opsional payload kosong `{}`).
       "message": "Gagal terhubung ke layanan Payment Gateway."
   }
   ```
+
+---
+
+## Tambahan Presensi per Pertemuan & Kelas
+
+### GET `/api/v1/mobile/mahasiswa/presensi/pertemuan/{pertemuanId}`
+
+Mengambil detail status presensi dan status pengajuan izin/sakit milik mahasiswa yang login untuk satu pertemuan tertentu (validasi keanggotaan kelas via KRS).
+
+### GET `/api/v1/mobile/mahasiswa/lms/kelas/{kelasId}/rekap-absensi`
+
+Mengambil rekap kehadiran pribadi mahasiswa (`hadir`, `sakit`, `izin`, `alfa`, `persen_kehadiran`, `memenuhi_syarat`) pada kelas tertentu.

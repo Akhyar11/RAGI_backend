@@ -5,6 +5,7 @@ namespace App\Services\Siakad;
 use App\Models\Lms\LmsNotifikasi;
 use App\Models\Lms\PengumpulanTugas;
 use App\Models\Lms\Quiz;
+use App\Models\Lms\QuizAttempt;
 use App\Models\Lms\Tugas;
 use App\Models\Siakad\Mahasiswa;
 use App\Models\Siakad\DosenPengampu;
@@ -505,5 +506,114 @@ class LmsNotificationService
             )
             ->whereNotNull('user_id')
             ->get();
+    }
+
+    /**
+     * Kirim notifikasi ke dosen pengampu saat mahasiswa mengumpulkan/memperbarui tugas.
+     */
+    public function pushAntreanPenilaianTugas(PengumpulanTugas $pengumpulan, Tugas $tugas, Mahasiswa $mahasiswa): int
+    {
+        $tugas->loadMissing('pertemuan:id,kelas_id');
+        $kelasId = (int) ($tugas->pertemuan?->kelas_id ?? 0);
+        if ($kelasId <= 0) {
+            return 0;
+        }
+
+        $dosenUserIds = DosenPengampu::query()
+            ->where('kelas_id', $kelasId)
+            ->with('dosen:id,user_id')
+            ->get()
+            ->pluck('dosen.user_id')
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($dosenUserIds)) {
+            return 0;
+        }
+
+        return $this->pushMany(
+            $dosenUserIds,
+            LmsNotifikasi::JENIS_TUGAS_MASUK,
+            'Pengumpulan Tugas: '.$tugas->judul,
+            sprintf(
+                '%s (%s) mengumpulkan tugas "%s" dan menunggu penilaian.',
+                $mahasiswa->nama_lengkap ?? 'Mahasiswa',
+                $mahasiswa->nim ?? '-',
+                $tugas->judul
+            ),
+            [
+                'rute' => "/lms/{$kelasId}/pertemuan/{$tugas->pertemuan_id}",
+                'kelas_id' => $kelasId,
+                'entitas_type' => 'lms_tugas',
+                'entitas_id' => $tugas->id,
+                'prioritas' => LmsNotifikasi::PRIORITAS_NORMAL,
+                'dedup_key' => sprintf('tugas_masuk:%d:%s', $pengumpulan->id, now()->format('YmdH')),
+            ]
+        );
+    }
+
+    /**
+     * Kirim notifikasi ke dosen/pembuat kuis saat attempt memiliki soal uraian yang perlu dinilai manual.
+     */
+    public function pushAntreanPenilaianQuiz(QuizAttempt $attempt, Quiz $quiz, ?Mahasiswa $mahasiswa = null): int
+    {
+        if (! $attempt->butuh_penilaian_manual) {
+            return 0;
+        }
+
+        $quiz->loadMissing(['pertemuan:id,kelas_id', 'kolaborators.dosen:id,user_id']);
+        $kelasId = (int) ($quiz->kelas_id ?: ($quiz->pertemuan?->kelas_id ?? 0));
+
+        $targetUserIds = collect();
+        if ($quiz->dibuat_oleh) {
+            $targetUserIds->push((int) $quiz->dibuat_oleh);
+        }
+        foreach ($quiz->kolaborators ?? [] as $kolaborator) {
+            if ($kolaborator->dosen?->user_id) {
+                $targetUserIds->push((int) $kolaborator->dosen->user_id);
+            }
+        }
+        if ($kelasId > 0) {
+            $pengampuUserIds = DosenPengampu::query()
+                ->where('kelas_id', $kelasId)
+                ->with('dosen:id,user_id')
+                ->get()
+                ->pluck('dosen.user_id')
+                ->filter();
+            $targetUserIds = $targetUserIds->merge($pengampuUserIds);
+        }
+
+        $uniqueUserIds = $targetUserIds->map(fn ($id) => (int) $id)->filter()->unique()->values()->all();
+        if (empty($uniqueUserIds)) {
+            return 0;
+        }
+
+        $mhs = $mahasiswa ?? $attempt->mahasiswa;
+        $rute = $quiz->tipe === Quiz::TIPE_TRYOUT
+            ? "/lms/tryout/{$quiz->id}"
+            : ($kelasId > 0 && $quiz->pertemuan_id ? "/lms/{$kelasId}/pertemuan/{$quiz->pertemuan_id}" : '/lms/tryout');
+
+        return $this->pushMany(
+            $uniqueUserIds,
+            LmsNotifikasi::JENIS_QUIZ_BUTUH_NILAI,
+            'Jawaban Esai Menunggu Penilaian: '.$quiz->judul,
+            sprintf(
+                '%s (%s) menyelesaikan "%s" dengan jawaban uraian yang perlu dinilai manual.',
+                $mhs?->nama_lengkap ?? 'Mahasiswa',
+                $mhs?->nim ?? '-',
+                $quiz->judul
+            ),
+            [
+                'rute' => $rute,
+                'kelas_id' => $kelasId > 0 ? $kelasId : null,
+                'entitas_type' => 'lms_quiz',
+                'entitas_id' => $quiz->id,
+                'prioritas' => LmsNotifikasi::PRIORITAS_TINGGI,
+                'dedup_key' => sprintf('quiz_nilai:%d', $attempt->id),
+            ]
+        );
     }
 }

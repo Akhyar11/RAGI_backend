@@ -77,6 +77,7 @@ class KartuUjianController extends Controller
                 'tahun_akademik' => $ta,
                 'tipe_ujian' => $validated['tipe_ujian'],
                 'jadwal' => $jadwal,
+                'evaluasi_kehadiran' => $this->kartuService->evaluasiKehadiranUjian($mhs, (int) $ta->id),
                 'keuangan_lunas' => true,
                 'token' => $token->token,
                 'tanggal_cetak' => $token->tanggal_cetak?->translatedFormat('d F Y H:i'),

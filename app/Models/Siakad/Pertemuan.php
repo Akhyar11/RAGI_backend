@@ -59,6 +59,7 @@ class Pertemuan extends Model
 
     protected $fillable = [
         'kelas_id',
+        'dosen_pengajar_id',
         'pertemuan_ke',
         'tanggal',
         'materi',
@@ -116,6 +117,14 @@ class Pertemuan extends Model
     public function kelas()
     {
         return $this->belongsTo(Kelas::class, 'kelas_id');
+    }
+
+    /**
+     * Dosen pengajar aktual yang mengisi sesi/pertemuan ini (untuk kelas team teaching).
+     */
+    public function dosenPengajar()
+    {
+        return $this->belongsTo(Dosen::class, 'dosen_pengajar_id');
     }
 
     /**

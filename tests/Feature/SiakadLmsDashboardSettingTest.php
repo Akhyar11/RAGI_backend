@@ -333,7 +333,8 @@ class SiakadLmsDashboardSettingTest extends TestCase
         $response->assertJsonPath('data.values.lms_upload_max_size_mb', 100);
         $response->assertJsonPath('data.values.lms_video_max_size_mb', 500);
         $response->assertJsonPath('data.values.lms_fitur_presensi', true);
-        $response->assertJsonCount(4, 'data.definitions');
+        $response->assertJsonPath('data.values.lms_translation_enabled', true);
+        $response->assertJsonCount(16, 'data.definitions');
         $response->assertJsonStructure([
             'data' => [
                 'values',

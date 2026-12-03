@@ -22,6 +22,7 @@ class UpdatePertemuanRequest extends FormRequest
             'catatan_pertemuan' => 'nullable|string',
             'jam_mulai'         => 'nullable|date_format:H:i',
             'jam_selesai'       => 'nullable|date_format:H:i|after:jam_mulai',
+            'dosen_pengajar_id' => 'nullable|integer|exists:siakad_dosen,id',
             // Daftar status diambil dari konstanta model, bukan string literal,
             // agar selalu selaras dengan CHECK constraint kolom di database.
             'status_pertemuan'  => ['nullable', 'string', Rule::in(Pertemuan::STATUSES)],

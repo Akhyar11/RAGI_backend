@@ -54,6 +54,7 @@ Super admin (sesuai `system_settings.superadmin_role`) melewati seluruh gate dan
 | PUT | `/api/v1/lms/quiz/{quizId}` | Update metadata (jendela, publish, arsip, link OBE) | ✅ `siakad.kelas.manage` |
 | DELETE | `/api/v1/lms/quiz/{quizId}` | Hapus quiz + attempt | ✅ `siakad.kelas.manage` |
 | POST | `/api/v1/lms/quiz/{quizId}/soal` | Lampirkan soal bank soal (`bank_soal_id`, `poin`) | ✅ `siakad.kelas.manage` |
+| POST | `/api/v1/lms/quiz/{quizId}/import-soal` | Import soal XLSX/XLS/CSV/TXT (Aiken) ke Bank Soal OBE lalu langsung lampirkan ke quiz/tryout | ✅ `siakad.kelas.manage` |
 | DELETE | `/api/v1/lms/quiz-soal/{quizSoalId}` | Lepas soal (ditolak bila attempt ada) | ✅ `siakad.kelas.manage` |
 | GET | `/api/v1/lms/quiz/{quizId}/attempts` | Daftar attempt (paginated) | ✅ `siakad.kelas.manage` |
 | POST | `/api/v1/lms/attempt/{attemptId}/reset` | Reset attempt agar mahasiswa bisa mengulang | ✅ `siakad.kelas.manage` |
@@ -2171,6 +2172,56 @@ Tryout Paket A,IF-LMS-A,Kelas LMS A,Pemrograman Web LMS,2026001001,Mahasiswa LMS
     "message": "Anda tidak memiliki izin untuk melakukan aksi ini."
 }
 ```
+
+---
+
+---
+
+### [POST] /api/v1/lms/quiz/{quizId}/import-soal
+
+> Import soal dari file XLSX/XLS/CSV/TXT (Aiken) langsung ke Bank Soal OBE (`siakad_bank_soal` + `siakad_bank_soal_opsi`) sekaligus melampirkan seluruh soal ke quiz/tryout (`lms_quiz_soal`).
+
+#### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+| `Content-Type` | `multipart/form-data` | ✅ |
+
+#### Request Body (FormData)
+
+| Field | Type | Required | Deskripsi |
+|---|---|---|---|
+| `file` | file | ✅ | File `xlsx`, `xls`, `csv`, atau `txt` (Aiken), maks 10 MB |
+| `rps_id` | integer | ⚠️ | Wajib untuk tryout standalone; opsional pada quiz/tryout kelas (otomatis memakai RPS Mata Kuliah kelas) |
+| `rps_mingguan_id` | integer | ❌ | Referensi pertemuan minggu pada RPS |
+| `sub_cpmk_id` | integer | ❌ | Pemetaan Sub-CPMK OBE |
+| `kategori_id` | integer | ❌ | Kategori bank soal |
+| `tingkat_kesulitan` | string | ❌ | `mudah` \| `sedang` \| `sukar` |
+| `poin_default` | number | ❌ | Override poin seluruh soal terlampir (0.1–100); jika kosong memakai bobot file / default `10` |
+
+#### Response Sukses (`201 Created`)
+
+```json
+{
+    "status": "success",
+    "message": "2 soal berhasil diimport ke Bank Soal dan dilampirkan ke quiz.",
+    "data": {
+        "total_imported": 2,
+        "total_attached": 2,
+        "bank_soal_ids": [101, 102],
+        "quiz_soal_ids": [55, 56],
+        "rps_id": 12,
+        "errors": []
+    }
+}
+```
+
+#### Response Error
+
+- **403 Forbidden**: Pengguna tidak memiliki `siakad.kelas.manage` atau bukan pengampu/kolaborator quiz.
+- **422 Unprocessable Entity**: Quiz terkunci karena sudah ada attempt, `rps_id` belum tersedia pada tryout standalone, atau tidak ada baris valid pada file import.
 
 ---
 

@@ -2308,12 +2308,13 @@ Membuat kategori bank soal baru.
 ```json
 {
     "status": "error",
-    "message": "Validation failed",
+    "message": "Nama kategori sudah ada.",
     "errors": {
-        "nama": ["The nama field is required."]
+        "nama": ["Nama kategori sudah ada."]
     }
 }
 ```
+> Catatan: `storeSoal` & `updateSoal` kini juga mengizinkan `rps_id` bersifat `nullable` (opsional) untuk mendukung bank soal lintas MK / tryout mandiri sebelum RPS dibuat.
 
 ---
 

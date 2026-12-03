@@ -30,8 +30,10 @@ use App\Models\Sikeu\PengajuanPencairanKas;
 use App\Models\Sinapra\MaintenanceLog;
 use App\Models\PeminjamanRuangan;
 use App\Models\PeminjamanAset;
+use App\Models\Lms\IzinAbsensi;
 use App\Models\Lms\MateriPertemuan;
 use App\Models\Lms\LmsNotifikasi;
+use App\Models\Ruangan;
 use App\Models\Spmb\ReferralUsage;
 use App\Services\AuditLogService;
 use App\Services\Siakad\LmsService;
@@ -783,8 +785,8 @@ class MobileStaffService
 
         $totalMhs = KrsDetail::where('kelas_id', $kelasId)->count();
 
-        // Ambil pertemuan yang sudah tersimpan
-        $existingPertemuan = Pertemuan::where('kelas_id', $kelasId)
+        $existingPertemuan = Pertemuan::with('ruangan:id,kode,nama')
+            ->where('kelas_id', $kelasId)
             ->orderBy('pertemuan_ke')
             ->get()
             ->keyBy('pertemuan_ke');
@@ -808,6 +810,13 @@ class MobileStaffService
                     'jam_selesai' => $p->jam_selesai ? substr($p->jam_selesai, 0, 5) : null,
                     'materi' => $p->materi,
                     'catatan' => $p->catatan_pertemuan,
+                    'jenis_kegiatan' => $p->jenis_kegiatan,
+                    'ruangan_id' => $p->ruangan_id ? (int) $p->ruangan_id : null,
+                    'ruangan_nama' => $p->ruangan?->nama,
+                    'has_bukti_pembelajaran' => ! empty($p->bukti_pembelajaran_path),
+                    'bukti_pembelajaran_url' => $p->bukti_pembelajaran_path
+                        ? $this->fileStorageService->signedUrl($p->bukti_pembelajaran_path)
+                        : null,
                     'status' => $p->status_pertemuan ?? 'belum',
                     'token_absensi' => $p->token_absensi,
                     'is_active' => $p->status_pertemuan === Pertemuan::STATUS_BERLANGSUNG,
@@ -828,6 +837,11 @@ class MobileStaffService
                     'jam_selesai' => null,
                     'materi' => null,
                     'catatan' => null,
+                    'jenis_kegiatan' => null,
+                    'ruangan_id' => null,
+                    'ruangan_nama' => null,
+                    'has_bukti_pembelajaran' => false,
+                    'bukti_pembelajaran_url' => null,
                     'status' => 'belum',
                     'token_absensi' => null,
                     'is_active' => false,
@@ -963,6 +977,8 @@ class MobileStaffService
             );
         }
 
+        app(LmsService::class)->syncSiblingPertemuan($pertemuan);
+
         return [
             'id' => $pertemuan->id,
             'kelas_id' => $kelasId,
@@ -1006,9 +1022,9 @@ class MobileStaffService
         }
         app(LmsService::class)->assertWindowPresensiMasihBuka($pertemuan);
 
-        // Grace period 10 detik simpan token lama di cache
-        if (!empty($pertemuan->token_absensi)) {
-            \Illuminate\Support\Facades\Cache::put("lms:presensi:prev_token:{$pertemuanId}", (string) $pertemuan->token_absensi, now()->addSeconds(10));
+        $prevToken = !empty($pertemuan->token_absensi) ? (string) $pertemuan->token_absensi : null;
+        if ($prevToken !== null) {
+            \Illuminate\Support\Facades\Cache::put("lms:presensi:prev_token:{$pertemuanId}", $prevToken, now()->addSeconds(10));
         }
 
         $oldValues = $pertemuan->getOriginal();
@@ -1020,6 +1036,10 @@ class MobileStaffService
         $pertemuan->token_expired_at = $expiredAt;
         $pertemuan->token_rotated_at = Carbon::now();
         $pertemuan->save();
+
+        app(LmsService::class)->syncSiblingPertemuan($pertemuan, [
+            'token_absensi', 'token_expired_at', 'token_rotated_at', 'status_pertemuan', 'tanggal', 'presensi_closed_at',
+        ], $prevToken);
 
         try {
             AuditLogService::record(
@@ -1113,7 +1133,7 @@ class MobileStaffService
      */
     public function getPresensiPertemuan(int $pertemuanId, ?int $userId = null): ?array
     {
-        $pertemuan = Pertemuan::with(['kelas.mataKuliah', 'kelas.ruangan'])->find($pertemuanId);
+        $pertemuan = Pertemuan::with(['kelas.mataKuliah', 'kelas.ruangan', 'ruangan'])->find($pertemuanId);
         if (!$pertemuan) {
             return null;
         }
@@ -1167,11 +1187,17 @@ class MobileStaffService
                 'jam_mulai' => $pertemuan->jam_mulai ? substr($pertemuan->jam_mulai, 0, 5) : null,
                 'jam_selesai' => $pertemuan->jam_selesai ? substr($pertemuan->jam_selesai, 0, 5) : null,
                 'status' => $pertemuan->status_pertemuan,
+                'jenis_kegiatan' => $pertemuan->jenis_kegiatan,
+                'ruangan_id' => $pertemuan->ruangan_id ? (int) $pertemuan->ruangan_id : null,
+                'ruangan_nama' => $pertemuan->ruangan?->nama ?? $pertemuan->kelas?->ruangan?->nama,
+                'bukti_pembelajaran_url' => $pertemuan->bukti_pembelajaran_path
+                    ? $this->fileStorageService->signedUrl($pertemuan->bukti_pembelajaran_path)
+                    : null,
                 'token_absensi' => $pertemuan->token_absensi,
                 'is_active' => $pertemuan->status_pertemuan === Pertemuan::STATUS_BERLANGSUNG,
                 'nama_mk' => $pertemuan->kelas?->mataKuliah?->nama ?? $pertemuan->kelas?->mataKuliah?->nama_mk ?? '-',
                 'nama_kelas' => $pertemuan->kelas?->nama_kelas ?? '-',
-                'ruangan' => $pertemuan->kelas?->ruangan?->nama_ruangan ?? 'Ruang Kuliah',
+                'ruangan' => $pertemuan->ruangan?->nama ?? $pertemuan->kelas?->ruangan?->nama ?? 'Ruang Kuliah',
             ],
             'rekap' => [
                 'total' => count($mahasiswaList),
@@ -1268,6 +1294,164 @@ class MobileStaffService
                 'alfa' => $alfa,
             ],
         ];
+    }
+
+    /**
+     * Referensi perkuliahan untuk form jurnal & presensi pada aplikasi mobile staff.
+     */
+    public function getReferensiPerkuliahan(): array
+    {
+        $ruangans = Ruangan::query()
+            ->whereNull('deleted_at')
+            ->where(function ($q) {
+                $q->whereIn('status', ['tersedia', 'aktif', 'active'])
+                    ->orWhereNull('status');
+            })
+            ->orderBy('kode')
+            ->orderBy('nama')
+            ->get(['id', 'kode', 'nama', 'lantai', 'kapasitas', 'status'])
+            ->map(fn (Ruangan $r) => [
+                'id' => (int) $r->id,
+                'kode' => $r->kode,
+                'nama' => $r->nama,
+                'lantai' => $r->lantai,
+                'kapasitas' => $r->kapasitas,
+            ])
+            ->values()
+            ->all();
+
+        $jenisKegiatanOptions = collect(Pertemuan::jenisKegiatanOptions())
+            ->map(fn (string $label, string $value) => ['value' => $value, 'label' => $label])
+            ->values()
+            ->all();
+
+        $statusPertemuanOptions = collect(Pertemuan::statusLabels())
+            ->map(fn (string $label, string $value) => ['value' => $value, 'label' => $label])
+            ->values()
+            ->all();
+
+        $modePresensiOptions = [
+            ['value' => Pertemuan::MODE_PRESENSI_ONLINE, 'label' => 'Online / Daring'],
+            ['value' => Pertemuan::MODE_PRESENSI_OFFLINE, 'label' => 'Offline / Tatap Muka'],
+        ];
+
+        $refs = DB::table('spmb_master_referensi')
+            ->whereIn('tipe', ['status_absensi', 'status_persetujuan_izin', 'tipe_izin'])
+            ->where('is_active', true)
+            ->orderBy('urutan')
+            ->get(['id', 'tipe', 'kode', 'nama']);
+
+        return [
+            'ruangan' => $ruangans,
+            'jenis_kegiatan_options' => $jenisKegiatanOptions,
+            'status_pertemuan_options' => $statusPertemuanOptions,
+            'mode_presensi_options' => $modePresensiOptions,
+            'status_absensi' => $refs->where('tipe', 'status_absensi')->values()->all(),
+            'status_persetujuan_izin' => $refs->where('tipe', 'status_persetujuan_izin')->values()->all(),
+            'tipe_izin' => $refs->where('tipe', 'tipe_izin')->values()->all(),
+        ];
+    }
+
+    /**
+     * Buat atau perbarui jurnal perkuliahan (BAP) berdasarkan kelas + pertemuan_ke dari Mobile Staff.
+     */
+    public function saveJurnalPertemuanByKelas(
+        int $kelasId,
+        array $data,
+        ?UploadedFile $bukti = null,
+        ?int $userId = null
+    ): array {
+        Kelas::findOrFail($kelasId);
+        $actorUserId = (int) ($userId ?? auth()->id());
+        $this->assertDosenPengampuKelasMobile($kelasId, $actorUserId);
+
+        $pertemuanKe = (int) $data['pertemuan_ke'];
+        $pertemuan = Pertemuan::firstOrNew([
+            'kelas_id' => $kelasId,
+            'pertemuan_ke' => $pertemuanKe,
+        ]);
+
+        $isNew = ! $pertemuan->exists;
+        if ($isNew) {
+            $pertemuan->tanggal = $data['tanggal'];
+            $pertemuan->materi = $data['materi'] ?? '';
+            $pertemuan->status_pertemuan = $data['status_pertemuan'] ?? Pertemuan::STATUS_BELUM;
+            $pertemuan->save();
+        }
+
+        $result = app(LmsService::class)->updateJurnalPertemuan(
+            $kelasId,
+            (int) $pertemuan->id,
+            $data,
+            $bukti,
+            $actorUserId
+        );
+
+        return array_merge($result, [
+            'is_new' => $isNew,
+            'pertemuan_id' => (int) $pertemuan->id,
+        ]);
+    }
+
+    /**
+     * Daftar pengajuan izin/sakit mahasiswa pada pertemuan tertentu untuk diproses dosen di Mobile Staff.
+     */
+    public function listIzinPertemuan(int $pertemuanId, ?int $userId = null): ?array
+    {
+        $pertemuan = Pertemuan::with(['izinAbsensiList.mahasiswa:id,nim,nama_lengkap'])
+            ->find($pertemuanId);
+        if (! $pertemuan) {
+            return null;
+        }
+
+        $actorUserId = (int) ($userId ?? auth()->id());
+        app(LmsService::class)->assertCanViewKelas((int) $pertemuan->kelas_id, $actorUserId);
+
+        $izinList = $pertemuan->izinAbsensiList
+            ->sortByDesc('created_at')
+            ->map(function (IzinAbsensi $izin) {
+                return [
+                    'id' => (int) $izin->id,
+                    'pertemuan_id' => (int) $izin->pertemuan_id,
+                    'mahasiswa_id' => (int) $izin->mahasiswa_id,
+                    'nim' => $izin->mahasiswa?->nim,
+                    'nama_mahasiswa' => $izin->mahasiswa?->nama_lengkap,
+                    'tipe_izin' => $izin->tipe_izin,
+                    'alasan' => $izin->alasan,
+                    'status' => $izin->status,
+                    'catatan_dosen' => $izin->catatan_dosen,
+                    'file_surat_url' => $izin->surat_path
+                        ? $this->fileStorageService->signedUrl($izin->surat_path)
+                        : null,
+                    'diproses_at' => $izin->diproses_at?->toIso8601String(),
+                    'created_at' => $izin->created_at?->toIso8601String(),
+                ];
+            })
+            ->values()
+            ->all();
+
+        return [
+            'pertemuan_id' => (int) $pertemuan->id,
+            'kelas_id' => (int) $pertemuan->kelas_id,
+            'pertemuan_ke' => (int) $pertemuan->pertemuan_ke,
+            'izin_list' => $izinList,
+        ];
+    }
+
+    /**
+     * Hapus pertemuan/jurnal oleh dosen pengampu via Mobile Staff (sebelum ada data turunan / cut-off).
+     */
+    public function destroyPertemuanMobile(int $pertemuanId, ?int $userId = null): array
+    {
+        $pertemuan = Pertemuan::findOrFail($pertemuanId);
+        $actorUserId = (int) ($userId ?? auth()->id());
+        $this->assertDosenPengampuKelasMobile((int) $pertemuan->kelas_id, $actorUserId);
+        app(PresensiPengajaranService::class)->assertWriteAllowed($pertemuan, $actorUserId);
+
+        $oldValues = $pertemuan->getOriginal();
+        app(LmsService::class)->destroyPertemuan($pertemuan, $actorUserId);
+
+        return $oldValues;
     }
 
     // =========================================================================

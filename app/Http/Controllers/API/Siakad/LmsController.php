@@ -4,6 +4,7 @@ namespace App\Http\Controllers\API\Siakad;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Siakad\Lms\CetakRekapProdiRequest;
+use App\Http\Requests\Siakad\Lms\CopyMateriPertemuanRequest;
 use App\Http\Requests\Siakad\Lms\StoreMateriRequest;
 use App\Http\Requests\Siakad\Lms\UpdateMateriRequest;
 use App\Http\Requests\Siakad\Lms\UploadMateriFileRequest;
@@ -552,6 +553,7 @@ class LmsController extends Controller
             'jam_selesai'       => ['nullable', 'string', 'max:10'],
             'window_menit'      => ['nullable', 'integer', 'min:5', 'max:180'],
             'mode_presensi'     => ['nullable', Rule::in(\App\Models\Siakad\Pertemuan::MODES_PRESENSI)],
+            'dosen_pengajar_id' => ['nullable', 'integer', 'exists:siakad_dosen,id'],
         ]);
 
         $existing = Pertemuan::findOrFail($pertemuanId);
@@ -1092,6 +1094,45 @@ class LmsController extends Controller
     }
 
     /**
+     * Salin materi dari pertemuan sumber (kelas sama atau kelas lain) ke pertemuan target.
+     */
+    public function copyMateriPertemuan(CopyMateriPertemuanRequest $request, int $pertemuanId): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.manage');
+
+        $validated = $request->validated();
+        $hasil = $this->lmsService->copyMateriDariPertemuan(
+            $pertemuanId,
+            (int) $validated['sumber_pertemuan_id'],
+            [
+                'materi_ids'     => $validated['materi_ids'] ?? [],
+                'copy_deskripsi' => $validated['copy_deskripsi'] ?? true,
+                'copy_files'     => $validated['copy_files'] ?? true,
+            ],
+            (int) $request->user()->id
+        );
+
+        try {
+            AuditLogService::record(
+                module: 'LMS',
+                action: 'create',
+                tableName: 'lms_materi_pertemuan',
+                recordId: $pertemuanId,
+                oldValues: null,
+                newValues: $hasil
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log copy materi pertemuan: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => 'Materi dari pertemuan sumber berhasil disalin.',
+            'data'    => $hasil,
+        ]);
+    }
+
+    /**
      * Rekap matriks kehadiran (rekap + peta status per pertemuan).
      * Pemanggil mahasiswa hanya menerima baris miliknya sendiri (privasi data).
      */
@@ -1192,6 +1233,85 @@ class LmsController extends Controller
             $programStudiId ? 'siakad_program_studi' : 'siakad_tahun_akademik',
             $programStudiId ?? $tahunAkademikId,
             'rekap_kehadiran_prodi',
+            'pdf',
+            $laporan['jumlah_baris']
+        );
+
+        return $this->pdfResponse($laporan['pdf'], $laporan['filename']);
+    }
+
+    /**
+     * Cetak PDF Berita Acara Perkuliahan / Jurnal Perkuliahan (P1–P16).
+     */
+    public function cetakJurnalPerkuliahan(Request $request, int $kelasId): Response
+    {
+        Gate::authorize('siakad.kelas.manage');
+
+        $userId = (int) $request->user()->id;
+        $this->lmsExportService->assertKelasAccess($kelasId, $userId);
+
+        $laporan = $this->lmsPdfReportService->cetakJurnalPerkuliahan($kelasId);
+
+        $this->catatExport(
+            $request,
+            'siakad_kelas',
+            $kelasId,
+            'cetak_jurnal_perkuliahan',
+            'pdf',
+            $laporan['jumlah_baris']
+        );
+
+        return $this->pdfResponse($laporan['pdf'], $laporan['filename']);
+    }
+
+    /**
+     * Cetak PDF Matriks Kehadiran P1–P16 per kelas (landscape).
+     */
+    public function cetakMatriksKehadiran(Request $request, int $kelasId): Response
+    {
+        Gate::authorize('siakad.kelas.manage');
+
+        $userId = (int) $request->user()->id;
+        $this->lmsExportService->assertKelasAccess($kelasId, $userId);
+
+        $laporan = $this->lmsPdfReportService->cetakMatriksKehadiran($kelasId);
+
+        $this->catatExport(
+            $request,
+            'siakad_kelas',
+            $kelasId,
+            'cetak_matriks_kehadiran',
+            'pdf',
+            $laporan['jumlah_baris']
+        );
+
+        return $this->pdfResponse($laporan['pdf'], $laporan['filename']);
+    }
+
+    /**
+     * Cetak PDF Rekap Kehadiran Lintas Mata Kuliah per Prodi & Angkatan (landscape).
+     */
+    public function cetakRekapLintasMk(CetakRekapProdiRequest $request): Response
+    {
+        Gate::authorize('siakad.kelas.manage');
+
+        $userId = (int) $request->user()->id;
+        $programStudiId = $request->programStudiId();
+        $tahunAkademikId = $request->tahunAkademikId();
+        $angkatan = $request->angkatan();
+
+        $laporan = $this->lmsPdfReportService->cetakRekapLintasMk(
+            $programStudiId,
+            $tahunAkademikId,
+            $angkatan,
+            $userId
+        );
+
+        $this->catatExport(
+            $request,
+            $programStudiId ? 'siakad_program_studi' : 'siakad_tahun_akademik',
+            $programStudiId ?? $tahunAkademikId,
+            'rekap_kehadiran_lintas_mk',
             'pdf',
             $laporan['jumlah_baris']
         );
@@ -1333,11 +1453,22 @@ class LmsController extends Controller
     /**
      * Pengaturan level modul LMS (`lms_*` pada `core_system_settings`).
      */
-    public function showPengaturanModul(): JsonResponse
+    public function showPengaturanModul(Request $request): JsonResponse
     {
         Gate::authorize('lms.pengaturan.read');
 
-        $definitions = collect(LmsModuleSettingService::definitions())
+        $rawDefinitions = LmsModuleSettingService::definitions();
+        $values = $this->lmsModuleSettingService->all();
+        $configuredSecrets = [];
+
+        foreach ($rawDefinitions as $key => $definition) {
+            if (!empty($definition['secret'])) {
+                $configuredSecrets[$key . '_configured'] = !empty($values[$key]);
+                unset($values[$key]);
+            }
+        }
+
+        $definitions = collect($rawDefinitions)
             ->map(fn (array $definition, string $key) => ['key' => $key] + $definition)
             ->values()
             ->all();
@@ -1346,8 +1477,9 @@ class LmsController extends Controller
             'status'  => 'success',
             'message' => 'Pengaturan modul LMS berhasil diambil.',
             'data'    => [
-                'values'      => $this->lmsModuleSettingService->all(),
-                'definitions' => $definitions,
+                'values'             => $values,
+                'configured_secrets' => $configuredSecrets,
+                'definitions'        => $definitions,
             ],
         ]);
     }
@@ -1359,10 +1491,18 @@ class LmsController extends Controller
     {
         Gate::authorize('lms.pengaturan.manage');
 
+        $rawDefinitions = LmsModuleSettingService::definitions();
         $values = $this->lmsModuleSettingService->update(
             $request->validated(),
             (int) $request->user()->id
         );
+
+        foreach ($rawDefinitions as $key => $definition) {
+            if (!empty($definition['secret'])) {
+                $values[$key . '_configured'] = !empty($values[$key]);
+                unset($values[$key]);
+            }
+        }
 
         return response()->json([
             'status'  => 'success',
