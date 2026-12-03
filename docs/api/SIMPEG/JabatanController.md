@@ -36,8 +36,8 @@
 | `unit_kerja_id` | integer | ❌ | — | Filter ID Unit Kerja |
 | `tipe` | string | ❌ | — | Filter tipe jabatan: `struktural`, `fungsional`, `teknis` |
 | `search` | string | ❌ | — | Filter kata kunci nama jabatan |
-| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan |
-| `sort_order` | string | ❌ | `desc` | Arah urutan: `asc` / `desc` |
+| `sort_by` | string | ❌ | `urutan` | Kolom pengurutan (`id`, `nama`, `tipe`, `level_jabatan`, `urutan`, `created_at`) |
+| `sort_order` | string | ❌ | `asc` | Arah urutan: `asc` / `desc` |
 | `per_page` | integer | ❌ | `15` | Limit per halaman (default 15, maks 100) |
 | `page` | integer | ❌ | `1` | Nomor halaman (default 1) |
 
@@ -53,6 +53,7 @@
             "nama": "Kepala Biro Kepegawaian",
             "tipe": "struktural",
             "level_jabatan": 2,
+            "urutan": 1,
             "is_active": true,
             "created_at": "2026-09-24T10:00:00.000000Z",
             "updated_at": "2026-09-24T10:00:00.000000Z",

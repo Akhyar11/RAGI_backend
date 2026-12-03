@@ -16,10 +16,12 @@ class UnitKerja extends Model
         'kode',
         'nama',
         'tipe',
+        'urutan',
         'is_active',
     ];
 
     protected $casts = [
+        'urutan' => 'integer',
         'is_active' => 'boolean',
     ];
 

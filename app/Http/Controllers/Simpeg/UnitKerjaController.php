@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Simpeg;
 
 use App\Http\Controllers\Controller;
 use App\Models\Simpeg\UnitKerja;
+use App\Services\AuditLogService;
 use App\Services\Simpeg\UnitKerjaService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class UnitKerjaController extends Controller
 {
@@ -21,7 +23,7 @@ class UnitKerjaController extends Controller
         if ($request->has('tree')) {
             $data = $this->unitKerjaService->getTree();
         } else {
-            $data = $this->unitKerjaService->getAll();
+            $data = $this->unitKerjaService->getAll($request->all());
         }
 
         return response()->json([
@@ -32,27 +34,48 @@ class UnitKerjaController extends Controller
 
     public function store(Request $request)
     {
-        if (!$request->user()->hasPermission('simpeg.unit_kerja.create') && !$request->user()->hasPermission('simpeg.unit_kerja.manage')) {
+        $user = $request->user();
+        if (!$user->hasPermission('simpeg.unit_kerja.create') && !$user->hasPermission('simpeg.unit_kerja.manage')) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Anda tidak memiliki hak akses (permission) untuk menambah Unit Kerja.'
             ], 403);
         }
 
-        $request->validate([
+        $validated = $request->validate([
             'induk_id' => 'nullable|exists:simpeg_unit_kerja,id',
             'kode' => 'required|string|unique:simpeg_unit_kerja,kode',
             'nama' => 'required|string',
             'tipe' => 'required|in:rektorat,fakultas,prodi,lp3m,biro,unit',
+            'urutan' => 'nullable|integer|min:0',
             'is_active' => 'boolean',
         ]);
 
-        $unitKerja = $this->unitKerjaService->create($request->all());
+        if (!isset($validated['urutan'])) {
+            $validated['urutan'] = (UnitKerja::max('urutan') ?? 0) + 1;
+        }
+
+        $unitKerja = $this->unitKerjaService->create($validated);
+
+        try {
+            AuditLogService::record(
+                module: 'SIMPEG',
+                action: 'create',
+                tableName: $unitKerja->getTable(),
+                recordId: $unitKerja->id,
+                oldValues: null,
+                newValues: $unitKerja->toArray(),
+                request: $request,
+                actorId: $user->id
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log create unit kerja', ['error' => $e->getMessage()]);
+        }
 
         return response()->json([
             'status' => 'success',
             'message' => 'Unit Kerja berhasil dibuat.',
-            'data' => $unitKerja
+            'data' => $unitKerja->load('parent')
         ], 201);
     }
 
@@ -68,7 +91,8 @@ class UnitKerjaController extends Controller
 
     public function update(Request $request, $id)
     {
-        if (!$request->user()->hasPermission('simpeg.unit_kerja.update') && !$request->user()->hasPermission('simpeg.unit_kerja.manage')) {
+        $user = $request->user();
+        if (!$user->hasPermission('simpeg.unit_kerja.update') && !$user->hasPermission('simpeg.unit_kerja.manage')) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Anda tidak memiliki hak akses (permission) untuk mengubah Unit Kerja.'
@@ -77,20 +101,37 @@ class UnitKerjaController extends Controller
 
         $unitKerja = UnitKerja::findOrFail($id);
 
-        $request->validate([
+        $validated = $request->validate([
             'induk_id' => 'nullable|exists:simpeg_unit_kerja,id',
             'kode' => 'sometimes|string|unique:simpeg_unit_kerja,kode,' . $id,
             'nama' => 'sometimes|string',
             'tipe' => 'sometimes|in:rektorat,fakultas,prodi,lp3m,biro,unit',
+            'urutan' => 'nullable|integer|min:0',
             'is_active' => 'boolean',
         ]);
 
-        $updated = $this->unitKerjaService->update($unitKerja, $request->all());
+        $oldValues = $unitKerja->getOriginal();
+        $updated = $this->unitKerjaService->update($unitKerja, $validated);
+
+        try {
+            AuditLogService::record(
+                module: 'SIMPEG',
+                action: 'update',
+                tableName: $updated->getTable(),
+                recordId: $updated->id,
+                oldValues: $oldValues,
+                newValues: $updated->getChanges(),
+                request: $request,
+                actorId: $user->id
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log update unit kerja', ['error' => $e->getMessage()]);
+        }
 
         return response()->json([
             'status' => 'success',
             'message' => 'Unit Kerja berhasil diperbarui.',
-            'data' => $updated
+            'data' => $updated->load('parent')
         ]);
     }
 

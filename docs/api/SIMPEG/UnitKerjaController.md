@@ -35,8 +35,8 @@
 |---|---|---|---|---|
 | `tree` | boolean | ❌ | — | Jika ada parameter ini (`?tree=1`), mengembalikan struktur hirarki pohon induk-anak |
 | `search` | string | ❌ | — | Cari nama unit kerja atau kode |
-| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan |
-| `sort_order` | string | ❌ | `desc` | Arah urutan: `asc` / `desc` |
+| `sort_by` | string | ❌ | `urutan` | Kolom pengurutan (`id`, `kode`, `nama`, `tipe`, `urutan`, `created_at`) |
+| `sort_order` | string | ❌ | `asc` | Arah urutan: `asc` / `desc` |
 | `per_page` | integer | ❌ | `15` | Limit per halaman (default 15, maks 100) |
 | `page` | integer | ❌ | `1` | Nomor halaman (default 1) |
 
@@ -52,6 +52,7 @@
             "kode": "REK-01",
             "nama": "Rektorat",
             "tipe": "rektorat",
+            "urutan": 1,
             "is_active": true,
             "created_at": "2026-09-24T10:00:00.000000Z",
             "updated_at": "2026-09-24T10:00:00.000000Z"

@@ -37,8 +37,8 @@ Dokumentasi API CRUD data master jenis tes kompetensi di SIMPEG.
 | `search` | string | ❌ | - | Pencarian nama, kode, kategori, atau deskripsi |
 | `kategori` | string | ❌ | - | Filter kategori tes (`bahasa`, `potensi_akademik`, `psikotes`, `lainnya`) |
 | `is_active` | boolean | ❌ | - | Filter status aktif (`true` / `false` / `1` / `0`) |
-| `sort_by` | string | ❌ | `created_at` | Whitelist kolom (`created_at`, `updated_at`, `id`, `nama`, `kode`, `kategori`, `skor_min`, `skor_max`) |
-| `sort_order` | string | ❌ | `desc` | Arah urutan (`asc` / `desc`) |
+| `sort_by` | string | ❌ | `urutan` | Whitelist kolom (`created_at`, `updated_at`, `id`, `nama`, `kode`, `kategori`, `skor_min`, `skor_max`, `urutan`) |
+| `sort_order` | string | ❌ | `asc` | Arah urutan (`asc` / `desc`) |
 | `per_page` | integer | ❌ | `15` | Data per halaman (default 15, maks 100) |
 | `page` | integer | ❌ | `1` | Nomor halaman paginasi (default 1) |
 
@@ -90,6 +90,7 @@ Dokumentasi API CRUD data master jenis tes kompetensi di SIMPEG.
   "skor_min": 0,
   "skor_max": 9,
   "deskripsi": "International English Language Testing System",
+  "urutan": 1,
   "is_active": true
 }
 ```

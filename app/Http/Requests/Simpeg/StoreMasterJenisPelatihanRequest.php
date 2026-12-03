@@ -17,6 +17,7 @@ class StoreMasterJenisPelatihanRequest extends FormRequest
         return [
             'nama' => 'required|string|max:150|unique:simpeg_master_jenis_pelatihan,nama',
             'deskripsi' => 'nullable|string',
+            'urutan' => 'nullable|integer|min:0',
             'is_active' => 'nullable|boolean',
         ];
     }

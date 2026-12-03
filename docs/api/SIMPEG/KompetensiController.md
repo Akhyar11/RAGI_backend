@@ -7,7 +7,7 @@ Modul ini mengelola data kompetensi dosen dan tenaga kependidikan: **Sertifikasi
 ---
 
 ## 1. Master Data Kompetensi
-Mengambil semua data referensi dinamis (Zero Hardcode).
+Mengambil semua data referensi dinamis (Zero Hardcode) yang sudah diurutkan berdasarkan `urutan` menaik.
 
 - **Method**: `GET`
 - **URL**: `/api/simpeg/kompetensi/masters`
@@ -35,6 +35,10 @@ Mengambil semua data referensi dinamis (Zero Hardcode).
 - **Method**: `GET`
 - **URL**: `/api/simpeg/kompetensi/sertifikasi`
 - **Query Params**: `page`, `per_page`, `search`, `jenis_sertifikasi_id`, `tahun`, `sort_by`, `sort_order`
+
+### A2. Detail Sertifikasi
+- **Method**: `GET`
+- **URL**: `/api/simpeg/kompetensi/sertifikasi/{id}`
 
 ### B. Tambah Sertifikasi
 - **Method**: `POST`
@@ -71,6 +75,10 @@ Mengambil semua data referensi dinamis (Zero Hardcode).
 - **URL**: `/api/simpeg/kompetensi/tes`
 - **Query Params**: `page`, `per_page`, `search`, `jenis_tes_id`, `tahun`, `sort_by`, `sort_order`
 
+### A2. Detail Riwayat Tes
+- **Method**: `GET`
+- **URL**: `/api/simpeg/kompetensi/tes/{id}`
+
 ### B. Tambah Riwayat Tes
 - **Method**: `POST`
 - **URL**: `/api/simpeg/kompetensi/tes`
@@ -103,6 +111,10 @@ Mengambil semua data referensi dinamis (Zero Hardcode).
 - **Method**: `GET`
 - **URL**: `/api/simpeg/kompetensi/pelatihan`
 - **Query Params**: `page`, `per_page`, `search`, `jenis_pelatihan_id`, `peran_id`, `tingkat_id`, `sort_by`, `sort_order`
+
+### A2. Detail Pelatihan
+- **Method**: `GET`
+- **URL**: `/api/simpeg/kompetensi/pelatihan/{id}`
 
 ### B. Tambah Pelatihan
 - **Method**: `POST`

@@ -21,6 +21,7 @@ class StoreMasterJenisTesRequest extends FormRequest
             'skor_min' => 'required|numeric|min:0',
             'skor_max' => 'required|numeric|gte:skor_min',
             'deskripsi' => 'nullable|string',
+            'urutan' => 'nullable|integer|min:0',
             'is_active' => 'nullable|boolean',
         ];
     }

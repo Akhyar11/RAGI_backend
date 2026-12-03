@@ -20,6 +20,7 @@ class UpdateMasterJenisSertifikasiRequest extends FormRequest
             'nama' => 'sometimes|required|string|max:150',
             'kode' => 'sometimes|required|string|max:50|unique:simpeg_master_jenis_sertifikasi,kode,' . $id,
             'deskripsi' => 'nullable|string',
+            'urutan' => 'nullable|integer|min:0',
             'is_active' => 'nullable|boolean',
         ];
     }

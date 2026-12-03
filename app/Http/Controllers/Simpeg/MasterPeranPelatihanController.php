@@ -38,10 +38,10 @@ class MasterPeranPelatihanController extends Controller
             $query->where('is_active', filter_var($request->is_active, FILTER_VALIDATE_BOOLEAN));
         }
 
-        $allowedSort = ['created_at', 'updated_at', 'id', 'nama'];
-        $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
-        $query->orderBy($sortBy, $sortOrder);
+        $allowedSort = ['created_at', 'updated_at', 'id', 'nama', 'urutan'];
+        $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'urutan';
+        $sortOrder = strtolower($request->sort_order ?? $request->sort_dir ?? 'asc') === 'desc' ? 'desc' : 'asc';
+        $query->orderBy($sortBy, $sortOrder)->orderBy('id', 'asc');
 
         $perPage = min(100, $request->integer('per_page', 15));
         $paginated = $query->paginate($perPage);
@@ -71,6 +71,9 @@ class MasterPeranPelatihanController extends Controller
         $validated = $request->validated();
         if (!isset($validated['is_active'])) {
             $validated['is_active'] = true;
+        }
+        if (!isset($validated['urutan'])) {
+            $validated['urutan'] = (MasterPeranPelatihan::max('urutan') ?? 0) + 1;
         }
 
         $data = MasterPeranPelatihan::create($validated);

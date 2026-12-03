@@ -72,6 +72,25 @@ class KompetensiController extends Controller
         ]);
     }
 
+    public function showSertifikasi(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        if (!$user->hasPermission('simpeg.kompetensi.read') && !$user->hasPermission('simpeg.kompetensi.manage') && !$user->isAdmin()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki hak akses untuk melihat detail sertifikasi dosen.',
+            ], 403);
+        }
+
+        $item = $this->service->getSertifikasiById($id, $user);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Detail sertifikasi dosen berhasil diambil',
+            'data' => $item,
+        ]);
+    }
+
     public function storeSertifikasi(StoreSertifikasiDosenRequest $request): JsonResponse
     {
         $user = $request->user();
@@ -197,6 +216,25 @@ class KompetensiController extends Controller
         ]);
     }
 
+    public function showTes(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        if (!$user->hasPermission('simpeg.kompetensi.read') && !$user->hasPermission('simpeg.kompetensi.manage') && !$user->isAdmin()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki hak akses untuk melihat detail riwayat tes kemampuan.',
+            ], 403);
+        }
+
+        $item = $this->service->getTesById($id, $user);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Detail riwayat tes berhasil diambil',
+            'data' => $item,
+        ]);
+    }
+
     public function storeTes(StoreRiwayatTesRequest $request): JsonResponse
     {
         $user = $request->user();
@@ -319,6 +357,25 @@ class KompetensiController extends Controller
                 'from' => $paginated->firstItem(),
                 'to' => $paginated->lastItem(),
             ],
+        ]);
+    }
+
+    public function showPelatihan(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        if (!$user->hasPermission('simpeg.kompetensi.read') && !$user->hasPermission('simpeg.kompetensi.manage') && !$user->isAdmin()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki hak akses untuk melihat detail riwayat pelatihan.',
+            ], 403);
+        }
+
+        $item = $this->service->getPelatihanById($id, $user);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Detail riwayat pelatihan berhasil diambil',
+            'data' => $item,
         ]);
     }
 

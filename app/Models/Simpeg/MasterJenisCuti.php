@@ -20,11 +20,13 @@ class MasterJenisCuti extends Model
         'satuan',
         'lampiran_wajib',
         'keterangan',
+        'urutan',
         'is_active',
     ];
 
     protected $casts = [
         'durasi_hari' => 'integer',
+        'urutan' => 'integer',
         'lampiran_wajib' => 'boolean',
         'is_active' => 'boolean',
     ];

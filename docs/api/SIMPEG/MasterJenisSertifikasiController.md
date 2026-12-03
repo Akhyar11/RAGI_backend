@@ -36,8 +36,8 @@ Dokumentasi API CRUD data master jenis sertifikasi pegawai di SIMPEG.
 |---|---|---|---|---|
 | `search` | string | ❌ | - | Pencarian nama, kode, atau deskripsi |
 | `is_active` | boolean | ❌ | - | Filter status aktif (`true` / `false` / `1` / `0`) |
-| `sort_by` | string | ❌ | `created_at` | Whitelist kolom (`created_at`, `updated_at`, `id`, `nama`, `kode`) |
-| `sort_order` | string | ❌ | `desc` | Arah urutan (`asc` / `desc`) |
+| `sort_by` | string | ❌ | `urutan` | Whitelist kolom (`created_at`, `updated_at`, `id`, `nama`, `kode`, `urutan`) |
+| `sort_order` | string | ❌ | `asc` | Arah urutan (`asc` / `desc`) |
 | `per_page` | integer | ❌ | `15` | Data per halaman (default 15, maks 100) |
 | `page` | integer | ❌ | `1` | Nomor halaman paginasi (default 1) |
 
@@ -83,6 +83,7 @@ Dokumentasi API CRUD data master jenis sertifikasi pegawai di SIMPEG.
   "nama": "Sertifikasi Profesi Insinyur",
   "kode": "IPM",
   "deskripsi": "Insinyur Profesional Madya",
+  "urutan": 1,
   "is_active": true
 }
 ```

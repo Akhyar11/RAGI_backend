@@ -15,10 +15,12 @@ class MasterJenisTes extends Model
         'skor_min',
         'skor_max',
         'deskripsi',
+        'urutan',
         'is_active',
     ];
 
     protected $casts = [
+        'urutan' => 'integer',
         'is_active' => 'boolean',
         'skor_min' => 'float',
         'skor_max' => 'float',

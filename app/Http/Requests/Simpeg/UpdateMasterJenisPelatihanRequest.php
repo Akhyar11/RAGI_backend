@@ -19,6 +19,7 @@ class UpdateMasterJenisPelatihanRequest extends FormRequest
         return [
             'nama' => 'sometimes|required|string|max:150|unique:simpeg_master_jenis_pelatihan,nama,' . $id,
             'deskripsi' => 'nullable|string',
+            'urutan' => 'nullable|integer|min:0',
             'is_active' => 'nullable|boolean',
         ];
     }

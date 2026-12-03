@@ -29,7 +29,7 @@
 | `tipe_durasi` | string | ❌ | — | Filter tipe durasi: `ditetapkan` atau `fleksibel` |
 | `is_active` | boolean | ❌ | — | Filter status aktif (`1` / `0` atau `true` / `false`) |
 | `all` | boolean | ❌ | `false` | Ambil semua data tanpa pagination (misal untuk dropdown) |
-| `sort_by` | string | ❌ | `nama` | Whitelist: `id`, `nama`, `kode`, `tipe_durasi`, `durasi_hari`, `created_at` |
+| `sort_by` | string | ❌ | `urutan` | Whitelist: `id`, `nama`, `kode`, `tipe_durasi`, `durasi_hari`, `urutan`, `created_at` |
 | `sort_order` | string | ❌ | `asc` | `asc` atau `desc` |
 | `per_page` | integer | ❌ | `15` | Limit data per halaman |
 | `page` | integer | ❌ | `1` | Nomor halaman |
@@ -83,6 +83,7 @@
     "satuan": "hari",
     "lampiran_wajib": false,
     "keterangan": "Izin khitanan anak kandung pegawai.",
+    "urutan": 1,
     "is_active": true
 }
 ```

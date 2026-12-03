@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Simpeg\StoreMasterJenisCutiRequest;
 use App\Http\Requests\Simpeg\UpdateMasterJenisCutiRequest;
 use App\Models\Simpeg\MasterJenisCuti;
+use App\Services\AuditLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class MasterJenisCutiController extends Controller
 {
@@ -47,10 +49,10 @@ class MasterJenisCutiController extends Controller
         }
 
         // Sorting
-        $allowedSort = ['id', 'nama', 'kode', 'tipe_durasi', 'durasi_hari', 'created_at'];
-        $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'nama';
+        $allowedSort = ['id', 'nama', 'kode', 'tipe_durasi', 'durasi_hari', 'urutan', 'created_at'];
+        $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'urutan';
         $sortOrder = strtolower($request->sort_order ?? $request->sort_dir ?? 'asc') === 'desc' ? 'desc' : 'asc';
-        $query->orderBy($sortBy, $sortOrder);
+        $query->orderBy($sortBy, $sortOrder)->orderBy('id', 'asc');
 
         // All records for dropdown option or paginated
         if ($request->boolean('all')) {
@@ -99,8 +101,26 @@ class MasterJenisCutiController extends Controller
         if ($validated['tipe_durasi'] === 'fleksibel') {
             $validated['durasi_hari'] = 0;
         }
+        if (!isset($validated['urutan'])) {
+            $validated['urutan'] = (MasterJenisCuti::max('urutan') ?? 0) + 1;
+        }
 
         $master = MasterJenisCuti::create($validated);
+
+        try {
+            AuditLogService::record(
+                module: 'SIMPEG',
+                action: 'create',
+                tableName: $master->getTable(),
+                recordId: $master->id,
+                oldValues: null,
+                newValues: $master->toArray(),
+                request: $request,
+                actorId: $user->id
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log master jenis cuti', ['error' => $e->getMessage()]);
+        }
 
         return response()->json([
             'status' => 'success',

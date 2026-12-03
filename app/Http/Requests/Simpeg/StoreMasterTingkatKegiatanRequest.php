@@ -17,6 +17,7 @@ class StoreMasterTingkatKegiatanRequest extends FormRequest
         return [
             'nama' => 'required|string|max:150|unique:simpeg_master_tingkat_kegiatan,nama',
             'deskripsi' => 'nullable|string',
+            'urutan' => 'nullable|integer|min:0',
             'is_active' => 'nullable|boolean',
         ];
     }

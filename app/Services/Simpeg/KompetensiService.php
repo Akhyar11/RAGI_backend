@@ -23,11 +23,11 @@ class KompetensiService
     public function getMasters(): array
     {
         return [
-            'jenis_sertifikasi' => MasterJenisSertifikasi::where('is_active', true)->orderBy('nama')->get(),
-            'jenis_tes' => MasterJenisTes::where('is_active', true)->orderBy('nama')->get(),
-            'jenis_pelatihan' => MasterJenisPelatihan::where('is_active', true)->orderBy('nama')->get(),
-            'peran_pelatihan' => MasterPeranPelatihan::where('is_active', true)->orderBy('nama')->get(),
-            'tingkat_kegiatan' => MasterTingkatKegiatan::where('is_active', true)->orderBy('nama')->get(),
+            'jenis_sertifikasi' => MasterJenisSertifikasi::where('is_active', true)->orderBy('urutan', 'asc')->orderBy('nama', 'asc')->get(),
+            'jenis_tes' => MasterJenisTes::where('is_active', true)->orderBy('urutan', 'asc')->orderBy('nama', 'asc')->get(),
+            'jenis_pelatihan' => MasterJenisPelatihan::where('is_active', true)->orderBy('urutan', 'asc')->orderBy('nama', 'asc')->get(),
+            'peran_pelatihan' => MasterPeranPelatihan::where('is_active', true)->orderBy('urutan', 'asc')->orderBy('nama', 'asc')->get(),
+            'tingkat_kegiatan' => MasterTingkatKegiatan::where('is_active', true)->orderBy('urutan', 'asc')->orderBy('nama', 'asc')->get(),
         ];
     }
 
@@ -105,6 +105,16 @@ class KompetensiService
 
         $perPage = min(100, (int) ($filters['per_page'] ?? 15));
         return $query->paginate($perPage);
+    }
+
+    public function getSertifikasiById(int $id, $user): SertifikasiDosen
+    {
+        $item = SertifikasiDosen::with(['pegawai.unitKerja', 'jenisSertifikasi'])->findOrFail($id);
+        $isManager = $user->hasPermission('simpeg.kompetensi.manage') || $user->isAdmin();
+        if (! $isManager && $item->pegawai_id !== $this->resolvePegawaiId($user)) {
+            abort(403, 'Anda hanya berhak melihat sertifikasi milik Anda sendiri.');
+        }
+        return $item;
     }
 
     public function createSertifikasi(array $data, ?UploadedFile $file = null): SertifikasiDosen
@@ -187,6 +197,16 @@ class KompetensiService
 
         $perPage = min(100, (int) ($filters['per_page'] ?? 15));
         return $query->paginate($perPage);
+    }
+
+    public function getTesById(int $id, $user): RiwayatTes
+    {
+        $item = RiwayatTes::with(['pegawai.unitKerja', 'jenisTes'])->findOrFail($id);
+        $isManager = $user->hasPermission('simpeg.kompetensi.manage') || $user->isAdmin();
+        if (! $isManager && $item->pegawai_id !== $this->resolvePegawaiId($user)) {
+            abort(403, 'Anda hanya berhak melihat riwayat tes milik Anda sendiri.');
+        }
+        return $item;
     }
 
     public function createTes(array $data, ?UploadedFile $file = null): RiwayatTes
@@ -275,6 +295,16 @@ class KompetensiService
 
         $perPage = min(100, (int) ($filters['per_page'] ?? 15));
         return $query->paginate($perPage);
+    }
+
+    public function getPelatihanById(int $id, $user): RiwayatPelatihan
+    {
+        $item = RiwayatPelatihan::with(['pegawai.unitKerja', 'jenisPelatihan', 'peran', 'tingkat'])->findOrFail($id);
+        $isManager = $user->hasPermission('simpeg.kompetensi.manage') || $user->isAdmin();
+        if (! $isManager && $item->pegawai_id !== $this->resolvePegawaiId($user)) {
+            abort(403, 'Anda hanya berhak melihat riwayat pelatihan milik Anda sendiri.');
+        }
+        return $item;
     }
 
     public function createPelatihan(array $data, ?UploadedFile $file = null): RiwayatPelatihan

@@ -23,6 +23,7 @@ class UpdateMasterJenisTesRequest extends FormRequest
             'skor_min' => 'sometimes|required|numeric|min:0',
             'skor_max' => 'sometimes|required|numeric|gte:skor_min',
             'deskripsi' => 'nullable|string',
+            'urutan' => 'nullable|integer|min:0',
             'is_active' => 'nullable|boolean',
         ];
     }

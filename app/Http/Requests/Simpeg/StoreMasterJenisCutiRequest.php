@@ -21,6 +21,7 @@ class StoreMasterJenisCutiRequest extends FormRequest
             'satuan' => 'nullable|string|max:20',
             'lampiran_wajib' => 'nullable|boolean',
             'keterangan' => 'nullable|string',
+            'urutan' => 'nullable|integer|min:0',
             'is_active' => 'nullable|boolean',
         ];
     }

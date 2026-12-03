@@ -16,11 +16,13 @@ class Jabatan extends Model
         'nama',
         'tipe',
         'level_jabatan',
+        'urutan',
         'is_active',
     ];
 
     protected $casts = [
         'level_jabatan' => 'integer',
+        'urutan' => 'integer',
         'is_active' => 'boolean',
     ];
 
