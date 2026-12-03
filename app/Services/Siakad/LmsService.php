@@ -591,13 +591,21 @@ class LmsService
         // Token absensi hanya boleh diketahui Dosen Pengampu. Mahasiswa/Pengelola
         // tetap melihat status aktif, tetapi tidak menerima kode rahasianya.
         $bolehLihatToken = ($viewerContext['viewer_mode'] ?? null) === 'dosen';
+        $mhsSayaId = $userId ? Mahasiswa::where('user_id', $userId)->value('id') : null;
+        $absensiSayaByPertemuan = $mhsSayaId
+            ? AbsensiMahasiswa::whereIn('pertemuan_id', $pertemuanIds)
+                ->where('mahasiswa_id', $mhsSayaId)
+                ->get()
+                ->keyBy('pertemuan_id')
+            : collect();
 
         // Daftar pertemuan untuk tab Perkuliahan (kontrak frontend: pertemuan_list).
-        $pertemuanList = $kelas->pertemuans->map(function ($p) use ($bolehLihatToken) {
+        $pertemuanList = $kelas->pertemuans->map(function ($p) use ($bolehLihatToken, $absensiSayaByPertemuan) {
             $tokenAktif = !empty($p->token_absensi)
                 && $p->token_expired_at
                 && !$p->presensi_closed_at
                 && now()->lt($p->token_expired_at);
+            $absSaya = $absensiSayaByPertemuan->get($p->id);
 
             return [
                 'id' => $p->id,
@@ -609,6 +617,7 @@ class LmsService
                 'jam_mulai' => $p->jam_mulai,
                 'jam_selesai' => $p->jam_selesai,
                 'status_pertemuan' => $p->status_pertemuan,
+                'status_presensi_saya' => $absSaya?->status,
                 'token_absensi' => $bolehLihatToken ? $p->token_absensi : null,
                 'token_expired_at' => $bolehLihatToken ? $p->token_expired_at : null,
                 'is_token_active' => (bool) $tokenAktif,
@@ -1815,7 +1824,7 @@ class LmsService
             return [];
         }
 
-        $effectiveTahunAkademikId = $tahunAkademikId ?? TahunAkademik::where('is_active', true)->value('id');
+        $effectiveTahunAkademikId = $tahunAkademikId ?? TahunAkademik::where('is_active', true)->orderByDesc('kode')->orderByDesc('id')->value('id');
 
         $pertemuans = Pertemuan::with(['kelas.mataKuliah', 'kelas.dosenPengampu.dosen', 'kelas.ruangan'])
             ->whereIn('kelas_id', $kelasIds)
@@ -2105,7 +2114,7 @@ class LmsService
 
         // Tanpa filter eksplisit, batasi ke periode aktif agar tidak tercampur semua tahun akademik.
         $tahunAkademikId ??= TahunAkademik::where('is_active', true)->value('id');
-        $effectiveTahunAkademikId = $tahunAkademikId ?? TahunAkademik::where('is_active', true)->value('id');
+        $effectiveTahunAkademikId = $tahunAkademikId ?? TahunAkademik::where('is_active', true)->orderByDesc('kode')->orderByDesc('id')->value('id');
         if ($effectiveTahunAkademikId) {
             $query->where('tahun_akademik_id', $effectiveTahunAkademikId);
         }
@@ -2164,7 +2173,7 @@ class LmsService
      */
     public function dashboardOverview(int $userId, ?int $tahunAkademikId = null): array
     {
-        $effectiveTahunAkademikId = $tahunAkademikId ?? TahunAkademik::where('is_active', true)->value('id');
+        $effectiveTahunAkademikId = $tahunAkademikId ?? TahunAkademik::where('is_active', true)->orderByDesc('kode')->orderByDesc('id')->value('id');
         $today = now();
         $cacheKey = "lms:dashboard:overview:{$userId}:" . ($effectiveTahunAkademikId ?: 'all') . ':' . $today->toDateString();
 
@@ -2667,7 +2676,7 @@ class LmsService
             $query->where('kelas_id', $kelasId);
         }
 
-        $effectiveTahunAkademikId = $tahunAkademikId ?? TahunAkademik::where('is_active', true)->value('id');
+        $effectiveTahunAkademikId = $tahunAkademikId ?? TahunAkademik::where('is_active', true)->orderByDesc('kode')->orderByDesc('id')->value('id');
         if ($effectiveTahunAkademikId && !$kelasId) {
             $query->whereHas('kelas', function ($q) use ($effectiveTahunAkademikId) {
                 $q->where('tahun_akademik_id', $effectiveTahunAkademikId);
@@ -2739,7 +2748,7 @@ class LmsService
         // Query ini berakar di tabel siakad_jadwal_kelas, jadi kolomnya primary key 'id'.
         $this->applyKelasScope($query, $userId, 'id');
 
-        $effectiveTahunAkademikId = $tahunAkademikId ?? TahunAkademik::where('is_active', true)->value('id');
+        $effectiveTahunAkademikId = $tahunAkademikId ?? TahunAkademik::where('is_active', true)->orderByDesc('kode')->orderByDesc('id')->value('id');
         if ($effectiveTahunAkademikId) {
             $query->where('tahun_akademik_id', $effectiveTahunAkademikId);
         }

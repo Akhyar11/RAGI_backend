@@ -1318,6 +1318,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/sikeu/invoice-batch', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuInvoiceBatch']);
             Route::post('/sikeu/tagihan/{id}/terbitkan-h2h', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuTerbitkanH2h'])->whereNumber('id');
             Route::post('/sikeu/tagihan/{id}/checkout', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuCheckoutGateway'])->whereNumber('id');
+            Route::post('/sikeu/checkout-batch', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuCheckoutGatewayBatch']);
         });
 
         // Aplikasi Mobile Dosen & Tendik Terpadu (myInU - Staff)

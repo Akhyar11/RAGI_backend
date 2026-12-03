@@ -40,6 +40,7 @@
 | GET | `/api/v1/mobile/mahasiswa/sikeu/pembayaran` | Riwayat transaksi pembayaran & nomor kwitansi resmi | ✅ `sikeu.tagihan.read` |
 | GET | `/api/v1/mobile/mahasiswa/sikeu/beasiswa` | Riwayat penerimaan beasiswa mahasiswa | ✅ `sikeu.tagihan.read` |
 | GET | `/api/v1/mobile/mahasiswa/sikeu/dispensasi` | Riwayat pengajuan dispensasi cicilan/penundaan pembayaran & peringatan tunggakan | ✅ `sikeu.dispensasi.read` |
+| POST | `/api/v1/mobile/mahasiswa/sikeu/checkout-batch` | Buat transaksi Payment Gateway gabungan untuk beberapa tagihan sekaligus | ✅ `sikeu.pembayaran.create` |
 | GET | `/api/v1/mobile/mahasiswa/sikeu/komponen-pembayaran` | Komponen pembayaran wajib (semester berjalan) & mendatang berdasarkan angkatan/prodi | ✅ `sikeu.tagihan.read` |
 | POST | `/api/v1/mobile/mahasiswa/sikeu/buat-tagihan` | Buat tagihan & invoice mandiri dari komponen `setting_tarif_ids` yang dipilih mahasiswa | ✅ `sikeu.pembayaran.create` |
 | GET | `/api/v1/mobile/mahasiswa/sikeu/payment-channels` | Kanal pembayaran aktif yang dikonfigurasi admin (Midtrans / Xendit / BSN H2H) | ✅ `sikeu.tagihan.read` |
@@ -1458,3 +1459,79 @@ Tidak memerlukan request body (opsional payload kosong `{}`).
 * **`401 Unauthorized`**: Token belum login atau tidak valid.
 * **`403 Forbidden`**: Tidak memiliki izin `sikeu.pembayaran.create`.
 * **`422 Unprocessable Entity`**: `setting_tarif_ids` kosong atau komponen tarif tidak aktif.
+
+
+---
+
+## POST `/api/v1/mobile/mahasiswa/sikeu/checkout-batch`
+
+> Membuat transaksi Payment Gateway gabungan (Midtrans Snap / Xendit) untuk beberapa tagihan sekaligus dalam satu checkout.
+
+### Request Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+| `Content-Type` | `application/json` | ✅ |
+
+### Request Body
+
+```json
+{
+    "tagihan_ids": [1, 2]
+}
+```
+
+### Response Sukses (201 Created)
+
+```json
+{
+    "status": "success",
+    "message": "Transaksi pembayaran gabungan berhasil dibuat.",
+    "data": {
+        "gateway_name": "midtrans",
+        "order_id": "TAGB-12-1796300000",
+        "tagihan_ids": [1, 2],
+        "base_amount": 2500000,
+        "admin_fee": 4440,
+        "amount": 2504440,
+        "token": "snap-token-xyz",
+        "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/..."
+    }
+}
+```
+
+### Response Error
+
+- **401 Unauthorized**:
+  ```json
+  {
+      "status": "error",
+      "message": "Unauthenticated."
+  }
+  ```
+- **403 Forbidden**:
+  ```json
+  {
+      "status": "error",
+      "message": "Anda tidak memiliki izin untuk melakukan checkout tagihan ini."
+  }
+  ```
+- **422 Unprocessable Entity**:
+  ```json
+  {
+      "status": "error",
+      "message": "Data yang diberikan tidak valid.",
+      "errors": {
+          "tagihan_ids": ["Pilih minimal satu tagihan yang belum lunas."]
+      }
+  }
+  ```
+- **502 Bad Gateway**:
+  ```json
+  {
+      "status": "error",
+      "message": "Gagal terhubung ke layanan Payment Gateway."
+  }
+  ```

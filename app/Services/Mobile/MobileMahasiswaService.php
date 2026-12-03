@@ -56,16 +56,39 @@ class MobileMahasiswaService
             return TahunAkademik::find($tahunAkademikId);
         }
 
-        return TahunAkademik::where('is_active', true)->first()
-            ?? TahunAkademik::orderByDesc('id')->first();
+        return TahunAkademik::where('is_active', true)
+            ->orderByDesc('kode')
+            ->orderByDesc('id')
+            ->first()
+            ?? TahunAkademik::orderByDesc('kode')->orderByDesc('id')->first();
     }
 
     /**
-     * Daftar seluruh periode akademik beserta penanda periode aktif.
+     * Daftar periode akademik yang relevan (aktif + riwayat KRS/KHS mahasiswa bila ada).
      */
-    public function listPeriodeAkademik(): array
+    public function listPeriodeAkademik(?int $mahasiswaId = null): array
     {
-        $items = TahunAkademik::orderByDesc('is_active')
+        $query = TahunAkademik::query();
+
+        if ($mahasiswaId) {
+            $krsTaIds = Krs::where('mahasiswa_id', $mahasiswaId)->pluck('tahun_akademik_id')->all();
+            $khsTaIds = Khs::where('mahasiswa_id', $mahasiswaId)->pluck('tahun_akademik_id')->all();
+            $activeTa = $this->resolveEffectiveTahunAkademik();
+            $taIds = array_values(array_unique(array_filter(array_merge(
+                $krsTaIds,
+                $khsTaIds,
+                $activeTa ? [$activeTa->id] : [],
+            ))));
+
+            if (! empty($taIds)) {
+                $query->whereIn('id', $taIds);
+            } else {
+                $query->where('is_active', true);
+            }
+        }
+
+        $items = $query->orderByDesc('is_active')
+            ->orderByDesc('kode')
             ->orderByDesc('id')
             ->get()
             ->map(fn (TahunAkademik $ta) => [
@@ -462,13 +485,17 @@ class MobileMahasiswaService
             if (! $kelas) {
                 return null;
             }
-            $pertemuanIds = Pertemuan::where('kelas_id', $kelas->id)->pluck('id');
-            $totalPertemuanTerjadwal = $pertemuanIds->count();
+            $pertemuans = Pertemuan::where('kelas_id', $kelas->id)
+                ->orderBy('pertemuan_ke')
+                ->get(['id', 'pertemuan_ke', 'tanggal', 'materi', 'jam_mulai', 'jam_selesai', 'status_pertemuan']);
+            $pertemuanIds = $pertemuans->pluck('id');
+            $totalPertemuanTerjadwal = $pertemuans->count();
             $batasMinPersen = (int) ($kelas->lmsSetting?->batas_min_hadir_persen ?? KelasLmsSetting::defaultSetting($kelas->id)['batas_min_hadir_persen']);
 
             $absRows = AbsensiMahasiswa::whereIn('pertemuan_id', $pertemuanIds)
                 ->where('mahasiswa_id', $mahasiswa->id)
                 ->get();
+            $absByPertemuan = $absRows->keyBy('pertemuan_id');
 
             $hadir = $absRows->where('status', 'hadir')->count();
             $sakit = $absRows->where('status', 'sakit')->count();
@@ -478,6 +505,24 @@ class MobileMahasiswaService
             $persen = $totalPertemuanTerjadwal > 0
                 ? round((($hadir + $sakit + $izin) / $totalPertemuanTerjadwal) * 100, 1)
                 : 0.0;
+
+            $pertemuanDetail = $pertemuans->map(function (Pertemuan $p) use ($absByPertemuan) {
+                $abs = $absByPertemuan->get($p->id);
+
+                return [
+                    'pertemuan_id' => $p->id,
+                    'pertemuan_ke' => (int) $p->pertemuan_ke,
+                    'tanggal' => $p->tanggal ? (is_object($p->tanggal) ? $p->tanggal->format('Y-m-d') : (string) $p->tanggal) : null,
+                    'materi' => $p->materi,
+                    'jam_mulai' => $p->jam_mulai,
+                    'jam_selesai' => $p->jam_selesai,
+                    'status_pertemuan' => $p->status_pertemuan,
+                    'status_presensi' => $abs?->status,
+                    'catatan' => $abs?->catatan,
+                    'is_submitted' => (bool) ($abs?->is_submitted ?? false),
+                    'waktu_absen' => $abs?->updated_at?->toIso8601String(),
+                ];
+            })->values()->all();
 
             return [
                 'kelas_id' => $kelas->id,
@@ -496,6 +541,7 @@ class MobileMahasiswaService
                 'persen_kehadiran' => $persen,
                 'batas_min_hadir_persen' => $batasMinPersen,
                 'memenuhi_syarat_ujian' => $persen >= $batasMinPersen,
+                'pertemuan_detail' => $pertemuanDetail,
             ];
         })->filter()->values()->all();
 

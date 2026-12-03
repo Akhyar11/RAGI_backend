@@ -252,20 +252,67 @@ class MahasiswaCheckoutService
     }
 
     /**
-     * Buat transaksi Payment Gateway aktif (Midtrans Snap / Xendit) untuk tagihan mahasiswa.
+     * Buat transaksi Payment Gateway aktif (Midtrans Snap / Xendit) untuk 1 tagihan mahasiswa.
      */
     public function checkoutGateway(Mahasiswa $mhs, int $tagihanId, ?string $userEmail = null): array
     {
         $tagihan = TagihanMahasiswa::where('mahasiswa_id', $mhs->id)->findOrFail($tagihanId);
 
-        if ($tagihan->status === 'lunas') {
-            throw ValidationException::withMessages(['tagihan' => 'Tagihan ini sudah lunas.']);
+        return $this->executeGatewayCheckout($mhs, collect([$tagihan]), $userEmail);
+    }
+
+    /**
+     * Buat transaksi Payment Gateway gabungan (Midtrans Snap / Xendit) untuk >= 1 tagihan mahasiswa.
+     */
+    public function checkoutGatewayBatch(Mahasiswa $mhs, array $tagihanIds, ?string $userEmail = null): array
+    {
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $tagihanIds), fn ($id) => $id > 0)));
+        if (empty($cleanIds)) {
+            throw ValidationException::withMessages(['tagihan_ids' => 'Pilih minimal 1 tagihan untuk dibayar.']);
         }
 
-        $sisa = (int) round(max(0, ($tagihan->total_tagihan + $tagihan->total_denda - $tagihan->total_potongan) - $tagihan->total_bayar));
-        if ($sisa <= 0) {
-            throw ValidationException::withMessages(['tagihan' => 'Sisa tagihan adalah Rp 0.']);
+        $tagihans = TagihanMahasiswa::where('mahasiswa_id', $mhs->id)
+            ->whereIn('id', $cleanIds)
+            ->orderBy('id')
+            ->get();
+
+        if ($tagihans->count() !== count($cleanIds)) {
+            throw ValidationException::withMessages(['tagihan_ids' => 'Sebagian tagihan yang dipilih tidak ditemukan.']);
         }
+
+        return $this->executeGatewayCheckout($mhs, $tagihans, $userEmail);
+    }
+
+    /**
+     * Eksekusi checkout Payment Gateway untuk 1 atau lebih tagihan mahasiswa.
+     */
+    protected function executeGatewayCheckout(Mahasiswa $mhs, \Illuminate\Support\Collection $tagihans, ?string $userEmail = null): array
+    {
+        $itemDetails = [];
+        $sortedIds = [];
+        $totalSisa = 0;
+
+        foreach ($tagihans as $tagihan) {
+            if ($tagihan->status === 'lunas') {
+                throw ValidationException::withMessages(['tagihan' => "Tagihan #{$tagihan->nomor_tagihan} sudah lunas."]);
+            }
+            $sisaTagihan = (int) round(max(0, ($tagihan->total_tagihan + $tagihan->total_denda - $tagihan->total_potongan) - $tagihan->total_bayar));
+            if ($sisaTagihan <= 0) {
+                throw ValidationException::withMessages(['tagihan' => "Sisa tagihan #{$tagihan->nomor_tagihan} adalah Rp 0."]);
+            }
+            $totalSisa += $sisaTagihan;
+            $sortedIds[] = (int) $tagihan->id;
+            $itemDetails[] = [
+                'id' => 'TAG-' . $tagihan->id,
+                'price' => $sisaTagihan,
+                'quantity' => 1,
+                'name' => Str::limit('Tagihan ' . ($tagihan->nomor_tagihan ?? 'Kampus'), 50, ''),
+            ];
+        }
+
+        sort($sortedIds);
+        $firstTagihan = $tagihans->first();
+        $isBatch = count($sortedIds) > 1;
 
         $active = PaymentGatewayConfig::active();
         if (! $active) {
@@ -273,7 +320,10 @@ class MahasiswaCheckoutService
         }
 
         if ($active->gateway_name === PaymentGatewayConfig::H2H) {
-            $h2hResult = $this->terbitkanH2h($mhs, $tagihanId);
+            if ($isBatch) {
+                return $this->generateBatchInvoice($mhs->id, $sortedIds, 'BSN');
+            }
+            $h2hResult = $this->terbitkanH2h($mhs, $firstTagihan->id);
             return [
                 'gateway_name' => PaymentGatewayConfig::H2H,
                 'h2h' => $h2hResult,
@@ -309,22 +359,33 @@ class MahasiswaCheckoutService
         $adminFee = ($active->charge_fee_to_payer && (float) $active->va_fee > 0)
             ? (int) round($active->computeVaFee())
             : 0;
-        $grossAmount = $sisa + $adminFee;
+        $grossAmount = $totalSisa + $adminFee;
 
-        $existing = PaymentCheckout::where('tagihan_id', $tagihan->id)
+        $existingCandidates = PaymentCheckout::where('tagihan_id', $firstTagihan->id)
             ->where('gateway_name', $active->gateway_name)
             ->where('status', 'pending')
             ->where('amount', $grossAmount)
             ->where('expires_at', '>', now())
             ->whereNotNull('redirect_url')
             ->latest('id')
-            ->first();
+            ->get();
+
+        $existing = $existingCandidates->first(function (PaymentCheckout $c) use ($sortedIds, $isBatch) {
+            $storedIds = is_array($c->tagihan_ids) ? array_map('intval', $c->tagihan_ids) : [];
+            sort($storedIds);
+            if ($isBatch) {
+                return $storedIds === $sortedIds;
+            }
+
+            return empty($storedIds) || $storedIds === $sortedIds;
+        });
 
         if ($existing) {
             return [
                 'gateway_name' => $existing->gateway_name,
                 'order_id' => $existing->order_id,
-                'base_amount' => (float) $sisa,
+                'tagihan_ids' => $sortedIds,
+                'base_amount' => (float) $totalSisa,
                 'admin_fee' => (float) ($existing->admin_fee ?? $adminFee),
                 'amount' => (float) $existing->amount,
                 'token' => $existing->token,
@@ -333,9 +394,10 @@ class MahasiswaCheckoutService
             ];
         }
 
-        $orderId = 'TAG-' . $tagihan->id . '-' . time();
+        $orderId = ($isBatch ? 'TAGB-' . $mhs->id : 'TAG-' . $firstTagihan->id) . '-' . time();
         $attempt = PaymentCheckout::create([
-            'tagihan_id' => $tagihan->id,
+            'tagihan_id' => $firstTagihan->id,
+            'tagihan_ids' => $sortedIds,
             'payment_gateway_config_id' => $active->id,
             'gateway_name' => $active->gateway_name,
             'environment' => $active->environment,
@@ -346,6 +408,8 @@ class MahasiswaCheckoutService
             'expires_at' => now()->addDay(),
         ]);
 
+        $nomorLabel = $tagihans->pluck('nomor_tagihan')->implode(', ');
+
         try {
             AuditLogService::record(
                 action: 'create_checkout_attempt',
@@ -354,7 +418,7 @@ class MahasiswaCheckoutService
                 targetId: $attempt->id,
                 oldValues: null,
                 newValues: $attempt->toArray(),
-                description: "Inisiasi transaksi checkout order {$orderId} untuk tagihan #{$tagihan->nomor_tagihan}",
+                description: "Inisiasi transaksi checkout order {$orderId} untuk tagihan #{$nomorLabel}",
             );
         } catch (\Throwable $e) {
             Log::warning('Gagal mencatat audit log create checkout attempt: ' . $e->getMessage());
@@ -365,6 +429,15 @@ class MahasiswaCheckoutService
             ->timeout(20);
         $returnUrl = rtrim((string) config('app.frontend_url', config('app.url')), '/');
 
+        if ($adminFee > 0) {
+            $itemDetails[] = [
+                'id' => 'ADMIN-FEE',
+                'price' => $adminFee,
+                'quantity' => 1,
+                'name' => 'Biaya Admin Transaksi',
+            ];
+        }
+
         try {
             if ($active->gateway_name === PaymentGatewayConfig::MIDTRANS) {
                 $endpoint = $active->environment === 'production'
@@ -372,20 +445,7 @@ class MahasiswaCheckoutService
                     : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
                 $midtransPayload = [
                     'transaction_details' => ['order_id' => $orderId, 'gross_amount' => $grossAmount],
-                    'item_details' => array_values(array_filter([
-                        [
-                            'id' => 'TAG-' . $tagihan->id,
-                            'price' => $sisa,
-                            'quantity' => 1,
-                            'name' => Str::limit('Tagihan ' . ($tagihan->nomor_tagihan ?? 'Kampus'), 50, ''),
-                        ],
-                        $adminFee > 0 ? [
-                            'id' => 'ADMIN-FEE',
-                            'price' => $adminFee,
-                            'quantity' => 1,
-                            'name' => 'Biaya Admin Transaksi',
-                        ] : null,
-                    ])),
+                    'item_details' => $itemDetails,
                     'customer_details' => array_filter([
                         'first_name' => Str::limit($mhs->nama_lengkap ?? 'Mahasiswa', 50, ''),
                         'email' => $mhs->email ?: $userEmail,
@@ -406,7 +466,7 @@ class MahasiswaCheckoutService
                     'amount' => $grossAmount,
                     'currency' => 'IDR',
                     'invoice_duration' => 86400,
-                    'description' => 'Pembayaran ' . $tagihan->nomor_tagihan,
+                    'description' => Str::limit('Pembayaran ' . $nomorLabel, 250, ''),
                     'payer_email' => $mhs->email ?: $userEmail ?: 'mahasiswa@poltekindonusa.ac.id',
                     'success_redirect_url' => $returnUrl,
                     'failure_redirect_url' => $returnUrl,
@@ -417,7 +477,7 @@ class MahasiswaCheckoutService
             }
         } catch (\Illuminate\Http\Client\ConnectionException $e) {
             $attempt->update(['status' => 'failed']);
-            Log::error('Koneksi ke gateway pembayaran terputus', ['tagihan_id' => $tagihan->id, 'error' => $e->getMessage()]);
+            Log::error('Koneksi ke gateway pembayaran terputus', ['tagihan_ids' => $sortedIds, 'error' => $e->getMessage()]);
             throw new HttpException(502, 'Koneksi ke penyedia payment gateway terputus. Silakan coba lagi.');
         }
 
@@ -434,14 +494,14 @@ class MahasiswaCheckoutService
                     targetId: $attempt->id,
                     oldValues: $oldValues,
                     newValues: $newValues,
-                    description: "Checkout pembayaran tagihan #{$tagihan->nomor_tagihan} via {$active->gateway_name} gagal dari upstream.",
+                    description: "Checkout pembayaran tagihan #{$nomorLabel} via {$active->gateway_name} gagal dari upstream.",
                 );
             } catch (\Throwable $e) {
                 Log::warning('Gagal mencatat audit log checkout failed: ' . $e->getMessage());
             }
 
             Log::error('Checkout mahasiswa gagal', [
-                'tagihan_id' => $tagihan->id,
+                'tagihan_ids' => $sortedIds,
                 'gateway' => $active->gateway_name,
                 'status' => $response->status(),
             ]);
@@ -465,7 +525,7 @@ class MahasiswaCheckoutService
                 targetId: $attempt->id,
                 oldValues: $oldValues,
                 newValues: $newValues,
-                description: "Mahasiswa menginisiasi checkout pembayaran tagihan #{$tagihan->nomor_tagihan} via {$active->gateway_name}",
+                description: "Mahasiswa menginisiasi checkout pembayaran tagihan #{$nomorLabel} via {$active->gateway_name}",
             );
         } catch (\Throwable $e) {
             Log::warning('Gagal mencatat audit log checkout: ' . $e->getMessage());
@@ -474,7 +534,8 @@ class MahasiswaCheckoutService
         return [
             'gateway_name' => $active->gateway_name,
             'order_id' => $orderId,
-            'base_amount' => (float) $sisa,
+            'tagihan_ids' => $sortedIds,
+            'base_amount' => (float) $totalSisa,
             'admin_fee' => (float) $adminFee,
             'amount' => (float) $grossAmount,
             'token' => $token,

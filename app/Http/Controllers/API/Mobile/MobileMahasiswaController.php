@@ -143,8 +143,8 @@ class MobileMahasiswaController extends Controller
     public function periode(Request $request): JsonResponse
     {
         Gate::authorize('siakad.kelas.read');
-        $this->mobileService->resolveAuthenticatedMahasiswa($request->user()->id);
-        $data = $this->mobileService->listPeriodeAkademik();
+        $mhs = $this->mobileService->resolveAuthenticatedMahasiswa($request->user()->id);
+        $data = $this->mobileService->listPeriodeAkademik($mhs->id);
 
         return response()->json([
             'status' => 'success',
@@ -787,6 +787,31 @@ class MobileMahasiswaController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Transaksi pembayaran berhasil dibuat.',
+            'data' => $data,
+        ], 201);
+    }
+
+    /**
+     * POST /api/v1/mobile/mahasiswa/sikeu/checkout-batch
+     * Buat transaksi Payment Gateway gabungan (Midtrans Snap / Xendit) untuk beberapa tagihan sekaligus.
+     */
+    public function sikeuCheckoutGatewayBatch(Request $request): JsonResponse
+    {
+        Gate::authorize('sikeu.pembayaran.create');
+        $mhs = $this->mobileService->resolveAuthenticatedMahasiswa($request->user()->id);
+        $validated = $request->validate([
+            'tagihan_ids'   => ['required', 'array', 'min:1'],
+            'tagihan_ids.*' => ['integer', 'exists:sikeu_tagihan_mahasiswa,id'],
+        ]);
+        $data = $this->checkoutService->checkoutGatewayBatch(
+            $mhs,
+            $validated['tagihan_ids'],
+            $request->user()->email,
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Transaksi pembayaran gabungan berhasil dibuat.',
             'data' => $data,
         ], 201);
     }

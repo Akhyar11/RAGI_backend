@@ -614,4 +614,137 @@ class MobileMahasiswaApiTest extends TestCase
             'nominal' => 500000,
         ]);
     }
+
+    public function test_mahasiswa_dapat_checkout_gateway_lebih_dari_satu_tagihan_sekaligus(): void
+    {
+        $permCreate = Permission::firstOrCreate(
+            ['slug' => 'sikeu.pembayaran.create'],
+            ['name' => 'sikeu.pembayaran.create', 'module' => 'sikeu', 'action' => 'create']
+        );
+        $this->mahasiswaUser->roles()->first()->permissions()->syncWithoutDetaching([$permCreate->id]);
+
+        \App\Models\Sikeu\PaymentGatewayConfig::create([
+            'gateway_name' => 'midtrans',
+            'environment' => 'sandbox',
+            'api_key_encrypted' => 'SB-Mid-server-test-key',
+            'is_active' => true,
+            'is_default' => true,
+            'va_fee' => 4000,
+            'vat_percent' => 0,
+            'charge_fee_to_payer' => true,
+        ]);
+
+        $t1 = \App\Models\Sikeu\TagihanMahasiswa::create([
+            'mahasiswa_id' => $this->mahasiswa->id,
+            'nomor_tagihan' => 'TAG-BATCH-001',
+            'total_tagihan' => 300000,
+            'total_potongan' => 0,
+            'total_denda' => 0,
+            'total_bayar' => 0,
+            'status' => 'belum_bayar',
+        ]);
+        $t2 = \App\Models\Sikeu\TagihanMahasiswa::create([
+            'mahasiswa_id' => $this->mahasiswa->id,
+            'nomor_tagihan' => 'TAG-BATCH-002',
+            'total_tagihan' => 200000,
+            'total_potongan' => 0,
+            'total_denda' => 0,
+            'total_bayar' => 0,
+            'status' => 'belum_bayar',
+        ]);
+
+        \Illuminate\Support\Facades\Http::fake([
+            'app.sandbox.midtrans.com/*' => \Illuminate\Support\Facades\Http::response([
+                'token' => 'snap-token-batch-123',
+                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-batch-123',
+            ], 201),
+        ]);
+
+        Passport::actingAs($this->mahasiswaUser);
+
+        $res = $this->postJson('/api/v1/mobile/mahasiswa/sikeu/checkout-batch', [
+            'tagihan_ids' => [$t1->id, $t2->id],
+        ]);
+
+        $res->assertCreated()
+            ->assertJsonPath('data.gateway_name', 'midtrans')
+            ->assertJsonPath('data.base_amount', 500000)
+            ->assertJsonPath('data.admin_fee', 4000)
+            ->assertJsonPath('data.amount', 504000);
+
+        $this->assertDatabaseHas('sikeu_payment_checkouts', [
+            'tagihan_id' => $t1->id,
+            'gateway_name' => 'midtrans',
+            'amount' => 504000,
+            'admin_fee' => 4000,
+            'status' => 'pending',
+        ]);
+    }
+
+    public function test_periode_aktif_memilih_kode_terbaru_dan_daftar_periode_krs_tersedia(): void
+    {
+        $taLamaAktif = TahunAkademik::updateOrCreate(
+            ['kode' => '20252'],
+            [
+                'nama' => '2025/2026 Genap',
+                'tahun_mulai' => 2025,
+                'tahun_selesai' => 2026,
+                'is_active' => true,
+            ]
+        );
+        $taBaruAktif = TahunAkademik::updateOrCreate(
+            ['kode' => '20261'],
+            [
+                'nama' => '2026/2027 Ganjil',
+                'tahun_mulai' => 2026,
+                'tahun_selesai' => 2027,
+                'is_active' => true,
+            ]
+        );
+        $taLampau = TahunAkademik::updateOrCreate(
+            ['kode' => '20242'],
+            [
+                'nama' => '2024/2025 Genap',
+                'tahun_mulai' => 2024,
+                'tahun_selesai' => 2025,
+                'is_active' => false,
+            ]
+        );
+
+        Krs::create([
+            'mahasiswa_id' => $this->mahasiswa->id,
+            'tahun_akademik_id' => $taLampau->id,
+            'status' => 'disetujui',
+            'total_sks' => 20,
+        ]);
+
+        Passport::actingAs($this->mahasiswaUser);
+
+        $home = $this->getJson('/api/v1/mobile/mahasiswa/home')->assertOk();
+        $home->assertJsonPath('data.periode_aktif.id', $taBaruAktif->id)
+            ->assertJsonPath('data.periode_aktif.nama', '2026/2027 Ganjil');
+
+        $periodeRes = $this->getJson('/api/v1/mobile/mahasiswa/periode')->assertOk();
+        $periodeRes->assertJsonPath('data.periode_aktif.id', $taBaruAktif->id);
+
+        $ids = collect($periodeRes->json('data.daftar_periode'))->pluck('id')->all();
+        $this->assertContains($taBaruAktif->id, $ids);
+        $this->assertContains($taLampau->id, $ids);
+        $this->assertNotContains($taLamaAktif->id, $ids);
+
+        // Pastikan endpoint rekap presensi menyertakan detail per pertemuan pada MK tersebut.
+        \App\Models\Siakad\AbsensiMahasiswa::create([
+            'pertemuan_id' => $this->pertemuan->id,
+            'mahasiswa_id' => $this->mahasiswa->id,
+            'status' => 'hadir',
+            'is_submitted' => true,
+        ]);
+
+        $rekap = $this->getJson('/api/v1/mobile/mahasiswa/presensi/rekap?tahun_akademik_id=' . $this->kelas->tahun_akademik_id)
+            ->assertOk();
+        $rekapKelas = collect($rekap->json('data.rekap_kelas'))->firstWhere('kelas_id', $this->kelas->id);
+        $this->assertNotNull($rekapKelas);
+        $this->assertSame(1, count($rekapKelas['pertemuan_detail'] ?? []));
+        $this->assertSame('hadir', $rekapKelas['pertemuan_detail'][0]['status_presensi'] ?? null);
+    }
 }

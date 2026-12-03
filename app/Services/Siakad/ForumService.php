@@ -233,7 +233,7 @@ class ForumService
             $query->whereIn('kelas_id', $kelasIds === null ? [$kelasId] : array_values(array_intersect($kelasIds, [$kelasId])));
         }
 
-        $effectiveTahunAkademikId = $tahunAkademikId ?? \App\Models\Siakad\TahunAkademik::where('is_active', true)->value('id');
+        $effectiveTahunAkademikId = $tahunAkademikId ?? \App\Models\Siakad\TahunAkademik::where('is_active', true)->orderByDesc('kode')->orderByDesc('id')->value('id');
         if ($effectiveTahunAkademikId && !$kelasId) {
             $query->whereHas('kelas', function ($q) use ($effectiveTahunAkademikId) {
                 $q->where('tahun_akademik_id', $effectiveTahunAkademikId);
