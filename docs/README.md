@@ -128,6 +128,7 @@
 | Controller | Deskripsi | Dokumen |
 |---|---|---|
 | SikeuMasterController | Master Tarif UKT, Tarif SPMB, Jalur Kelas, Jenis Biaya, & Beasiswa | [docs/api/SIKEU/SikeuMasterController.md](api/SIKEU/SikeuMasterController.md) |
+| SikeuDashboardController | Ringkasan eksekutif keuangan (penerimaan, pengeluaran, piutang, saldo kas, approval, gateway, jurnal terbaru) | [docs/api/SIKEU/SikeuDashboardController.md](api/SIKEU/SikeuDashboardController.md) |
 | ExternalTagihanController | Penerbitan Tagihan Eksternal & Riwayat Pembayaran | [docs/api/SIKEU/ExternalTagihanController.md](api/SIKEU/ExternalTagihanController.md) |
 | SpmBSikeuCallbackController | Webhook Callback Integrasi Pelunasan Biaya SPMB | [docs/api/SIKEU/SpmBSikeuCallbackController.md](api/SIKEU/SpmBSikeuCallbackController.md) |
 | SpmbIntegration | Rangkuman Integrasi Tarif & Callback SPMB | [docs/api/SIKEU/SpmbIntegration.md](api/SIKEU/SpmbIntegration.md) |

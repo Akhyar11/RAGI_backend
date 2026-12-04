@@ -121,3 +121,7 @@ Bila request berasal dari user dengan role `petugas_kas_kecil` (non-admin), back
 ## Pemilihan gateway dashboard (2026-11-11)
 
 Ringkasan gateway mengikuti kanal aktif dengan `is_default` sebagai prioritas; kanal SPMB lain dapat tetap aktif bersamaan. Tidak mengubah kanal yang sudah disimpan pada invoice SPMB.
+
+## Ketahanan pembacaan API key gateway (2026-12-04)
+
+Pembacaan field terenkripsi (`api_key_encrypted`) dibungkus `try/catch`. Bila ciphertext tidak dapat didekripsi — misalnya `APP_KEY` berubah sehingga muncul `DecryptException: The MAC is invalid` — endpoint tetap mengembalikan **200 OK** dan hanya menandai `payment_gateway.status_koneksi` menjadi `error` dengan `error_message` yang menjelaskan bahwa API key perlu disimpan ulang. Kegagalan gateway tidak lagi menggagalkan seluruh ringkasan dashboard. Kredensial tidak pernah dikembalikan di response; pemulihan dilakukan dengan menyimpan ulang API key melalui menu Payment Gateway.
