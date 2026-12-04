@@ -35,6 +35,11 @@ class SpmbPendaftaranImportService
 
     private const LABEL_SUDAH_MEMBAYAR = 'sudah membayar';
 
+    private const BULAN = [
+        'januari' => 1, 'februari' => 2, 'maret' => 3, 'april' => 4, 'mei' => 5, 'juni' => 6,
+        'juli' => 7, 'agustus' => 8, 'september' => 9, 'oktober' => 10, 'november' => 11, 'desember' => 12,
+    ];
+
     /** header ter-normalisasi => kunci internal */
     private const HEADER_MAP = [
         'nodaftar' => 'no_daftar',
@@ -100,7 +105,7 @@ class SpmbPendaftaranImportService
             ['Kolom wajib: No.Daftar, Nama, Email, Program Studi.'],
             ['No.Daftar dan Email harus unik dan belum terdaftar di sistem.'],
             ['Program Studi ditulis "<jenjang>-<nama prodi>", contoh: D3-Farmasi atau D4/S1 Terapan-Produksi Media.'],
-            ['Tgl.Lahir dan Tgl. Daftar: format tanggal Excel atau dd-mm-yyyy. Jenis Kelamin: L atau P.'],
+            ['Tgl.Lahir dan Tgl. Daftar: format tanggal Excel, dd-mm-yyyy, atau "17 Agustus 2005". Jenis Kelamin: L atau P.'],
             ['Validasi Pembayaran "Sudah Membayar" ditandai lunas; selain itu belum bayar.'],
             ['Gelombang dan Jalur Masuk tidak diisi saat import; tetapkan setelahnya.'],
         ], null, 'A1');
@@ -461,10 +466,10 @@ class SpmbPendaftaranImportService
             'tanggal_lahir' => $tanggalLahir,
             'jenis_kelamin' => $jk !== '' ? $jk : null,
             'alamat' => $this->nullable($raw['alamat'] ?? null, 2000),
-            'no_hp' => $this->nullable($raw['no_hp'] ?? null, 30),
+            'no_hp' => $this->phone($raw['no_hp'] ?? null),
             'nama_ortu' => $this->nullable($raw['nama_ortu'] ?? null, 255),
             'alamat_ortu' => $this->nullable($raw['alamat_ortu'] ?? null, 1000),
-            'telp_ortu' => $this->nullable($raw['telp_ortu'] ?? null, 30),
+            'telp_ortu' => $this->phone($raw['telp_ortu'] ?? null),
             'pekerjaan_ortu' => $this->nullable($raw['pekerjaan_ortu'] ?? null, 100),
             'asal_sekolah' => $this->nullable($raw['asal_sekolah'] ?? null, 255),
             'alamat_sekolah' => $this->nullable($raw['alamat_sekolah'] ?? null, 1000),
@@ -518,6 +523,8 @@ class SpmbPendaftaranImportService
         }
         if ($d['tanggal_lahir'] !== null && $d['tanggal_lahir']->isFuture()) {
             $errors[] = 'Tgl.Lahir tidak boleh di masa depan.';
+        } elseif ($d['tanggal_lahir'] !== null && $d['tanggal_lahir']->age < (int) config('spmb.import.min_age')) {
+            $errors[] = 'Usia berdasarkan Tgl.Lahir kurang dari '.config('spmb.import.min_age').' tahun.';
         }
 
         return $errors;
@@ -576,7 +583,31 @@ class SpmbPendaftaranImportService
             $value = (int) $value;
         }
 
-        return mb_substr(trim((string) $value), 0, $max);
+        return mb_substr(trim($this->repairEncoding((string) $value)), 0, $max);
+    }
+
+    /** Memperbaiki teks UTF-8 yang terbaca ganda, mis. "GONÃ§ALVES" => "GONÇALVES". */
+    private function repairEncoding(string $value): string
+    {
+        $pattern = '/[ÃÂ]./u';
+        $fixed = preg_replace_callback($pattern, function (array $m) {
+            $char = mb_convert_encoding($m[0], 'Windows-1252', 'UTF-8');
+
+            return mb_check_encoding($char, 'UTF-8') && mb_strlen($char, 'UTF-8') === 1 ? $char : $m[0];
+        }, $value);
+
+        if ($fixed === null || $fixed === $value) {
+            return $value;
+        }
+
+        // Sisa teks kapital semua: huruf hasil perbaikan ikut dikapitalkan.
+        return preg_match('/\p{Ll}/u', (string) preg_replace($pattern, '', $value)) ? $fixed : mb_strtoupper($fixed);
+    }
+
+    /** Membuang tanda petik penanda teks Excel yang ikut tersimpan di sel. */
+    private function phone(mixed $value): ?string
+    {
+        return $this->nullable(ltrim(trim((string) $this->text($value, 50)), "'` "), 30);
     }
 
     private function nullable(mixed $value, int $max): ?string
@@ -586,20 +617,38 @@ class SpmbPendaftaranImportService
         return $text === '' ? null : $text;
     }
 
+    /** Hanya format yang tidak ambigu; selain itu null (tidak ditebak). */
     private function date(mixed $value): ?Carbon
     {
         if ($value === null || $value === '') {
             return null;
         }
-        try {
-            if (is_numeric($value)) {
+        if (is_numeric($value)) {
+            try {
                 return Carbon::instance(ExcelDate::excelToDateTimeObject((float) $value));
+            } catch (Throwable) {
+                return null;
             }
+        }
 
-            return Carbon::parse(str_replace('/', '-', trim((string) $value)));
-        } catch (Throwable) {
+        $text = trim((string) $value);
+        $time = '(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?';
+
+        if (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})'.$time.'$/', $text, $m)) {
+            [$year, $month, $day] = [(int) $m[1], (int) $m[2], (int) $m[3]];
+        } elseif (preg_match('/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})'.$time.'$/', $text, $m)) {
+            [$day, $month, $year] = [(int) $m[1], (int) $m[2], (int) $m[3]];
+        } elseif (preg_match('/^(\d{1,2})\s+(\p{L}+)\s+(\d{4})'.$time.'$/u', $text, $m)) {
+            [$day, $month, $year] = [(int) $m[1], self::BULAN[mb_strtolower($m[2])] ?? 0, (int) $m[3]];
+        } else {
             return null;
         }
+
+        if (! checkdate($month, $day, $year)) {
+            return null;
+        }
+
+        return Carbon::create($year, $month, $day, (int) ($m[4] ?? 0), (int) ($m[5] ?? 0), (int) ($m[6] ?? 0));
     }
 
     /** @param array<string,mixed> $raw */

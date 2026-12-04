@@ -1,6 +1,6 @@
 # PendaftaranImportController
 
-> **Modul**: SPMB / **Base URL**: `/api/spmb` / **Autentikasi**: Bearer Token / **Dibuat/Diperbarui**: 2026-12-01
+> **Modul**: SPMB / **Base URL**: `/api/spmb` / **Autentikasi**: Bearer Token / **Dibuat/Diperbarui**: 2026-12-04
 
 Import data pendaftar dari file Excel sistem lama (format "DATA PENDAFTARAN ANGKATAN ..."). Dua langkah: **preview** (validasi saja, tidak menyimpan) lalu **import** (menyimpan baris valid). File yang sama dikirim pada kedua langkah; server tidak menyimpan file.
 
@@ -253,10 +253,13 @@ Pemetaan balik: `Program Studi` = `<jenjang>-<nama prodi>`; `Validasi Pembayaran
 | `Email` kosong / tidak valid / duplikat di file / sudah ada di `core_users` | Ditolak |
 | `Nama` kosong | Ditolak |
 | `Program Studi` (`<jenjang>-<nama>`) tidak cocok dengan prodi aktif | Ditolak |
-| `Jenis Kelamin` selain `L`/`P`, `Tgl.Lahir` tidak terbaca atau di masa depan | Ditolak |
+| `Jenis Kelamin` selain `L`/`P`, `Tgl.Lahir` tidak terbaca, di masa depan, atau usia di bawah `spmb.import.min_age` (default 14) | Ditolak |
+
+Format tanggal teks yang diterima: `dd-mm-yyyy`, `dd/mm/yyyy`, `yyyy-mm-dd`, dan `17 Agustus 2005` (nama bulan Indonesia), selain sel tanggal Excel.
 
 ## Pemetaan Data
 
+- Tanda petik di awal `Telp/HP` dan `Telp. Org Tua` dibuang; teks UTF-8 yang rusak (mis. `Ã§`) diperbaiki.
 - `no_pendaftaran` = `No.Daftar`; `sumber_pendaftaran` = `import`; `status` = `submitted`; `asal_lulusan` = `sekolah`.
 - `status_pembayaran` = `lunas` jika `Validasi Pembayaran` = "Sudah Membayar", selain itu `belum_bayar`.
 - `gelombang_id` dan `nik` dikosongkan (nullable). `created_at` diisi dari `Tgl. Daftar`.
