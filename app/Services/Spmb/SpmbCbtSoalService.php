@@ -14,7 +14,20 @@ use Illuminate\Validation\ValidationException;
 class SpmbCbtSoalService
 {
     public const SORT_KATEGORI = ['id', 'kode', 'nama', 'is_active', 'created_at'];
+
     public const SORT_SOAL = ['id', 'bobot', 'tipe_soal', 'tingkat_kesulitan', 'is_active', 'created_at'];
+
+    public const STATUS_PERIODE_AKTIF = 'aktif';
+
+    public const STATUS_PERIODE_PAUSE = 'pause';
+
+    public const STATUS_PERIODE_BELUM_DIPILIH = 'belum_dipilih';
+
+    public const STATUS_PERIODE = [
+        self::STATUS_PERIODE_AKTIF,
+        self::STATUS_PERIODE_PAUSE,
+        self::STATUS_PERIODE_BELUM_DIPILIH,
+    ];
 
     public function __construct(private FileStorageService $fileStorage) {}
 
@@ -120,6 +133,21 @@ class SpmbCbtSoalService
             $parsed = filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
             if ($parsed !== null) {
                 $query->where('is_active', $parsed);
+            }
+        }
+        $ujianId = (int) ($filters['cbt_ujian_id'] ?? 0);
+        $statusPeriode = $filters['status_periode'] ?? '';
+        if ($ujianId > 0 && in_array($statusPeriode, self::STATUS_PERIODE, true)) {
+            if ($statusPeriode === self::STATUS_PERIODE_BELUM_DIPILIH) {
+                $query->whereDoesntHave(
+                    'ujianSoal',
+                    fn ($builder) => $builder->where('cbt_ujian_id', $ujianId)
+                );
+            } else {
+                $query->whereHas('ujianSoal', function ($builder) use ($ujianId, $statusPeriode) {
+                    $builder->where('cbt_ujian_id', $ujianId)
+                        ->where('is_active', $statusPeriode === self::STATUS_PERIODE_AKTIF);
+                });
             }
         }
         if (! empty($filters['search'])) {

@@ -12,6 +12,7 @@ use App\Models\Spmb\CbtKategori;
 use App\Models\Spmb\CbtPeserta;
 use App\Models\Spmb\CbtSoal;
 use App\Models\Spmb\CbtUjian;
+use App\Models\Spmb\CbtUjianSoal;
 use App\Models\Spmb\GelombangPenerimaan;
 use App\Models\Spmb\JalurMasuk;
 use App\Models\Spmb\PendaftaranCalonMhs;
@@ -347,6 +348,130 @@ class SpmbCbtTest extends TestCase
             'cbt_ujian_id' => $ujian->id,
             'pendaftaran_id' => $pendaftarLuarScope->id,
         ]);
+    }
+
+    public function test_candidate_list_filters_by_gelombang_and_program_studi(): void
+    {
+        $gelombang = GelombangPenerimaan::create([
+            'jalur_masuk_id' => $this->jalur->id,
+            'nama' => 'Gelombang Filter CBT',
+            'tanggal_buka' => '01-01',
+            'tanggal_tutup' => '12-31',
+            'kuota_total' => 100,
+            'status' => GelombangPenerimaan::STATUS_AKTIF,
+        ]);
+        $programStudi = ProgramStudi::create([
+            'kode_prodi' => 'TIF-CBT',
+            'nama' => 'Teknik Informatika CBT',
+            'jenjang' => 'S1',
+        ]);
+        $pendaftaran = PendaftaranCalonMhs::create([
+            'user_id' => $this->camabaB->id,
+            'gelombang_id' => $gelombang->id,
+            'jalur_masuk_id' => $this->jalur->id,
+            'program_studi_id' => $programStudi->id,
+            'no_pendaftaran' => 'PMB-2026-FILTER',
+            'nama_lengkap' => 'Pendaftar Filter CBT',
+            'status' => PendaftaranCalonMhs::STATUS_VERIFIED,
+            'status_pembayaran' => PendaftaranCalonMhs::STATUS_PEMBAYARAN_LUNAS,
+        ]);
+        $ujian = CbtUjian::create([
+            'kode_ujian' => 'CBT-FILTER-01',
+            'judul' => 'CBT Filter Calon Peserta',
+            'durasi_menit' => 60,
+            'mode_peserta' => CbtUjian::MODE_SEMUA_PENDAFTAR,
+            'status' => CbtUjian::STATUS_AKTIF,
+        ]);
+
+        Passport::actingAs($this->readerUser);
+        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?gelombang_id={$gelombang->id}&program_studi_id={$programStudi->id}")
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $pendaftaran->id);
+    }
+
+    public function test_question_list_filters_by_period_status(): void
+    {
+        $ujian = CbtUjian::create([
+            'kode_ujian' => 'CBT-PERIOD-FILTER',
+            'judul' => 'CBT Filter Status Periode',
+            'durasi_menit' => 60,
+            'mode_peserta' => CbtUjian::MODE_SEMUA_PENDAFTAR,
+            'status' => CbtUjian::STATUS_AKTIF,
+        ]);
+        $soalAktif = CbtSoal::create([
+            'tipe_soal' => CbtSoal::TIPE_PILIHAN_GANDA,
+            'tingkat_kesulitan' => CbtSoal::TINGKAT_MUDAH,
+            'bobot' => 10,
+            'pertanyaan' => 'Soal periode aktif',
+        ]);
+        $soalPause = CbtSoal::create([
+            'tipe_soal' => CbtSoal::TIPE_PILIHAN_GANDA,
+            'tingkat_kesulitan' => CbtSoal::TINGKAT_MUDAH,
+            'bobot' => 10,
+            'pertanyaan' => 'Soal periode pause',
+        ]);
+        $soalBelumDipilih = CbtSoal::create([
+            'tipe_soal' => CbtSoal::TIPE_PILIHAN_GANDA,
+            'tingkat_kesulitan' => CbtSoal::TINGKAT_MUDAH,
+            'bobot' => 10,
+            'pertanyaan' => 'Soal belum ditambahkan',
+        ]);
+        CbtUjianSoal::create([
+            'cbt_ujian_id' => $ujian->id,
+            'cbt_soal_id' => $soalAktif->id,
+            'urutan' => 1,
+            'is_active' => true,
+        ]);
+        CbtUjianSoal::create([
+            'cbt_ujian_id' => $ujian->id,
+            'cbt_soal_id' => $soalPause->id,
+            'urutan' => 2,
+            'is_active' => false,
+        ]);
+
+        Passport::actingAs($this->readerUser);
+        foreach ([
+            'aktif' => $soalAktif,
+            'pause' => $soalPause,
+            'belum_dipilih' => $soalBelumDipilih,
+        ] as $status => $expectedSoal) {
+            $this->getJson("/api/spmb/cbt/soal?cbt_ujian_id={$ujian->id}&status_periode={$status}")
+                ->assertStatus(200)
+                ->assertJsonCount(1, 'data')
+                ->assertJsonPath('data.0.id', $expectedSoal->id);
+        }
+    }
+
+    public function test_candidate_and_question_filters_reject_invalid_references_and_period_status(): void
+    {
+        Passport::actingAs($this->readerUser);
+
+        $ujian = CbtUjian::create([
+            'kode_ujian' => 'CBT-INVALID-FILTER',
+            'judul' => 'CBT Filter Tidak Valid',
+            'durasi_menit' => 60,
+            'mode_peserta' => CbtUjian::MODE_SEMUA_PENDAFTAR,
+            'status' => CbtUjian::STATUS_AKTIF,
+        ]);
+        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?gelombang_id=999999")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['gelombang_id']);
+        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?program_studi_id=999999")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['program_studi_id']);
+
+        $this->getJson('/api/spmb/cbt/soal?cbt_ujian_id=999999')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['cbt_ujian_id']);
+
+        $this->getJson('/api/spmb/cbt/soal?status_periode=aktif')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['cbt_ujian_id']);
+
+        $this->getJson("/api/spmb/cbt/soal?cbt_ujian_id={$ujian->id}&status_periode=invalid")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['status_periode']);
     }
 
     public function test_full_cbt_lifecycle_period_sync_anticheat_scoring_manual_eval_and_export(): void

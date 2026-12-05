@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Spmb\Cbt\AssignCbtPesertaRequest;
 use App\Http\Requests\Spmb\Cbt\EvaluasiCbtAttemptRequest;
 use App\Http\Requests\Spmb\Cbt\ListCbtCalonPesertaRequest;
+use App\Http\Requests\Spmb\Cbt\ListCbtSoalRequest;
 use App\Http\Requests\Spmb\Cbt\StoreCbtKategoriRequest;
 use App\Http\Requests\Spmb\Cbt\StoreCbtSoalOpsiRequest;
 use App\Http\Requests\Spmb\Cbt\StoreCbtSoalRequest;
@@ -102,19 +103,22 @@ class SpmbCbtAdminController extends Controller
         ]);
     }
 
-    public function listSoal(Request $request): JsonResponse
+    public function listSoal(ListCbtSoalRequest $request): JsonResponse
     {
         Gate::authorize('spmb.cbt.read');
 
+        $validated = $request->validated();
         $filters = [
-            'kategori_id' => $request->input('kategori_id'),
-            'tipe_soal' => $request->input('tipe_soal'),
-            'tingkat_kesulitan' => $request->input('tingkat_kesulitan'),
-            'is_active' => $request->input('is_active'),
-            'search' => $request->input('search'),
-            'sort_by' => $request->input('sort_by', 'id'),
-            'sort_order' => $request->input('sort_order') === 'asc' ? 'asc' : 'desc',
-            'per_page' => min(100, max(1, $request->integer('per_page', 15))),
+            'kategori_id' => $validated['kategori_id'] ?? null,
+            'tipe_soal' => $validated['tipe_soal'] ?? null,
+            'tingkat_kesulitan' => $validated['tingkat_kesulitan'] ?? null,
+            'is_active' => $validated['is_active'] ?? null,
+            'cbt_ujian_id' => isset($validated['cbt_ujian_id']) ? (int) $validated['cbt_ujian_id'] : null,
+            'status_periode' => $validated['status_periode'] ?? null,
+            'search' => $validated['search'] ?? null,
+            'sort_by' => $validated['sort_by'] ?? 'id',
+            'sort_order' => $validated['sort_order'] ?? 'desc',
+            'per_page' => min(100, (int) ($validated['per_page'] ?? 15)),
         ];
 
         $paginator = $this->soalService->listSoal($filters);
@@ -136,6 +140,9 @@ class SpmbCbtAdminController extends Controller
                 'kategori_id' => $filters['kategori_id'],
                 'tipe_soal' => $filters['tipe_soal'],
                 'tingkat_kesulitan' => $filters['tingkat_kesulitan'],
+                'is_active' => $filters['is_active'],
+                'cbt_ujian_id' => $filters['cbt_ujian_id'],
+                'status_periode' => $filters['status_periode'],
                 'sort_by' => $filters['sort_by'],
                 'sort_order' => $filters['sort_order'],
             ],
@@ -406,6 +413,8 @@ class SpmbCbtAdminController extends Controller
                 'has_attempt' => $filters['has_attempt'] ?? null,
                 'is_invited' => $filters['is_invited'] ?? null,
                 'status' => $filters['status'] ?? null,
+                'gelombang_id' => $filters['gelombang_id'] ?? null,
+                'program_studi_id' => $filters['program_studi_id'] ?? null,
                 'sort_by' => $filters['sort_by'] ?? 'nama_lengkap',
                 'sort_order' => $filters['sort_order'] ?? 'asc',
             ],

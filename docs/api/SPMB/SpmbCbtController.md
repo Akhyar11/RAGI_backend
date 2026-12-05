@@ -45,6 +45,123 @@
 
 ---
 
+## GET /api/spmb/cbt/soal
+
+> Menampilkan bank soal dengan filter status bank, filter status keterkaitan pada periode CBT, dan pengurutan.
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `search` | string | ❌ | — | Cari teks pertanyaan, kunci jawaban, atau opsi |
+| `kategori_id` | integer | ❌ | — | Filter kategori soal |
+| `tipe_soal` | string | ❌ | — | Filter tipe soal |
+| `tingkat_kesulitan` | string | ❌ | — | Filter tingkat kesulitan |
+| `is_active` | boolean | ❌ | — | Filter status aktif pada bank soal |
+| `cbt_ujian_id` | integer | ❌ | — | ID periode yang valid untuk menilai status keterkaitan soal; wajib jika `status_periode` digunakan |
+| `status_periode` | string | ❌ | — | `aktif`, `pause`, atau `belum_dipilih`; perlu dikirim bersama `cbt_ujian_id` |
+| `sort_by` | string | ❌ | `id` | Kolom: `id`, `bobot`, `tipe_soal`, `tingkat_kesulitan`, `is_active`, `created_at` |
+| `sort_order` | string | ❌ | `desc` | Arah urutan: `asc` atau `desc` |
+| `per_page` | integer | ❌ | `15` | Jumlah data per halaman, maksimum `100` |
+| `page` | integer | ❌ | `1` | Halaman yang diminta |
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "Daftar bank soal CBT berhasil diambil.",
+    "data": [
+        {
+            "id": 12,
+            "kategori_id": 3,
+            "tipe_soal": "pilihan_ganda",
+            "tingkat_kesulitan": "mudah",
+            "bobot": "10.00",
+            "pertanyaan": "Berapakah hasil 2 + 3?",
+            "gambar_path": null,
+            "kunci_jawaban": null,
+            "pembahasan": null,
+            "is_active": true,
+            "dibuat_oleh": 7,
+            "created_at": "2026-12-05T04:00:00.000000Z",
+            "updated_at": "2026-12-05T04:00:00.000000Z",
+            "gambar_url": null,
+            "kategori": {
+                "id": 3,
+                "kode": "TPA",
+                "nama": "Tes Potensi Akademik"
+            },
+            "opsi": [],
+            "pembuat": null,
+            "ujian_soal_count": 1
+        }
+    ],
+    "meta": {
+        "current_page": 1,
+        "per_page": 15,
+        "total": 1,
+        "last_page": 1,
+        "from": 1,
+        "to": 1
+    },
+    "filters": {
+        "search": null,
+        "kategori_id": null,
+        "tipe_soal": null,
+        "tingkat_kesulitan": null,
+        "is_active": null,
+        "cbt_ujian_id": 5,
+        "status_periode": "aktif",
+        "sort_by": "id",
+        "sort_order": "desc"
+    }
+}
+```
+
+### Response Error
+
+**401 Unauthorized** — token tidak valid atau sesi berakhir.
+```json
+{
+    "status": "error",
+    "message": "Token tidak valid atau sesi telah berakhir."
+}
+```
+
+**403 Forbidden** — pengguna tidak memiliki permission `spmb.cbt.read`.
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki izin untuk melakukan aksi ini."
+}
+```
+
+**422 Unprocessable Entity** — `cbt_ujian_id` tidak ditemukan, `status_periode` di luar nilai yang didukung, atau `status_periode` dikirim tanpa `cbt_ujian_id`.
+```json
+{
+    "status": "error",
+    "message": "The selected status periode is invalid.",
+    "errors": {
+        "status_periode": [
+            "The selected status periode is invalid."
+        ]
+    }
+}
+```
+
+**404 Not Found** tidak berlaku untuk endpoint daftar ini. Jika filter tidak menemukan soal, endpoint tetap mengembalikan `200 OK` dengan `data: []`.
+
+---
+
 ## GET /api/spmb/cbt/ujian/{id}/calon-peserta
 
 > Menampilkan daftar pendaftar SPMB yang sesuai scope gelombang, jalur masuk, dan program studi pada periode CBT. Status `has_attempt` memperhitungkan attempt dari seluruh periode CBT, sedangkan `is_invited` hanya menunjukkan undangan pada periode yang diminta.
@@ -64,6 +181,8 @@
 | `has_attempt` | boolean | ❌ | — | `true`/`1` untuk pernah CBT, `false`/`0` untuk belum pernah CBT |
 | `is_invited` | boolean | ❌ | — | `true`/`1` untuk sudah diundang pada periode ini, `false`/`0` untuk belum diundang |
 | `status` | string | ❌ | — | Filter status pendaftaran: `draft`, `submitted`, `verified`, `lulus_administrasi`, `gagal_administrasi`, `mahasiswa_baru` |
+| `gelombang_id` | integer | ❌ | — | Filter berdasarkan gelombang pendaftaran |
+| `program_studi_id` | integer | ❌ | — | Filter berdasarkan pilihan program studi pertama atau kedua |
 | `sort_by` | string | ❌ | `nama_lengkap` | Kolom: `no_pendaftaran`, `nama_lengkap`, `status`, `created_at` |
 | `sort_order` | string | ❌ | `asc` | Arah urutan: `asc` atau `desc` |
 | `per_page` | integer | ❌ | `15` | Jumlah data per halaman, maksimum `100` |
@@ -113,6 +232,8 @@
     "filters": {
         "search": null,
         "has_attempt": null,
+        "gelombang_id": null,
+        "program_studi_id": null,
         "sort_by": "nama_lengkap",
         "sort_order": "asc"
     }

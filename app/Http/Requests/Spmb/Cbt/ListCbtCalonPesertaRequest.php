@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\Spmb\Cbt;
 
+use App\Models\Siakad\ProgramStudi;
+use App\Models\Spmb\GelombangPenerimaan;
 use App\Models\Spmb\PendaftaranCalonMhs;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -20,6 +22,8 @@ class ListCbtCalonPesertaRequest extends FormRequest
             'has_attempt' => ['nullable', 'boolean'],
             'is_invited' => ['nullable', 'boolean'],
             'status' => ['nullable', 'string', Rule::in(PendaftaranCalonMhs::STATUSES)],
+            'gelombang_id' => ['nullable', 'integer', Rule::exists(GelombangPenerimaan::class, 'id')],
+            'program_studi_id' => ['nullable', 'integer', Rule::exists(ProgramStudi::class, 'id')->whereNull('deleted_at')],
             'sort_by' => ['nullable', 'string', 'in:no_pendaftaran,nama_lengkap,status,created_at'],
             'sort_order' => ['nullable', 'string', 'in:asc,desc'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],

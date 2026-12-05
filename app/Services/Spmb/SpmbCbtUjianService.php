@@ -261,6 +261,16 @@ class SpmbCbtUjianService
         if (! empty($filters['status'])) {
             $query->where('status', (string) $filters['status']);
         }
+        if (! empty($filters['gelombang_id'])) {
+            $query->where('gelombang_id', (int) $filters['gelombang_id']);
+        }
+        if (! empty($filters['program_studi_id'])) {
+            $programStudiId = (int) $filters['program_studi_id'];
+            $query->where(function (Builder $builder) use ($programStudiId) {
+                $builder->where('program_studi_id', $programStudiId)
+                    ->orWhere('program_studi_pilihan2_id', $programStudiId);
+            });
+        }
 
         $paginator = $query->orderBy($sortBy, $sortOrder)
             ->orderBy('id')
