@@ -239,7 +239,7 @@ class SpmbCbtAdminController extends Controller
 
     public function listUjian(Request $request): JsonResponse
     {
-        Gate::authorize('spmb.cbt.read');
+        $this->authorizeRekapRead();
 
         $filters = [
             'search' => $request->input('search'),
@@ -404,6 +404,8 @@ class SpmbCbtAdminController extends Controller
             'filters' => [
                 'search' => $filters['search'] ?? null,
                 'has_attempt' => $filters['has_attempt'] ?? null,
+                'is_invited' => $filters['is_invited'] ?? null,
+                'status' => $filters['status'] ?? null,
                 'sort_by' => $filters['sort_by'] ?? 'nama_lengkap',
                 'sort_order' => $filters['sort_order'] ?? 'asc',
             ],
@@ -447,7 +449,7 @@ class SpmbCbtAdminController extends Controller
 
     public function rekapHasil(Request $request): JsonResponse
     {
-        Gate::authorize('spmb.cbt.read');
+        $this->authorizeRekapRead();
 
         $filters = [
             'cbt_ujian_id' => $request->input('cbt_ujian_id'),
@@ -517,7 +519,7 @@ class SpmbCbtAdminController extends Controller
 
     public function exportRekap(Request $request): StreamedResponse
     {
-        Gate::authorize('spmb.cbt.read');
+        $this->authorizeRekapRead();
 
         $filters = [
             'cbt_ujian_id' => $request->input('cbt_ujian_id'),
@@ -533,5 +535,12 @@ class SpmbCbtAdminController extends Controller
         $format = $request->input('format', 'xlsx');
 
         return $this->rekapService->exportRekap($filters, (int) $request->user()->id, (string) $format);
+    }
+
+    private function authorizeRekapRead(): void
+    {
+        if (! Gate::any(['spmb.cbt.read', 'spmb.laporan.read'])) {
+            Gate::authorize('spmb.cbt.read');
+        }
     }
 }

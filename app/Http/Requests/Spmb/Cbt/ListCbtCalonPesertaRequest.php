@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Spmb\Cbt;
 
+use App\Models\Spmb\PendaftaranCalonMhs;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class ListCbtCalonPesertaRequest extends FormRequest
 {
@@ -16,6 +18,8 @@ class ListCbtCalonPesertaRequest extends FormRequest
         return [
             'search' => ['nullable', 'string', 'max:100'],
             'has_attempt' => ['nullable', 'boolean'],
+            'is_invited' => ['nullable', 'boolean'],
+            'status' => ['nullable', 'string', Rule::in(PendaftaranCalonMhs::STATUSES)],
             'sort_by' => ['nullable', 'string', 'in:no_pendaftaran,nama_lengkap,status,created_at'],
             'sort_order' => ['nullable', 'string', 'in:asc,desc'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],

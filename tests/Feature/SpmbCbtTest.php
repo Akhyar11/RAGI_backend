@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\AuditLog;
+use App\Models\Menu;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Siakad\ProgramStudi;
@@ -11,7 +11,6 @@ use App\Models\Spmb\CbtAttempt;
 use App\Models\Spmb\CbtKategori;
 use App\Models\Spmb\CbtPeserta;
 use App\Models\Spmb\CbtSoal;
-use App\Models\Spmb\CbtSoalOpsi;
 use App\Models\Spmb\CbtUjian;
 use App\Models\Spmb\GelombangPenerimaan;
 use App\Models\Spmb\JalurMasuk;
@@ -26,15 +25,25 @@ class SpmbCbtTest extends TestCase
     use RefreshDatabase;
 
     protected User $adminSpmb;
+
     protected User $readerUser;
+
     protected User $outsiderUser;
+
     protected User $camabaA;
+
     protected User $camabaB;
+
     protected PendaftaranCalonMhs $pendaftaranA;
+
     protected PendaftaranCalonMhs $pendaftaranB;
+
     protected GelombangPenerimaan $gelombang;
+
     protected JalurMasuk $jalur;
+
     protected ProgramStudi $prodi;
+
     protected TahunAkademik $tahunAkademik;
 
     protected function setUp(): void
@@ -56,7 +65,7 @@ class SpmbCbtTest extends TestCase
 
         $roleReader = Role::firstOrCreate(['slug' => 'auditor_spmb'], ['name' => 'Auditor SPMB']);
         $roleReader->permissions()->syncWithoutDetaching([$permRead->id]);
-        $spmbMenuIds = \App\Models\Menu::where('url', 'like', '/spmb%')->pluck('id');
+        $spmbMenuIds = Menu::where('url', 'like', '/spmb%')->pluck('id');
         if ($spmbMenuIds->isNotEmpty()) {
             $roleReader->menus()->syncWithoutDetaching($spmbMenuIds);
         }
@@ -140,6 +149,27 @@ class SpmbCbtTest extends TestCase
         $this->postJson('/api/spmb/cbt/kategori', ['kode' => 'TPA', 'nama' => 'Tes Potensi Akademik'])
             ->assertStatus(201)
             ->assertJsonPath('data.nama', 'Tes Potensi Akademik');
+    }
+
+    public function test_report_permission_reads_rekap_without_access_to_bank_soal(): void
+    {
+        $permission = Permission::firstOrCreate(
+            ['slug' => 'spmb.laporan.read'],
+            ['name' => 'Lihat Laporan SPMB', 'module' => 'spmb', 'action' => 'read']
+        );
+        $role = Role::firstOrCreate(['slug' => 'report_reader'], ['name' => 'Pembaca Laporan']);
+        $role->permissions()->syncWithoutDetaching([$permission->id]);
+        $role->menus()->syncWithoutDetaching(
+            Menu::where('url', 'like', '/spmb%')->pluck('id')
+        );
+        $reportUser = User::factory()->create(['username' => 'report.cbt', 'email' => 'report.cbt@test.ac.id']);
+        $reportUser->roles()->syncWithoutDetaching([$role->id]);
+
+        Passport::actingAs($reportUser);
+
+        $this->getJson('/api/spmb/cbt/rekap')->assertStatus(200);
+        $this->getJson('/api/spmb/cbt/ujian')->assertStatus(200);
+        $this->getJson('/api/spmb/cbt/soal')->assertStatus(403);
     }
 
     public function test_ujian_rejects_unknown_registration_status_requirement(): void
@@ -266,7 +296,7 @@ class SpmbCbtTest extends TestCase
                     ['id', 'no_pendaftaran', 'nama_lengkap', 'has_attempt', 'is_invited'],
                 ],
                 'meta' => ['current_page', 'per_page', 'total', 'last_page', 'from', 'to'],
-                'filters' => ['search', 'has_attempt', 'sort_by', 'sort_order'],
+                'filters' => ['search', 'has_attempt', 'is_invited', 'status', 'sort_by', 'sort_order'],
             ])
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $this->pendaftaranA->id)
@@ -281,6 +311,16 @@ class SpmbCbtTest extends TestCase
             ->assertJsonPath('data.0.is_invited', false)
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('meta.per_page', 1);
+
+        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?is_invited=1")
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $this->pendaftaranA->id);
+
+        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?status=verified&is_invited=0")
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $this->pendaftaranB->id);
 
         $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?per_page=1&page=2")
             ->assertStatus(200)

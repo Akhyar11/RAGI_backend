@@ -250,6 +250,18 @@ class SpmbCbtUjianService
             $query->{$hasAttempt ? 'whereHas' : 'whereDoesntHave'}('cbtAttempts');
         }
 
+        if (array_key_exists('is_invited', $filters) && $filters['is_invited'] !== null && $filters['is_invited'] !== '') {
+            $isInvited = filter_var($filters['is_invited'], FILTER_VALIDATE_BOOLEAN);
+            $query->{$isInvited ? 'whereHas' : 'whereDoesntHave'}(
+                'cbtUndangan',
+                fn (Builder $builder) => $builder->where('cbt_ujian_id', $ujian->id)
+            );
+        }
+
+        if (! empty($filters['status'])) {
+            $query->where('status', (string) $filters['status']);
+        }
+
         $paginator = $query->orderBy($sortBy, $sortOrder)
             ->orderBy('id')
             ->paginate($perPage);
@@ -381,9 +393,9 @@ class SpmbCbtUjianService
 
     private function generateKodeUjian(): string
     {
-        $prefix = 'CBT-' . date('Ym') . '-';
+        $prefix = 'CBT-'.date('Ym').'-';
         do {
-            $kode = $prefix . strtoupper(Str::random(4));
+            $kode = $prefix.strtoupper(Str::random(4));
         } while (CbtUjian::withTrashed()->where('kode_ujian', $kode)->exists());
 
         return $kode;

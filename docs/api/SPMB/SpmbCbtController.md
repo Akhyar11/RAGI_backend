@@ -22,7 +22,7 @@
 | POST | `/api/spmb/cbt/soal/{soalId}/opsi` | Tambah opsi soal CBT | ✅ `spmb.cbt.manage` |
 | PUT | `/api/spmb/cbt/soal/{soalId}/opsi/{opsiId}` | Perbarui opsi soal CBT | ✅ `spmb.cbt.manage` |
 | DELETE | `/api/spmb/cbt/soal/{soalId}/opsi/{opsiId}` | Hapus opsi soal CBT | ✅ `spmb.cbt.manage` |
-| GET | `/api/spmb/cbt/ujian` | Daftar periode ujian CBT | ✅ `spmb.cbt.read` |
+| GET | `/api/spmb/cbt/ujian` | Daftar periode ujian CBT (juga dipakai filter rekap) | ✅ `spmb.cbt.read` / `spmb.laporan.read` |
 | POST | `/api/spmb/cbt/ujian` | Buat periode ujian CBT baru | ✅ `spmb.cbt.manage` |
 | GET | `/api/spmb/cbt/ujian/{id}` | Detail periode ujian CBT | ✅ `spmb.cbt.read` |
 | PUT | `/api/spmb/cbt/ujian/{id}` | Perbarui periode ujian CBT | ✅ `spmb.cbt.manage` |
@@ -33,8 +33,8 @@
 | GET | `/api/spmb/cbt/ujian/{id}/calon-peserta` | Daftar pendaftar sesuai scope periode, status attempt lintas periode, dan status undangan | ✅ `spmb.cbt.read` |
 | POST | `/api/spmb/cbt/ujian/{id}/peserta` | Undang pendaftar ke periode CBT | ✅ `spmb.cbt.manage` |
 | DELETE | `/api/spmb/cbt/ujian/{id}/peserta/{pendaftaranId}` | Hapus undangan peserta | ✅ `spmb.cbt.manage` |
-| GET | `/api/spmb/cbt/rekap` | Rekap hasil CBT per periode + statistik kategori & rekomendasi | ✅ `spmb.cbt.read` |
-| GET | `/api/spmb/cbt/rekap/export` | Ekspor rekap hasil CBT (XLSX/CSV) + Audit Log | ✅ `spmb.cbt.read` |
+| GET | `/api/spmb/cbt/rekap` | Rekap hasil CBT per periode + statistik kategori & rekomendasi | ✅ `spmb.cbt.read` / `spmb.laporan.read` |
+| GET | `/api/spmb/cbt/rekap/export` | Ekspor rekap hasil CBT (XLSX/CSV) + Audit Log | ✅ `spmb.cbt.read` / `spmb.laporan.read` |
 | GET | `/api/spmb/cbt/attempt/{attemptId}/evaluasi` | Detail lembar jawaban peserta untuk evaluasi | ✅ `spmb.cbt.read` |
 | PATCH | `/api/spmb/cbt/attempt/{attemptId}/evaluasi` | Simpan koreksi manual uraian & rekomendasi kelayakan | ✅ `spmb.cbt.manage` |
 | GET | `/api/spmb/cbt/saya` | Daftar ujian CBT eligible bagi calon mahasiswa terautentikasi | ✅ Calon Mhs (`PendaftaranCalonMhs` milik user) |
@@ -62,6 +62,8 @@
 |---|---|---|---|---|
 | `search` | string | ❌ | — | Cari berdasarkan nama atau nomor pendaftaran |
 | `has_attempt` | boolean | ❌ | — | `true`/`1` untuk pernah CBT, `false`/`0` untuk belum pernah CBT |
+| `is_invited` | boolean | ❌ | — | `true`/`1` untuk sudah diundang pada periode ini, `false`/`0` untuk belum diundang |
+| `status` | string | ❌ | — | Filter status pendaftaran: `draft`, `submitted`, `verified`, `lulus_administrasi`, `gagal_administrasi`, `mahasiswa_baru` |
 | `sort_by` | string | ❌ | `nama_lengkap` | Kolom: `no_pendaftaran`, `nama_lengkap`, `status`, `created_at` |
 | `sort_order` | string | ❌ | `asc` | Arah urutan: `asc` atau `desc` |
 | `per_page` | integer | ❌ | `15` | Jumlah data per halaman, maksimum `100` |
@@ -131,4 +133,5 @@
 - **Status Pendaftaran**: `syarat_status_pendaftaran` hanya menerima `draft`, `submitted`, `verified`, `lulus_administrasi`, `gagal_administrasi`, atau `mahasiswa_baru`; nilai lain menghasilkan HTTP `422`.
 - **URL Gambar**: Respons soal/opsi menyertakan `gambar_url` dari `FileStorageService`; file privat menggunakan signed URL sementara.
 - **Pemisahan Peran**: Admin/Staff tanpa pendaftaran tidak pernah dibuatkan profil calon mahasiswa atau role akademik secara otomatis.
+- **Laporan Read-Only**: `spmb.laporan.read` dapat membaca dan mengekspor rekap, tetapi tidak membuka bank soal atau detail lembar jawaban CBT.
 - **Audit Log**: Perubahan data bank soal, periode ujian, peserta, evaluasi, dan aktivitas ekspor rekap (`action: export`) dicatat ke `audit_logs`.
