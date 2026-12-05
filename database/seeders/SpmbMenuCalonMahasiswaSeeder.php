@@ -53,6 +53,7 @@ class SpmbMenuCalonMahasiswaSeeder extends Seeder
             ['name' => 'Biodata Pendaftaran', 'url' => '/spmb/pendaftaran/biodata', 'icon' => 'FaUser', 'order_index' => 3],
             ['name' => 'Daftar Ulang', 'url' => '/spmb/daftar-ulang', 'icon' => 'FaClipboardCheck', 'order_index' => 4],
             ['name' => 'Pembayaran SPMB', 'url' => '/spmb/pembayaran', 'icon' => 'FaCreditCard', 'order_index' => 5],
+            ['name' => 'Ujian CBT', 'url' => '/spmb/cbt', 'icon' => 'FaLaptopCode', 'order_index' => 6],
         ];
 
         $menuIds = [$root->id];

@@ -267,6 +267,8 @@ class PermissionSeeder extends Seeder
             ['name' => 'Hapus Potongan Calon', 'slug' => 'spmb.potongan.delete', 'module' => 'spmb', 'action' => 'delete', 'description' => 'Menghapus potongan biaya kustom per calon mahasiswa'],
             ['name' => 'Lihat Hasil Seleksi', 'slug' => 'spmb.seleksi.read', 'module' => 'spmb', 'action' => 'read', 'description' => 'Melihat hasil seleksi/kelulusan calon mahasiswa'],
             ['name' => 'Tetapkan Hasil Seleksi', 'slug' => 'spmb.seleksi.update', 'module' => 'spmb', 'action' => 'update', 'description' => 'Menetapkan hasil seleksi/kelulusan calon mahasiswa'],
+            ['name' => 'Lihat Ujian & Rekap CBT', 'slug' => 'spmb.cbt.read', 'module' => 'spmb', 'action' => 'read', 'description' => 'Melihat jadwal ujian CBT SPMB dan rekap hasil peserta'],
+            ['name' => 'Kelola Bank Soal & Jadwal CBT', 'slug' => 'spmb.cbt.manage', 'module' => 'spmb', 'action' => 'update', 'description' => 'Mengelola kategori, bank soal, periode ujian CBT, dan evaluasi peserta'],
 
             // ── MODUL SIAKAD (GRANULAR LEVEL PERMISSION) ──────────
             ['name' => 'Lihat Dashboard Akademik', 'slug' => 'siakad.dashboard.read', 'module' => 'siakad', 'action' => 'read', 'description' => 'Melihat dashboard akademik sesuai role'],
@@ -738,6 +740,8 @@ class PermissionSeeder extends Seeder
                 'spmb.potongan.delete',
                 'spmb.seleksi.read',
                 'spmb.seleksi.update',
+                'spmb.cbt.read',
+                'spmb.cbt.manage',
             ];
             $perms = Permission::whereIn('slug', $adminSpmbSlugs)->get();
             foreach ($perms as $p) {

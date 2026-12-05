@@ -5,9 +5,10 @@ namespace App\Models\Spmb;
 use App\Models\Arsip\RequestNomorSurat;
 use App\Models\User;
 use App\Services\Storage\FileStorageService;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class PendaftaranCalonMhs extends Model
@@ -26,6 +27,15 @@ class PendaftaranCalonMhs extends Model
     public const STATUS_GAGAL_ADMINISTRASI = 'gagal_administrasi';
 
     public const STATUS_MAHASISWA_BARU = 'mahasiswa_baru';
+
+    public const STATUSES = [
+        self::STATUS_DRAFT,
+        self::STATUS_SUBMITTED,
+        self::STATUS_VERIFIED,
+        self::STATUS_LULUS_ADMINISTRASI,
+        self::STATUS_GAGAL_ADMINISTRASI,
+        self::STATUS_MAHASISWA_BARU,
+    ];
 
     // ── Nilai status pembayaran ──────────────────────────────────────
     public const STATUS_PEMBAYARAN_BELUM = 'belum_bayar';
@@ -127,6 +137,8 @@ class PendaftaranCalonMhs extends Model
         'nilai_rata_rapor' => 'decimal:2',
         'kelompok_ukt' => 'integer',
         'data_import' => 'array',
+        'has_attempt' => 'boolean',
+        'is_invited' => 'boolean',
     ];
 
     protected $appends = [
@@ -304,6 +316,16 @@ class PendaftaranCalonMhs extends Model
     public function pesertaUjianSpmb()
     {
         return $this->hasMany(PesertaUjianSpmb::class, 'pendaftaran_id');
+    }
+
+    public function cbtAttempts(): HasMany
+    {
+        return $this->hasMany(CbtAttempt::class, 'pendaftaran_id');
+    }
+
+    public function cbtUndangan(): HasMany
+    {
+        return $this->hasMany(CbtPeserta::class, 'pendaftaran_id');
     }
 
     public function jawabanKuesionerSpmb()

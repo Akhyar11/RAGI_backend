@@ -1,0 +1,25 @@
+<?php
+
+namespace App\Http\Requests\Spmb\Cbt;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+class ListCbtCalonPesertaRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return (bool) $this->user()?->hasPermission('spmb.cbt.read');
+    }
+
+    public function rules(): array
+    {
+        return [
+            'search' => ['nullable', 'string', 'max:100'],
+            'has_attempt' => ['nullable', 'boolean'],
+            'sort_by' => ['nullable', 'string', 'in:no_pendaftaran,nama_lengkap,status,created_at'],
+            'sort_order' => ['nullable', 'string', 'in:asc,desc'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ];
+    }
+}

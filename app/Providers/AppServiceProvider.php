@@ -83,7 +83,19 @@ class AppServiceProvider extends ServiceProvider
         \App\Models\Spmb\PayoutReferral::observe(\App\Observers\Spmb\PayoutReferralObserver::class);
         \App\Models\Spmb\KomponenBiayaRoleReward::observe(\App\Observers\Spmb\KomponenBiayaRoleRewardObserver::class);
         \App\Models\Spmb\PotonganCalon::observe(\App\Observers\Spmb\PotonganCalonObserver::class);
+        \App\Models\Spmb\CbtKategori::observe(\App\Observers\Spmb\SpmbCbtAuditObserver::class);
+        \App\Models\Spmb\CbtSoal::observe(\App\Observers\Spmb\SpmbCbtAuditObserver::class);
+        \App\Models\Spmb\CbtSoalOpsi::observe(\App\Observers\Spmb\SpmbCbtAuditObserver::class);
+        \App\Models\Spmb\CbtUjian::observe(\App\Observers\Spmb\SpmbCbtAuditObserver::class);
+        \App\Models\Spmb\CbtUjianSoal::observe(\App\Observers\Spmb\SpmbCbtAuditObserver::class);
+        \App\Models\Spmb\CbtPeserta::observe(\App\Observers\Spmb\SpmbCbtAuditObserver::class);
+        \App\Models\Spmb\CbtAttempt::observe(\App\Observers\Spmb\SpmbCbtAuditObserver::class);
+        \App\Models\Spmb\CbtJawaban::observe(\App\Observers\Spmb\SpmbCbtAuditObserver::class);
 
+        Gate::policy(
+            \App\Models\Spmb\CbtAttempt::class,
+            \App\Policies\Spmb\CbtAttemptPolicy::class
+        );
         \Illuminate\Support\Facades\Gate::policy(
             \App\Models\Spmb\PayoutReferral::class,
             \App\Policies\Spmb\PayoutReferralPolicy::class
