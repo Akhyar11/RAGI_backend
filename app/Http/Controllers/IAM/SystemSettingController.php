@@ -134,6 +134,7 @@ class SystemSettingController extends Controller
         }
 
         $defaultBranding = [
+            'system_title'          => (string) SystemSetting::get('system_title', 'SSO Campus'),
             'system_logo_url'       => $this->freshBrandingUrl('system_logo_url', 'system_logo_path'),
             'login_banner_url'      => $this->freshBrandingUrl('login_banner_url'),
             'login_banner_title'    => (string) SystemSetting::get('login_banner_title', 'SSO Campus'),
@@ -146,7 +147,9 @@ class SystemSettingController extends Controller
                     'id'          => null,
                     'key'         => $key,
                     'value'       => (string) $val,
-                    'description' => 'Konfigurasi visual & banner foto halaman autentikasi/login',
+                    'description' => $key === 'system_title'
+                        ? 'Nama website yang ditampilkan sebagai identitas sistem'
+                        : 'Konfigurasi visual & banner foto halaman autentikasi/login',
                 ];
             }
         }
@@ -406,6 +409,7 @@ class SystemSettingController extends Controller
         return response()->json([
             'status' => 'success',
             'data'   => [
+                'system_title'          => (string) SystemSetting::get('system_title', 'SSO Campus'),
                 'system_logo_url'       => $this->freshBrandingUrl('system_logo_url', 'system_logo_path'),
                 'login_banner_url'      => $this->freshBrandingUrl('login_banner_url'),
                 'login_banner_title'    => (string) SystemSetting::get('login_banner_title', 'SSO Campus'),

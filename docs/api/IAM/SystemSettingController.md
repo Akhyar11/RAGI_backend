@@ -3,7 +3,7 @@
 > **Modul**: IAM  
 > **Base URL**: `/api/admin/system-settings`  
 > **Autentikasi**: Bearer Token (Passport)
-> **Dibuat/Diperbarui**: 2026-11-24 (menambah `lms_presensi_geofence_wajib`, rotasi token default 30 detik, dan jendela presensi)
+> **Dibuat/Diperbarui**: 2026-12-07 (menambahkan konfigurasi nama website pada branding publik)
 
 Dokumentasi API untuk pengelolaan konfigurasi sistem terpusat (System Settings), mencakup konfigurasi SMTP Mailer, Cloudflare R2 Object Storage, Neo Feeder PDDikti, LMS & Absensi Perkuliahan, pembatasan peran akun (Restricted Roles), serta mapping penerima admin SPMB. Baca/simpan pengaturan dan opsi akun admin SPMB memerlukan kewenangan IAM `iam.settings.update` (termasuk akses superadmin melalui Gate). Akses pengelola role untuk request yang hanya memperbarui `restricted_role_ids` tetap mengikuti policy role yang sudah ada.
 
@@ -18,7 +18,7 @@ Dokumentasi API untuk pengelolaan konfigurasi sistem terpusat (System Settings),
 | GET | `/api/admin/system-settings/spmb-admin-options` | Cari akun aktif untuk mapping admin SPMB | ✅ `iam.settings.update` |
 | POST | `/api/admin/system-settings/test-smtp` | Mengirim email uji coba untuk verifikasi konfigurasi SMTP | ✅ Super Admin |
 | POST | `/api/admin/system-settings/test-r2` | Menguji konektivitas baca-tulis ke bucket Cloudflare R2 | ✅ Super Admin |
-| GET | `/api/auth/branding` | Mengambil data publik visual login (banner, judul, slogan) | ❌ Publik (Tanpa Auth) |
+| GET | `/api/auth/branding` | Mengambil nama website, logo, dan branding visual login | ❌ Publik (Tanpa Auth) |
 | POST | `/api/admin/system-settings/upload-logo` | Mengunggah logo sistem ke storage publik | ✅ Admin (`iam.settings.update`) |
 | DELETE | `/api/admin/system-settings/logo` | Menghapus logo sistem dan berkas publiknya | ✅ Admin (`iam.settings.update`) |
 | POST | `/api/admin/system-settings/upload-banner` | Mengunggah foto banner login ke storage publik | ✅ Admin (`iam.settings.update`) |
@@ -59,7 +59,7 @@ Pencarian server untuk pilihan akun pada mapping admin SPMB. Headers wajib: `Aut
 
 Respons merupakan dictionary konfigurasi, bukan list terpaginasikan. Key `spmb_admin_notification_user_ids` selalu tersedia dengan default `value: "[]"`. Field `users` menyediakan label pilihan tersimpan, termasuk akun yang kemudian nonaktif. Tidak mengembalikan password atau token akun penerima.
 
-> Mengambil daftar seluruh pengaturan sistem yang tersimpan di database beserta nilai bawaan sistem (SMTP, R2, Neo Feeder, Google Workspace, dan LMS).
+> Mengambil daftar seluruh pengaturan sistem yang tersimpan di database beserta nilai bawaan sistem (SMTP, R2, Neo Feeder, Google Workspace, LMS, dan branding website).
 
 ### Headers
 
@@ -75,6 +75,12 @@ Respons merupakan dictionary konfigurasi, bukan list terpaginasikan. Key `spmb_a
 {
     "status": "success",
     "data": {
+        "system_title": {
+            "id": null,
+            "key": "system_title",
+            "value": "SSO Campus",
+            "description": "Nama website yang ditampilkan sebagai identitas sistem"
+        },
         "mail_mailer": {
             "id": 1,
             "key": "mail_mailer",
@@ -203,6 +209,12 @@ Untuk mapping admin SPMB, kirim satu item `settings` dengan `key: "spmb_admin_no
 
 ```json
 {"settings":[{"key":"spmb_admin_notification_user_ids","value":"[12,34]"}]}
+```
+
+Untuk mengganti identitas website, kirim `system_title` sebagai teks. Nilai ini digunakan pada judul tab browser, halaman autentikasi, dan nama aplikasi di sidebar:
+
+```json
+{"settings":[{"key":"system_title","value":"Universitas Contoh"}]}
 ```
 
 - Setiap ID harus integer positif dan menunjuk akun `core_users` yang aktif. Tidak ada pemilihan penerima berdasarkan nama role, email tertentu, atau inferensi permission SPMB.
@@ -385,7 +397,7 @@ Contoh error mapping:
 
 ## 5. [GET] /api/auth/branding
 
-> Mengambil konfigurasi publik logo sistem dan branding visual login. Endpoint ini dapat diakses tanpa autentikasi agar halaman autentikasi dan layout utama dapat menampilkan identitas sistem.
+> Mengambil nama website, logo sistem, dan branding visual login. Endpoint ini dapat diakses tanpa autentikasi agar halaman autentikasi dan layout utama dapat menampilkan identitas sistem.
 
 ### Headers
 
@@ -400,6 +412,7 @@ Contoh error mapping:
 {
     "status": "success",
     "data": {
+        "system_title": "Universitas Contoh",
         "system_logo_url": "https://cdn.example.test/branding/logos/2026/11/logo-uuid.png",
         "login_banner_url": "http://localhost:8000/storage/branding/banners/2026/10/banner-uuid.jpg",
         "login_banner_title": "SSO Campus",

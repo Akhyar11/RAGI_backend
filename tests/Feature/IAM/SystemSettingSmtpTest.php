@@ -47,6 +47,7 @@ class SystemSettingSmtpTest extends TestCase
 
         $response->assertStatus(200)
             ->assertJsonPath('status', 'success')
+            ->assertJsonPath('data.system_title.value', 'SSO Campus')
             ->assertJsonStructure([
                 'data' => [
                     'mail_host',
@@ -57,6 +58,25 @@ class SystemSettingSmtpTest extends TestCase
                     'mail_from_name',
                 ],
             ]);
+    }
+
+    public function test_system_title_can_be_saved_and_is_returned_by_public_branding(): void
+    {
+        $this->postJson('/api/admin/system-settings', [
+            'settings' => [
+                ['key' => 'system_title', 'value' => 'Universitas Contoh'],
+            ],
+        ])->assertStatus(200)
+            ->assertJsonPath('status', 'success');
+
+        $this->assertDatabaseHas('core_system_settings', [
+            'key' => 'system_title',
+            'value' => 'Universitas Contoh',
+        ]);
+
+        $this->getJson('/api/auth/branding')
+            ->assertStatus(200)
+            ->assertJsonPath('data.system_title', 'Universitas Contoh');
     }
 
     public function test_admin_can_update_smtp_settings(): void
