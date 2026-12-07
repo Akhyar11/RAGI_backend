@@ -10,14 +10,60 @@ use App\Models\Sippm\PeriodeHibah;
 
 class MasterSippmController extends Controller
 {
-    public function indexSkema()
+    public function indexSkema(Request $request)
     {
-        Gate::authorize('sippm.skema.read');
+        abort_unless(
+            Gate::any(['sippm.skema.read', 'sippm.proposal.read']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat daftar skema.'
+        );
 
-        $skema = SkemaKegiatan::orderBy('created_at', 'desc')->get();
+        $query = SkemaKegiatan::query();
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('nama', 'like', "%{$search}%")
+                  ->orWhere('kode', 'like', "%{$search}%");
+            });
+        }
+
+        $tipe = $request->input('tipe') ?: $request->input('jenis_kegiatan');
+        if ($tipe && $tipe !== 'all') {
+            $query->where('tipe', $tipe);
+        }
+
+        if ($request->filled('sumber_dana') && $request->input('sumber_dana') !== 'all') {
+            $query->where('sumber_dana', $request->input('sumber_dana'));
+        }
+
+        if ($request->has('is_active') && $request->input('is_active') !== '' && $request->input('is_active') !== 'all') {
+            $query->where('is_active', filter_var($request->input('is_active'), FILTER_VALIDATE_BOOLEAN));
+        }
+
+        $allowedSort = ['created_at', 'nama', 'kode', 'tipe', 'maksimal_anggaran'];
+        $requestedSort = $request->input('sort_by') ?? $request->input('orderBy') ?? 'created_at';
+        $sortMap = ['nama_skema' => 'nama', 'kode_skema' => 'kode', 'jenis_kegiatan' => 'tipe', 'maksimal_dana' => 'maksimal_anggaran'];
+        $mappedSort = $sortMap[$requestedSort] ?? $requestedSort;
+        $sortBy = in_array($mappedSort, $allowedSort, true) ? $mappedSort : 'created_at';
+        $rawDir = strtolower((string) ($request->input('sort_order') ?? $request->input('orderDir') ?? 'desc'));
+        $sortDir = $rawDir === 'asc' ? 'asc' : 'desc';
+
+        $perPage = min(100, max(1, (int) ($request->input('per_page') ?? $request->input('limit') ?? 15)));
+        $paginator = $query->orderBy($sortBy, $sortDir)->paginate($perPage);
+
         return response()->json([
             'status' => 'success',
-            'data' => $skema,
+            'message' => 'Daftar skema kegiatan berhasil diambil.',
+            'data' => $paginator->items(),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'last_page' => $paginator->lastPage(),
+                'from' => $paginator->firstItem(),
+                'to' => $paginator->lastItem(),
+            ],
         ]);
     }
 
@@ -57,17 +103,45 @@ class MasterSippmController extends Controller
         ], 201);
     }
 
-    public function indexPeriode()
+    public function indexPeriode(Request $request)
     {
-        Gate::authorize('sippm.periode.read');
+        abort_unless(
+            Gate::any(['sippm.periode.read', 'sippm.proposal.read']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat daftar periode hibah.'
+        );
 
-        $periode = PeriodeHibah::orderBy('tahun_anggaran', 'desc')
+        $query = PeriodeHibah::query();
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('nama_gelombang', 'like', "%{$search}%")
+                  ->orWhere('tahun_anggaran', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->has('is_active') && $request->input('is_active') !== '' && $request->input('is_active') !== 'all') {
+            $query->where('is_active', filter_var($request->input('is_active'), FILTER_VALIDATE_BOOLEAN));
+        }
+
+        $perPage = min(100, max(1, (int) ($request->input('per_page') ?? $request->input('limit') ?? 15)));
+        $paginator = $query->orderBy('tahun_anggaran', 'desc')
             ->orderBy('created_at', 'desc')
-            ->get();
+            ->paginate($perPage);
 
         return response()->json([
             'status' => 'success',
-            'data' => $periode,
+            'message' => 'Daftar periode hibah berhasil diambil.',
+            'data' => $paginator->items(),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'last_page' => $paginator->lastPage(),
+                'from' => $paginator->firstItem(),
+                'to' => $paginator->lastItem(),
+            ],
         ]);
     }
 

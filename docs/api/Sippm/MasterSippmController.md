@@ -4,7 +4,7 @@
 > **Base URL**: `/api/sippm`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-11-11  
-> **Diperbarui**: 2026-11-11  
+> **Diperbarui**: 2026-12-07  
 
 ## Daftar Endpoint
 
@@ -34,13 +34,23 @@
 
 ### Query Parameters
 
-Tidak membutuhkan query parameter (mengembalikan seluruh daftar master skema untuk opsi dropdown).
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `search` | string | ❌ | — | Cari nama atau kode skema |
+| `tipe` | string | ❌ | — | Filter `penelitian` / `pengabdian` |
+| `sumber_dana` | string | ❌ | — | Filter sumber dana |
+| `is_active` | boolean | ❌ | — | Filter status aktif |
+| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan (`created_at`, `nama`, `kode`, `tipe`, `maksimal_anggaran`) |
+| `sort_order` | string | ❌ | `desc` | Arah urutan (`asc` / `desc`) |
+| `per_page` | integer | ❌ | `15` | Jumlah item per halaman |
+| `page` | integer | ❌ | `1` | Nomor halaman |
 
 ### Response Sukses (200 OK)
 
 ```json
 {
   "status": "success",
+  "message": "Daftar skema kegiatan berhasil diambil.",
   "data": [
     {
       "id": 1,
@@ -54,7 +64,13 @@ Tidak membutuhkan query parameter (mengembalikan seluruh daftar master skema unt
       "created_at": "2026-11-11T08:00:00.000000Z",
       "updated_at": "2026-11-11T08:00:00.000000Z"
     }
-  ]
+  ],
+  "meta": {
+    "current_page": 1,
+    "per_page": 15,
+    "total": 1,
+    "last_page": 1
+  }
 }
 ```
 
@@ -351,13 +367,21 @@ Tidak membutuhkan query parameter (mengembalikan seluruh daftar master skema unt
 
 ### Query Parameters
 
-Tidak membutuhkan query parameter (mengembalikan seluruh daftar gelombang periode untuk opsi pilihan).
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `search` | string | ❌ | — | Cari nama gelombang atau tahun anggaran |
+| `is_active` | boolean | ❌ | — | Filter periode aktif |
+| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan |
+| `sort_order` | string | ❌ | `desc` | Arah urutan (`asc` / `desc`) |
+| `per_page` | integer | ❌ | `15` | Jumlah item per halaman |
+| `page` | integer | ❌ | `1` | Nomor halaman |
 
 ### Response Sukses (200 OK)
 
 ```json
 {
   "status": "success",
+  "message": "Daftar periode hibah berhasil diambil.",
   "data": [
     {
       "id": 1,
@@ -371,7 +395,13 @@ Tidak membutuhkan query parameter (mengembalikan seluruh daftar gelombang period
       "created_at": "2026-11-11T08:00:00.000000Z",
       "updated_at": "2026-11-11T08:00:00.000000Z"
     }
-  ]
+  ],
+  "meta": {
+    "current_page": 1,
+    "per_page": 15,
+    "total": 1,
+    "last_page": 1
+  }
 }
 ```
 

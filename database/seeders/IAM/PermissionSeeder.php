@@ -158,6 +158,10 @@ class PermissionSeeder extends Seeder
             ['name' => 'Lihat Portofolio Luaran', 'slug' => 'sippm.luaran.read', 'module' => 'sippm', 'action' => 'read', 'description' => 'Melihat registry publikasi & HKI'],
             ['name' => 'Registrasi Luaran Baru', 'slug' => 'sippm.luaran.create', 'module' => 'sippm', 'action' => 'create', 'description' => 'Mendaftarkan artikel ilmiah atau HKI/paten baru'],
             ['name' => 'Verifikasi Luaran Riset', 'slug' => 'sippm.luaran.verify', 'module' => 'sippm', 'action' => 'update', 'description' => 'Memverifikasi keabsahan publikasi & HKI'],
+            ['name' => 'Lihat Master Referensi SIPPM', 'slug' => 'sippm.master.read', 'module' => 'sippm', 'action' => 'read', 'description' => 'Melihat master referensi mitra, luaran, sumber dana, & template'],
+            ['name' => 'Tambah Master Referensi SIPPM', 'slug' => 'sippm.master.create', 'module' => 'sippm', 'action' => 'create', 'description' => 'Menambah master referensi mitra, luaran, sumber dana, & template'],
+            ['name' => 'Ubah Master Referensi SIPPM', 'slug' => 'sippm.master.update', 'module' => 'sippm', 'action' => 'update', 'description' => 'Mengubah master referensi mitra, luaran, sumber dana, & template'],
+            ['name' => 'Hapus Master Referensi SIPPM', 'slug' => 'sippm.master.delete', 'module' => 'sippm', 'action' => 'delete', 'description' => 'Menghapus master referensi mitra, luaran, sumber dana, & template'],
 
             // ── MODUL SPMB ────────────────────────────────────────
             ['name' => 'Lihat Dashboard SPMB', 'slug' => 'spmb.dashboard.read', 'module' => 'spmb', 'action' => 'read', 'description' => 'Melihat dashboard & pengumuman SPMB'],
@@ -462,7 +466,9 @@ class PermissionSeeder extends Seeder
                 'sikeu.pengajuan.read', 'sikeu.pengajuan.create',
                 // SIPPM mandiri
                 'sippm.dashboard.read',
-                'sippm.proposal.read', 'sippm.proposal.create', 'sippm.proposal.update', 'sippm.proposal.submit',
+                'sippm.periode.read', 'sippm.skema.read', 'sippm.master.read',
+                'sippm.proposal.read', 'sippm.proposal.create', 'sippm.proposal.update', 'sippm.proposal.delete', 'sippm.proposal.submit',
+                'sippm.kontrak.read', 'sippm.kontrak.update', 'sippm.pengumuman.read',
                 // ARSIP (kop surat resmi untuk cetak dokumen & surat)
                 'arsip.kop_surat.read',
             ];
@@ -558,6 +564,23 @@ class PermissionSeeder extends Seeder
             $sippmPerms = Permission::where('module', 'sippm')->get();
             foreach ($sippmPerms as $p) {
                 RolePermission::firstOrCreate(['role_id' => $adminLppmRole->id, 'permission_id' => $p->id]);
+            }
+        }
+
+        // 6b. Admin SIPPM Prodi
+        $adminSippmProdiRole = Role::where('slug', 'admin_sippm_prodi')->first();
+        if ($adminSippmProdiRole) {
+            $prodiSippmSlugs = [
+                'sippm.dashboard.read',
+                'sippm.proposal.read', 'sippm.proposal.create', 'sippm.proposal.update', 'sippm.proposal.delete', 'sippm.proposal.submit',
+                'sippm.proposal.finalize', 'sippm.proposal.assign_reviewer',
+                'sippm.reviewer.read', 'sippm.reviewer.evaluate',
+                'sippm.periode.read', 'sippm.skema.read', 'sippm.rubrik.read', 'sippm.master.read',
+                'sippm.luaran.read', 'sippm.kontrak.read', 'sippm.pengumuman.read',
+            ];
+            $perms = Permission::whereIn('slug', $prodiSippmSlugs)->get();
+            foreach ($perms as $p) {
+                RolePermission::firstOrCreate(['role_id' => $adminSippmProdiRole->id, 'permission_id' => $p->id]);
             }
         }
 
