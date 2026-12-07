@@ -33,6 +33,7 @@ class PegawaiService
         'nip' => 'NIP',
         'nidn' => 'NIDN',
         'nuptk' => 'NUPTK',
+        'sister_id_sdm' => 'ID SISTER (id_sdm)',
         'nik' => 'NIK (No. KTP)',
         'nama_lengkap' => 'Nama Lengkap',
         'gelar_depan' => 'Gelar Depan',
@@ -99,6 +100,7 @@ class PegawaiService
                   ->orWhere('nip', 'like', "%{$search}%")
                   ->orWhere('nidn', 'like', "%{$search}%")
                   ->orWhere('nuptk', 'like', "%{$search}%")
+                  ->orWhere('sister_id_sdm', 'like', "%{$search}%")
                   ->orWhere('nik', 'like', "%{$search}%");
             });
         }
@@ -304,6 +306,8 @@ class PegawaiService
                 return $pegawai->nidn ?? '-';
             case 'nuptk':
                 return $pegawai->nuptk ?? '-';
+            case 'sister_id_sdm':
+                return $pegawai->sister_id_sdm ?? '-';
             case 'nik':
                 return $pegawai->nik ?? '-';
             case 'nama_lengkap':

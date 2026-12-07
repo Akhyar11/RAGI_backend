@@ -63,6 +63,7 @@ class UpdatePegawaiRequest extends FormRequest
             'nip' => 'nullable|string|unique:simpeg_pegawai,nip,' . $id,
             'nidn' => 'nullable|string|unique:simpeg_pegawai,nidn,' . $id,
             'nuptk' => 'nullable|string|unique:simpeg_pegawai,nuptk,' . $id,
+            'sister_id_sdm' => 'nullable|string|max:64|unique:simpeg_pegawai,sister_id_sdm,' . $id,
             'nik' => 'nullable|string|unique:simpeg_pegawai,nik,' . $id,
             'nama_lengkap' => 'sometimes|string|max:255',
             'gelar_depan' => 'nullable|string|max:50',

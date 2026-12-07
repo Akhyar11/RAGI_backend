@@ -21,6 +21,7 @@ use App\Services\IAM\SiakadLegacyIntegrationSyncService;
 use App\Services\IAM\SkalaNilaiIntegrationSyncService;
 use App\Services\IAM\SiakadMahasiswaIntegrationSyncService;
 use App\Services\IAM\SikeuIntegrationSyncService;
+use App\Services\IAM\SisterSdmIntegrationSyncService;
 use App\Services\IAM\TahunAkademikIntegrationSyncService;
 use App\Services\Siakad\SiakadLegacyPerkuliahanSyncService;
 use Illuminate\Http\Request;
@@ -118,15 +119,26 @@ class IamApiIntegrationController extends Controller
             ], 422);
         }
 
+        if ($sourceType === 'sister' && !in_array('sister', $integration->supported_sources ?? [], true)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Mode SISTER Web Service tidak didukung untuk integrasi ini.',
+            ], 422);
+        }
+
         $integration->fill([
             'source_type' => $sourceType,
             'url_api' => $connectionManaged ? null : $request->input('url_api', $integration->url_api),
-            'auth_type' => $request->auth_type,
+            'auth_type' => $sourceType === 'sister' ? 'bearer' : $request->auth_type,
             'is_active' => $request->boolean('is_active'),
         ]);
 
-        if ($request->filled('token')) {
-            $integration->token = $request->token;
+        $newCredential = $this->resolveSubmittedCredentialPayload($request, $sourceType);
+        if ($newCredential !== null) {
+            if ($sourceType === 'sister') {
+                app(\App\Services\Sister\SisterApiClientService::class)->parseCredentials($newCredential);
+            }
+            $integration->token = $newCredential;
         }
 
         $integration->save();
@@ -184,6 +196,17 @@ class IamApiIntegrationController extends Controller
                 $sourceSchema['action'] ?? null,
                 $sourceSchema['target_entity'] ?? null
             );
+        }
+
+        if ($requestedSource === 'sister') {
+            if (!in_array('sister', $integration->supported_sources ?? [], true)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Mode SISTER Web Service tidak didukung untuk integrasi ini.',
+                ], 422);
+            }
+
+            return $this->testSisterConnection($request, $integration);
         }
 
         $url = $request->filled('url_api') ? $request->url_api : $integration->url_api;
@@ -337,6 +360,91 @@ class IamApiIntegrationController extends Controller
         }
     }
 
+    private function testSisterConnection(TestApiIntegrationRequest $request, IamApiIntegration $integration): JsonResponse
+    {
+        $startTime = microtime(true);
+        $oldSafeValues = [
+            'last_synced_at' => $integration->last_synced_at?->toISOString(),
+            'last_status' => $integration->last_status,
+        ];
+
+        $url = $request->filled('url_api') ? $request->input('url_api') : $integration->url_api;
+        $submittedCreds = $this->resolveSubmittedCredentialPayload($request, 'sister');
+        $effectiveCreds = $submittedCreds ?? $integration->getDecryptedToken();
+
+        $tempIntegration = new IamApiIntegration([
+            'key' => $integration->key,
+            'source_type' => 'sister',
+            'url_api' => $url,
+            'token' => $effectiveCreds,
+            'auth_type' => 'bearer',
+            'http_method' => $integration->http_method,
+        ]);
+
+        try {
+            $result = app(SisterSdmIntegrationSyncService::class)->testConnection($tempIntegration);
+            $integration->update([
+                'last_synced_at' => now(),
+                'last_status' => 'success',
+            ]);
+            $this->recordIntegrationTestAudit($request, $integration, $oldSafeValues, [
+                'last_synced_at' => $integration->last_synced_at?->toISOString(),
+                'last_status' => 'success',
+                'sdm_count' => $result['sdm_count'] ?? 0,
+            ]);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Tes koneksi Web Service SISTER berhasil.',
+                'data' => [
+                    'http_status' => 200,
+                    'is_success' => true,
+                    'duration_ms' => round((microtime(true) - $startTime) * 1000, 2),
+                    'headers' => [],
+                    'response_sample' => $result,
+                    'expected_schema' => $integration->expected_schema,
+                ],
+            ]);
+        } catch (ApiIntegrationSyncException $exception) {
+            $integration->update([
+                'last_synced_at' => now(),
+                'last_status' => 'failed',
+            ]);
+            $this->recordIntegrationTestAudit($request, $integration, $oldSafeValues, [
+                'last_synced_at' => $integration->last_synced_at?->toISOString(),
+                'last_status' => 'failed',
+            ]);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => $exception->getMessage(),
+            ], $exception->statusCode);
+        }
+    }
+
+    private function resolveSubmittedCredentialPayload(Request $request, string $sourceType): ?string
+    {
+        if ($sourceType === 'sister') {
+            $idPengguna = trim((string) $request->input('sister_id_pengguna', ''));
+            $username = trim((string) $request->input('sister_username', ''));
+            $password = trim((string) $request->input('sister_password', ''));
+
+            if ($idPengguna !== '' && $username !== '' && $password !== '') {
+                return (string) json_encode([
+                    'id_pengguna' => $idPengguna,
+                    'username' => $username,
+                    'password' => $password,
+                ]);
+            }
+        }
+
+        if ($request->filled('token')) {
+            return trim((string) $request->input('token'));
+        }
+
+        return null;
+    }
+
     private function recordIntegrationTestAudit(Request $request, IamApiIntegration $integration, array $oldValues, array $testValues): void
     {
         try {
@@ -463,6 +571,9 @@ class IamApiIntegrationController extends Controller
                     && in_array('pddikti', $integration->supported_sources ?? [], true)
                     && ($integration->source_schemas[$integration->source_type]['target_entity'] ?? null) === 'kurikulum' => $kurikulumSyncService->sync($integration),
                 $integration->module === 'siakad' && in_array('pddikti', $integration->supported_sources ?? [], true) => $mataKuliahSyncService->sync($integration),
+                $integration->module === 'simpeg'
+                    && $integration->source_type === 'sister'
+                    && app(SisterSdmIntegrationSyncService::class)->supports($integration) => app(SisterSdmIntegrationSyncService::class)->sync($integration, $request->boolean('preview')),
                 $integration->module === 'sikeu' => $sikeuSyncService->sync($integration),
                 default => throw new ApiIntegrationSyncException("Aksi sync belum didukung untuk integrasi '{$integration->key}' (modul '{$integration->module}')."),
             };

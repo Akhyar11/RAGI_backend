@@ -55,6 +55,7 @@ class Pegawai extends Model
         'scopus_id',
         'google_scholar_id',
         'orcid_id',
+        'sister_id_sdm',
     ];
 
     protected $casts = [

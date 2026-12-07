@@ -642,6 +642,51 @@ class IamApiIntegrationSeeder extends Seeder
                 'auth_type' => 'bearer',
                 'is_active' => true,
             ],
+            [
+                'key' => 'simpeg_sister_sdm',
+                'name' => 'Sinkronisasi SDM / ID SISTER (SIMPEG)',
+                'module' => 'simpeg',
+                'http_method' => 'GET',
+                'description' => 'Menarik daftar SDM perguruan tinggi (GET /referensi/sdm) dari Web Service SISTER Kemdiktisaintek dan menautkan sister_id_sdm ke simpeg_pegawai secara ketat via NIDN/NUPTK dan kesamaan nama.',
+                'source_type' => 'sister',
+                'supported_sources' => ['sister'],
+                'source_schemas' => [
+                    'sister' => [
+                        'source' => 'SISTER Web Service 1.0 (Kemdiktisaintek)',
+                        'action' => 'GET /referensi/sdm',
+                        'auth_endpoint' => 'POST /authorize',
+                        'default_url' => 'https://sister-api.kemdiktisaintek.go.id/ws.php/1.0',
+                        'target_entity' => 'pegawai_sister',
+                        'fields' => [
+                            'id_sdm' => 'UUID SDM SISTER; disimpan ke simpeg_pegawai.sister_id_sdm (unik).',
+                            'nama_sdm' => 'Nama SDM di SISTER; diverifikasi harus cocok setelah normalisasi dengan nama_lengkap SIMPEG.',
+                            'nidn' => 'NIDN/NIDK SDM di SISTER; kunci pencocokan prioritas 1.',
+                            'nuptk' => 'NUPTK SDM di SISTER; kunci pencocokan prioritas 2 bila NIDN kosong.',
+                            'jenis_sdm' => 'Kategori SDM di SISTER (Dosen / Tenaga Kependidikan).',
+                            'nama_status_aktif' => 'Status aktif SDM di SISTER.',
+                        ],
+                    ],
+                ],
+                'expected_schema' => [
+                    'type' => 'array',
+                    'description' => 'Respons array daftar SDM dari endpoint GET /referensi/sdm Web Service SISTER 1.0.',
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'id_sdm' => ['type' => 'string', 'description' => 'UUID SDM di SISTER (disimpan ke simpeg_pegawai.sister_id_sdm).'],
+                            'nama_sdm' => ['type' => 'string'],
+                            'nidn' => ['type' => ['string', 'null']],
+                            'nuptk' => ['type' => ['string', 'null']],
+                            'nip' => ['type' => ['string', 'null']],
+                            'jenis_sdm' => ['type' => ['string', 'null']],
+                            'nama_status_aktif' => ['type' => ['string', 'null']],
+                        ],
+                        'required' => ['id_sdm', 'nama_sdm'],
+                    ],
+                ],
+                'auth_type' => 'bearer',
+                'is_active' => true,
+            ],
         ];
 
         IamApiIntegration::withTrashed()

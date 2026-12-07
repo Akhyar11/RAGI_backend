@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1` (atau `/api`)  
 > **Autentikasi**: Bearer Token (Sanctum / Passport)  
 > **Dibuat**: 2026-10-12  
-> **Diperbarui**: 2026-12-02
+> **Diperbarui**: 2026-12-07
 
 Controller ini mengelola registrasi integrasi API eksternal tingkat sistem yang dikunci oleh developer dan memberikan akses bagi Admin IAM untuk mengonfigurasi URL endpoint, kredensial token, menguji koneksi, serta menjalankan sinkronisasi data yang didukung.
 
@@ -14,9 +14,9 @@ Controller ini mengelola registrasi integrasi API eksternal tingkat sistem yang 
 |---|---|---|---|
 | GET | `/api/api-integrations` | Daftar integrasi API sistem dengan filter & paginasi | ✅ Permission `iam.api_integration.read` |
 | GET | `/api/api-integrations/{id}` | Detail konfigurasi & kontrak schema integrasi | ✅ Permission `iam.api_integration.read` |
-| PUT | `/api/api-integrations/{id}` | Update tipe sumber, URL API, Token, Auth Type, dan Status | ✅ Permission `iam.api_integration.manage` |
-| POST | `/api/api-integrations/{id}/test` | Uji koneksi sumber Custom API atau Neo Feeder PDDikti | ✅ Permission `iam.api_integration.manage` |
-| POST | `/api/api-integrations/{id}/sync` | Ambil data sumber dan sinkronkan ke master yang didukung (SIAKAD/SIKEU) | ✅ Permission `iam.api_integration.manage` |
+| PUT | `/api/api-integrations/{id}` | Update tipe sumber, URL API, Token / Kredensial SISTER, Auth Type, dan Status | ✅ Permission `iam.api_integration.manage` |
+| POST | `/api/api-integrations/{id}/test` | Uji koneksi sumber Custom API, Neo Feeder PDDikti, atau SISTER WS 1.0 | ✅ Permission `iam.api_integration.manage` |
+| POST | `/api/api-integrations/{id}/sync` | Ambil data sumber dan sinkronkan ke master yang didukung (SIMPEG SISTER/SIAKAD/SIKEU) | ✅ Permission `iam.api_integration.manage` |
 | GET | `/api/admin/api-integrations/student-sync-progress/{progressId}` | Ambil progres sinkronisasi mahasiswa/dosen/kelas PDDIKTI milik peminta | ✅ Permission `iam.api_integration.manage` |
 
 ---
@@ -146,7 +146,9 @@ Mengubah URL endpoint, kredensial auth token, tipe autentikasi, serta status akt
 
 Untuk integrasi `siakad_mata_kuliah`, `source_type` dapat bernilai `pddikti` atau `custom_api`. Pada mode PDDIKTI, URL/token custom tidak diperlukan; backend memakai kredensial di Pengaturan Sistem → Koneksi Neo Feeder PDDikti dan menghapus URL/token custom saat mode tersebut disimpan.
 
-Jika hanya mengubah pengaturan lain, hilangkan field `token` atau kirim `null`/string kosong. Token tersimpan akan dipertahankan. Kirim token non-kosong hanya untuk menggantinya.
+Jika hanya mengubah pengaturan lain, hilangkan field `token` (atau field `sister_*`) atau kirim `null`/string kosong. Token/kredensial tersimpan akan dipertahankan. Kirim nilai baru non-kosong hanya untuk menggantinya.
+
+Untuk integrasi `simpeg_sister_sdm` (`source_type: sister`), kredensial SISTER dapat dikirim melalui field terstruktur `sister_id_pengguna`, `sister_username`, dan `sister_password` (ketiganya wajib lengkap bila diisi) atau JSON string pada `token`. Seluruh nilai dikemas menjadi JSON terenkripsi pada `token` dan tidak pernah dikembalikan pada respons API.
 
 ### Response Sukses (200 OK)
 
@@ -612,6 +614,11 @@ Selama fase `reading`, jumlah total belum diketahui dan field `total`/`work_tota
   - `siakad_krs` (`source_type=custom_api`): menyinkronkan `siakad_krs` dan `siakad_krs_detail` serta mengaitkan `kelas_id` ke `siakad_jadwal_kelas` bila kelas ditemukan, lalu menghitung ulang `total_sks_diambil` disertai audit log.
   - `siakad_nilai` (`source_type=custom_api`): menyinkronkan `siakad_nilai_mahasiswa` (menandai `sumber = 'legacy'`, mempertahankan nilai `sumber = 'lokal'`, melewatkan nilai huruf kosong/`T`), menghitung ulang KHS per pasangan secara transaksional dengan `lockForUpdate()` (kegagalan dicatat pada `failed` dan `skip_reasons['khs_recalc_failed']`), serta melaporkan jumlah `khs_recalculated`.
   - `siakad_khs` (`source_type=custom_api`): menyinkronkan rekap `siakad_khs` (`ips`, `total_sks_semester`, `ipk`, `sks_kumulatif`) sambil mempertahankan baris dengan `is_locked = true`.
+- **Mode SISTER Web Service 1.0 (`simpeg_sister_sdm`, `source_type=sister`)**:
+  - Mengirim otorisasi `POST /authorize` (`{id_pengguna, username, password}`) dengan header `User-Agent` wajib dan cache JWT 50 menit (refresh otomatis bila `401`).
+  - Uji koneksi (`POST /api/api-integrations/{id}/test`) memanggil `POST /authorize`, `GET /referensi/profil_pt`, dan `GET /referensi/sdm` secara read-only serta mengembalikan `kode_perguruan_tinggi`, `nama_perguruan_tinggi`, `role`, dan `sdm_count`.
+  - Sinkronisasi (`POST /api/api-integrations/{id}/sync` serta command `php artisan simpeg:sync-sister-sdm [--dry-run]`) memanggil `GET /referensi/sdm` dan melakukan pencocokan ketat ke `simpeg_pegawai` (prioritas 1: `nidn` unik tanpa konflik `nuptk` + kesamaan nama ter-normalisasi; prioritas 2: `nuptk` unik tanpa konflik `nidn` + kesamaan nama ter-normalisasi). Baris konflik/tidak cocok dilewati tanpa menimpa data, dan baris identik dilewati secara idempoten (`skipped_items` memprioritaskan temuan konflik/tidak cocok maks. 100 entri). Mendukung `preview: true` (read-only).
+  - Catatan endpoint SDM & detail error: `GET /referensi/profil_pt` dan `/referensi/sdm` mengembalikan `401` bila kredensial ditolak atau `502` bila server SISTER tidak dapat dijangkau.
   - Metadata otorisasi dan dispatch (`required_permission` dan `sync_handler`) disimpan pada kolom registry `iam_api_integrations` yang hanya diisi idempoten oleh `IamApiIntegrationSeeder` (tidak masuk `$fillable` dan tidak dapat diubah lewat request API). Eksekusi memeriksa `iam.api_integration.manage` serta `required_permission` (`siakad.feeder.manage`), melempar `AuthorizationException` (HTTP `403`) bila permission kosong/tidak terpenuhi.
   - Seluruh mode Custom API SIAKAD mendukung skema autentikasi eksplisit `bearer` (`Authorization: Bearer <token>`) atau `header_key` (`X-API-KEY: <token>`), pagination berbatas (`per_page` 1–100, `max_pages` 1–500 terpusat pada konstanta service), resolusi master deterministik (tanpa tebak nama teks bebas maupun menimpa nilai lokal dengan `0` untuk field yang absen), mode `preview` (`read_only`) yang mengevaluasi perubahan sebenarnya tanpa penulisan DB, sinkronisasi idempoten yang melewatkan baris identik (`skipped_items` aman tanpa PII + `skip_reasons['unchanged']`), pencatatan audit log terunified modul `SIAKAD` melalui `AuditLogService` (perbedaan perubahan aktual via `getChanges()` dan baseline `oldValues`), pelaporan `failed` (mengembalikan HTTP `500` bila seluruh baris sumber gagal dipersist), eksekusi transaksional per halaman dengan savepoint per baris, serta pemetaan HTTP `400`/`404` untuk kesalahan konfigurasi/permintaan dan `502` untuk kegagalan upstream.
 

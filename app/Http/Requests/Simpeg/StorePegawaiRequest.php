@@ -26,6 +26,7 @@ class StorePegawaiRequest extends FormRequest
             'nip' => 'required|string|unique:simpeg_pegawai,nip',
             'nidn' => 'required|string|unique:simpeg_pegawai,nidn',
             'nuptk' => 'required|string|unique:simpeg_pegawai,nuptk',
+            'sister_id_sdm' => 'nullable|string|max:64|unique:simpeg_pegawai,sister_id_sdm',
             'nik' => 'nullable|string|unique:simpeg_pegawai,nik',
             'nama_lengkap' => 'required|string|max:255',
             'gelar_depan' => 'nullable|string|max:50',
