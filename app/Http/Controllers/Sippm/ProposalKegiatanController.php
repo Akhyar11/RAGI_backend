@@ -3,56 +3,51 @@
 namespace App\Http\Controllers\Sippm;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
+use App\Http\Requests\Sippm\StoreProposalKegiatanRequest;
+use App\Http\Requests\Sippm\UpdateProposalKegiatanRequest;
+use App\Models\Sippm\LogbookKegiatan;
 use App\Models\Sippm\ProposalKegiatan;
 use App\Services\Sippm\ProposalService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 class ProposalKegiatanController extends Controller
 {
-    protected $proposalService;
-
-    public function __construct(ProposalService $proposalService)
+    public function __construct(private ProposalService $proposalService)
     {
-        $this->proposalService = $proposalService;
     }
 
-    public function index(Request $request)
+    public function index(Request $request): JsonResponse
     {
         Gate::authorize('sippm.proposal.read');
 
-        $query = ProposalKegiatan::with(['skema', 'periode', 'ketuaPegawai', 'anggota.pegawai']);
-
-        if ($request->has('ketua_pegawai_id')) {
-            $query->where('ketua_pegawai_id', $request->ketua_pegawai_id);
-        }
-
-        if ($request->has('status')) {
-            $query->where('status', $request->status);
-        }
-
-        if ($request->has('skema_id')) {
-            $query->where('skema_id', $request->skema_id);
-        }
-
-        $proposals = $query->orderBy('created_at', 'desc')->paginate($request->get('per_page', 15));
+        $proposals = $this->proposalService->getPaginatedProposals($request->user(), $request->all());
 
         return response()->json([
             'status' => 'success',
-            'data' => $proposals,
+            'message' => 'Daftar proposal berhasil diambil.',
+            'data' => $proposals->items(),
+            'meta' => [
+                'current_page' => $proposals->currentPage(),
+                'per_page' => $proposals->perPage(),
+                'total' => $proposals->total(),
+                'last_page' => $proposals->lastPage(),
+                'from' => $proposals->firstItem(),
+                'to' => $proposals->lastItem(),
+            ],
         ]);
     }
 
-    public function show($id)
+    public function show(Request $request, int $id): JsonResponse
     {
         Gate::authorize('sippm.proposal.read');
 
-        $proposal = ProposalKegiatan::with([
-            'skema', 'periode', 'ketuaPegawai', 'anggota.pegawai',
-            'reviewer.reviewerPegawai.user', 'reviewer.penilaian',
-            'kontrak.pencairanDana', 'kontrak.laporan',
-            'publikasi', 'hkiDanBuku'
-        ])->findOrFail($id);
+        $proposal = ProposalKegiatan::with($this->proposalService->detailRelations())->findOrFail($id);
+
+        if (! $this->proposalService->canAccessProposal($request->user(), $proposal)) {
+            abort(403, 'Anda tidak memiliki akses untuk melihat proposal ini.');
+        }
 
         return response()->json([
             'status' => 'success',
@@ -60,52 +55,15 @@ class ProposalKegiatanController extends Controller
         ]);
     }
 
-    public function store(Request $request)
+    public function store(StoreProposalKegiatanRequest $request): JsonResponse
     {
-        Gate::authorize('sippm.proposal.create');
-
-        if ($request->has('periode_hibah_id') && !$request->has('periode_id')) {
-            $request->merge(['periode_id' => $request->input('periode_hibah_id')]);
-        }
-        if ($request->has('skema_kegiatan_id') && !$request->has('skema_id')) {
-            $request->merge(['skema_id' => $request->input('skema_kegiatan_id')]);
-        }
-        if ($request->has('dana_diusulkan') && !$request->has('anggaran_diajukan')) {
-            $request->merge(['anggaran_diajukan' => $request->input('dana_diusulkan')]);
-        }
-        if (!$request->has('file_proposal') || empty($request->input('file_proposal'))) {
-            $request->merge(['file_proposal' => 'dokumen_proposal_usulan.pdf']);
-        }
-        if (!$request->has('ketua_pegawai_id') && $request->user()?->pegawai_id) {
-            $request->merge(['ketua_pegawai_id' => $request->user()->pegawai_id]);
-        }
-
-        $validated = $request->validate([
-            'periode_id' => 'required|exists:sippm_periode_hibah,id',
-            'skema_id' => 'required|exists:sippm_skema_kegiatan,id',
-            'ketua_pegawai_id' => 'required|exists:simpeg_pegawai,id',
-            'mitra_kerjasama_id' => 'nullable|integer',
-            'mata_kuliah_id' => 'nullable|integer',
-            'judul' => 'required|string',
-            'abstrak' => 'required|string',
-            'rumpun_ilmu' => 'required|string|max:150',
-            'target_tkt' => 'nullable|integer|min:1|max:9',
-            'anggaran_diajukan' => 'required|numeric|min:0',
-            'file_proposal' => 'nullable|string',
-            'anggota' => 'nullable|array',
-            'anggota.*.jenis_tim' => 'nullable|string|in:dosen,tendik,mahasiswa,dosen_eksternal,eksternal',
-            'anggota.*.jenis_anggota' => 'nullable|string',
-            'anggota.*.pegawai_id' => 'nullable|integer',
-            'anggota.*.mahasiswa_id' => 'nullable|integer',
-            'anggota.*.mata_kuliah_id' => 'nullable|integer',
-            'anggota.*.nama_eksternal' => 'nullable|string|max:255',
-            'anggota.*.instansi_eksternal' => 'nullable|string|max:255',
-            'anggota.*.nidn_eksternal' => 'nullable|string|max:50',
-            'anggota.*.peran_dalam_tim' => 'nullable|string|max:100',
-            'anggota.*.tugas_kegiatan' => 'nullable|string',
-        ]);
-
-        $proposal = $this->proposalService->createProposal($validated);
+        $proposal = $this->proposalService->createProposal(
+            $request->validated(),
+            $request->file('file_proposal'),
+            $request->file('anggota_ktm_files', []),
+            $request->file('mitra_surat_permintaan_files', []),
+            $request->file('mitra_surat_pernyataan_files', [])
+        );
 
         return response()->json([
             'status' => 'success',
@@ -114,32 +72,28 @@ class ProposalKegiatanController extends Controller
         ], 201);
     }
 
-    public function update(Request $request, $id)
+    public function update(UpdateProposalKegiatanRequest $request, int $id): JsonResponse
     {
-        Gate::authorize('sippm.proposal.update');
-
         $proposal = ProposalKegiatan::findOrFail($id);
 
-        if ($request->has('dana_diusulkan') && !$request->has('anggaran_diajukan')) {
-            $request->merge(['anggaran_diajukan' => $request->input('dana_diusulkan')]);
-        }
-        if ($request->has('dana_disetujui') && !$request->has('anggaran_disetujui')) {
-            $request->merge(['anggaran_disetujui' => $request->input('dana_disetujui')]);
+        if (! $this->proposalService->isLppmAdmin($request->user())) {
+            $pegawaiId = $this->proposalService->resolveUserPegawaiId($request->user());
+            if ((int) $proposal->ketua_pegawai_id !== $pegawaiId && ! $proposal->anggota()->where('pegawai_id', $pegawaiId)->exists()) {
+                abort(403, 'Anda tidak memiliki hak untuk mengubah proposal ini.');
+            }
+            if (! in_array($proposal->status, ['draft', 'revisi', 'revision'], true)) {
+                abort(422, 'Proposal yang sudah diajukan tidak dapat diubah.');
+            }
         }
 
-        $validated = $request->validate([
-            'judul' => 'nullable|string',
-            'abstrak' => 'nullable|string',
-            'rumpun_ilmu' => 'nullable|string',
-            'target_tkt' => 'nullable|integer|min:1|max:9',
-            'anggaran_diajukan' => 'nullable|numeric|min:0',
-            'anggaran_disetujui' => 'nullable|numeric|min:0',
-            'file_proposal' => 'nullable|string',
-            'mata_kuliah_id' => 'nullable|integer',
-            'status' => 'nullable|string',
-        ]);
-
-        $updated = $this->proposalService->updateProposal($proposal, $validated);
+        $updated = $this->proposalService->updateProposal(
+            $proposal,
+            $request->validated(),
+            $request->file('file_proposal'),
+            $request->file('anggota_ktm_files', []),
+            $request->file('mitra_surat_permintaan_files', []),
+            $request->file('mitra_surat_pernyataan_files', [])
+        );
 
         return response()->json([
             'status' => 'success',
@@ -148,11 +102,44 @@ class ProposalKegiatanController extends Controller
         ]);
     }
 
-    public function submit($id)
+    public function destroy(Request $request, int $id): JsonResponse
     {
-        Gate::authorize('sippm.proposal.update');
+        Gate::authorize('sippm.proposal.delete');
 
         $proposal = ProposalKegiatan::findOrFail($id);
+
+        if (! $this->proposalService->isLppmAdmin($request->user())) {
+            $pegawaiId = $this->proposalService->resolveUserPegawaiId($request->user());
+            if ((int) $proposal->ketua_pegawai_id !== $pegawaiId) {
+                abort(403, 'Hanya ketua pengusul atau admin LPPM yang dapat menghapus draf proposal.');
+            }
+            if ($proposal->status !== 'draft') {
+                abort(422, 'Hanya proposal berstatus draft yang dapat dihapus.');
+            }
+        }
+
+        $this->proposalService->deleteProposal($proposal);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Proposal berhasil dihapus.',
+            'data' => null,
+        ]);
+    }
+
+    public function submit(Request $request, int $id): JsonResponse
+    {
+        abort_unless(
+            Gate::any(['sippm.proposal.submit', 'sippm.proposal.update']),
+            403,
+            'Anda tidak memiliki hak akses untuk mengajukan proposal.'
+        );
+
+        $proposal = ProposalKegiatan::findOrFail($id);
+        if (! $this->proposalService->canAccessProposal($request->user(), $proposal)) {
+            abort(403, 'Anda tidak memiliki hak untuk mengajukan proposal ini.');
+        }
+
         $submitted = $this->proposalService->submitProposal($proposal);
 
         return response()->json([
@@ -162,9 +149,13 @@ class ProposalKegiatanController extends Controller
         ]);
     }
 
-    public function assignReviewer(Request $request, $id)
+    public function assignReviewer(Request $request, int $id): JsonResponse
     {
-        Gate::authorize('sippm.reviewer.assign');
+        abort_unless(
+            Gate::any(['sippm.proposal.assign_reviewer', 'sippm.reviewer.assign']),
+            403,
+            'Anda tidak memiliki hak akses untuk menugaskan reviewer.'
+        );
 
         $proposal = ProposalKegiatan::findOrFail($id);
 
@@ -172,7 +163,7 @@ class ProposalKegiatanController extends Controller
             'reviewer_pegawai_id' => 'required|exists:simpeg_pegawai,id',
         ]);
 
-        $reviewer = $this->proposalService->assignReviewer($proposal, $validated['reviewer_pegawai_id']);
+        $reviewer = $this->proposalService->assignReviewer($proposal, (int) $validated['reviewer_pegawai_id']);
 
         return response()->json([
             'status' => 'success',
@@ -181,69 +172,83 @@ class ProposalKegiatanController extends Controller
         ]);
     }
 
-    /**
-     * Get active courses for a specific student from SIAKAD for Grade Conversion integration.
-     */
-    public function getActiveMataKuliahMahasiswa($mahasiswaId)
+    public function getActiveMataKuliahMahasiswa(int $mahasiswaId): JsonResponse
     {
         Gate::authorize('sippm.proposal.read');
 
-        $mataKuliah = $this->proposalService->getActiveMataKuliahForMahasiswa((int) $mahasiswaId);
-
         return response()->json([
             'status' => 'success',
-            'data' => $mataKuliah,
+            'data' => $this->proposalService->getActiveMataKuliahForMahasiswa($mahasiswaId),
         ]);
     }
 
-    /**
-     * Get active Tendik reference list from SIMPEG.
-     */
-    public function getTendikReference()
+    public function getTendikReference(Request $request): JsonResponse
     {
         Gate::authorize('sippm.proposal.read');
 
-        $tendik = $this->proposalService->getTendikReference();
-
         return response()->json([
             'status' => 'success',
-            'data' => $tendik,
+            'data' => $this->proposalService->getTendikReference($request->input('search')),
         ]);
     }
 
-    /**
-     * Get active Dosen reference list from SIMPEG.
-     */
-    public function getDosenReference()
+    public function getDosenReference(Request $request): JsonResponse
     {
         Gate::authorize('sippm.proposal.read');
 
-        $dosen = $this->proposalService->getDosenReference();
-
         return response()->json([
             'status' => 'success',
-            'data' => $dosen,
+            'data' => $this->proposalService->getDosenReference($request->input('search')),
         ]);
     }
 
-    /**
-     * Get list of logbook entries for a proposal.
-     */
-    public function getLogbook(Request $request, $proposalId)
+    public function getProgramStudiReference(Request $request): JsonResponse
+    {
+        Gate::authorize('sippm.proposal.read');
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $this->proposalService->getProgramStudiReference($request->input('search')),
+        ]);
+    }
+
+    public function getMahasiswaReference(Request $request): JsonResponse
+    {
+        Gate::authorize('sippm.proposal.read');
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $this->proposalService->getMahasiswaReference($request->input('search')),
+        ]);
+    }
+
+    public function getMataKuliahReference(Request $request): JsonResponse
+    {
+        Gate::authorize('sippm.proposal.read');
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $this->proposalService->getMataKuliahReference($request->input('search')),
+        ]);
+    }
+
+    public function getLogbook(Request $request, int $proposalId): JsonResponse
     {
         Gate::authorize('sippm.proposal.read');
 
         $proposal = ProposalKegiatan::findOrFail($proposalId);
 
-        if (!$request->user()->can('sippm.proposal.finalize') && (int) $proposal->ketua_pegawai_id !== (int) $request->user()?->pegawai_id) {
+        if (! $request->user()->can('sippm.proposal.finalize') && ! $this->proposalService->canAccessProposal($request->user(), $proposal)) {
             abort(403, 'Anda tidak memiliki hak untuk mengakses logbook proposal ini.');
         }
 
         $perPage = min(100, $request->integer('per_page', 15));
-        $sortBy = in_array($request->input('sort_by'), ['tgl_kegiatan', 'created_at', 'persentase_capaian']) ? $request->input('sort_by') : 'tgl_kegiatan';
+        $sortBy = in_array($request->input('sort_by'), ['tgl_kegiatan', 'created_at', 'persentase_capaian'], true)
+            ? $request->input('sort_by')
+            : 'tgl_kegiatan';
         $sortOrder = $request->input('sort_order') === 'asc' ? 'asc' : 'desc';
 
-        $logbooks = \App\Models\Sippm\LogbookKegiatan::where('proposal_id', $proposal->id)
+        $logbooks = LogbookKegiatan::where('proposal_id', $proposal->id)
             ->orderBy($sortBy, $sortOrder)
             ->paginate($perPage);
 
@@ -257,23 +262,20 @@ class ProposalKegiatanController extends Controller
                 'total' => $logbooks->total(),
                 'last_page' => $logbooks->lastPage(),
             ],
-        ], 200);
+        ]);
     }
 
-    /**
-     * Store a new logbook entry for a proposal.
-     */
-    public function storeLogbook(Request $request, $proposalId)
+    public function storeLogbook(Request $request, int $proposalId): JsonResponse
     {
         Gate::authorize('sippm.proposal.update');
 
         $proposal = ProposalKegiatan::findOrFail($proposalId);
 
-        if (!$request->user()->can('sippm.proposal.finalize') && (int) $proposal->ketua_pegawai_id !== (int) $request->user()?->pegawai_id) {
+        if (! $request->user()->can('sippm.proposal.finalize') && ! $this->proposalService->canAccessProposal($request->user(), $proposal)) {
             abort(403, 'Anda tidak memiliki hak untuk mengelola logbook proposal ini.');
         }
 
-        if ($request->has('tanggal') && !$request->has('tgl_kegiatan')) {
+        if ($request->has('tanggal') && ! $request->has('tgl_kegiatan')) {
             $request->merge(['tgl_kegiatan' => $request->input('tanggal')]);
         }
 
