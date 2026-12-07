@@ -16,6 +16,7 @@ class PengajuanPencairanKas extends Model
      * Sumber baru = badge + renderer baru, bukan tab/endpoint baru.
      */
     public const SUMBER_GAJI_SIMPEG = 'gaji_simpeg';
+    public const SUMBER_HIBAH_SIPPM = 'hibah_sippm';
 
     public const JENIS_OPERASIONAL = 'operasional';
     public const JENIS_KEGIATAN = 'kegiatan';

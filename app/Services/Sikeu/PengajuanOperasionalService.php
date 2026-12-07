@@ -582,6 +582,29 @@ class PengajuanOperasionalService
                 ]);
             }
 
+            // Sinkronisasi status pencairan ke SIPPM jika ini adalah bundle Hibah Internal (SIPPM)
+            if ($pengajuan->sumber_type === PengajuanPencairanKas::SUMBER_HIBAH_SIPPM || $pengajuan->kanal === 'sippm_hibah') {
+                $pencairanItems = \App\Models\Sippm\PencairanDanaHibah::with('kontrak')
+                    ->where('sikeu_pengajuan_id', $pengajuan->id)
+                    ->get();
+
+                $monevService = app(\App\Services\Sippm\MonevHibahService::class);
+                $actor = $request?->user();
+
+                foreach ($pencairanItems as $pencairan) {
+                    $pencairan->update([
+                        'status' => 'cair',
+                        'status_termin' => 'already_disburse',
+                        'tgl_cair' => $data['tanggal_pencairan'] ?? now()->toDateString(),
+                        'bukti_transfer' => $pengajuan->bukti_pencairan_path,
+                    ]);
+
+                    if ((int) $pencairan->termin_ke === 1 && $pencairan->kontrak) {
+                        $monevService->ensureMonevForDisbursedProposal($pencairan->kontrak, $actor);
+                    }
+                }
+            }
+
             return $pengajuan->fresh(['items', 'unitKas']);
         });
 

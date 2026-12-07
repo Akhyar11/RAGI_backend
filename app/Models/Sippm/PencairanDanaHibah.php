@@ -13,6 +13,8 @@ class PencairanDanaHibah extends Model
 
     protected $fillable = [
         'kontrak_id',
+        'periode_id',
+        'sikeu_pengajuan_id',
         'termin_ke',
         'persen_pencairan',
         'nominal',
@@ -21,6 +23,7 @@ class PencairanDanaHibah extends Model
         'tgl_cair',
         'bukti_transfer',
         'catatan_verifikasi',
+        'catatan_pengajuan',
     ];
 
     protected $casts = [
@@ -33,5 +36,10 @@ class PencairanDanaHibah extends Model
     public function kontrak()
     {
         return $this->belongsTo(KontrakKegiatan::class, 'kontrak_id');
+    }
+
+    public function periode()
+    {
+        return $this->belongsTo(PeriodeHibah::class, 'periode_id');
     }
 }

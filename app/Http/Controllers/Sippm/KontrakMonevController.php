@@ -20,14 +20,13 @@ class KontrakMonevController extends Controller
 
     public function indexKontrak(Request $request)
     {
-        Gate::authorize('sippm.kontrak.read');
+        abort_unless(
+            Gate::any(['sippm.kontrak.read', 'sippm.proposal.read']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat kontrak.'
+        );
 
-        $perPage = min(100, $request->integer('per_page', 15));
-        $sortOrder = $request->input('sort_order') === 'asc' ? 'asc' : 'desc';
-
-        $kontrak = KontrakKegiatan::with(['proposal.skema', 'proposal.ketuaPegawai', 'pencairanDana', 'laporan'])
-            ->orderBy('created_at', $sortOrder)
-            ->paginate($perPage);
+        $kontrak = $this->kontrakMonevService->getPaginatedKontrak($request->user(), $request->all());
 
         return response()->json([
             'status' => 'success',
@@ -38,8 +37,81 @@ class KontrakMonevController extends Controller
                 'per_page' => $kontrak->perPage(),
                 'total' => $kontrak->total(),
                 'last_page' => $kontrak->lastPage(),
+                'from' => $kontrak->firstItem(),
+                'to' => $kontrak->lastItem(),
             ],
         ], 200);
+    }
+
+    public function downloadKontrakPdf(Request $request, int $kontrakId)
+    {
+        abort_unless(
+            Gate::any(['sippm.kontrak.read', 'sippm.proposal.read']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat kontrak.'
+        );
+
+        $kontrak = KontrakKegiatan::with('proposal')->findOrFail($kontrakId);
+        if ($kontrak->proposal) {
+            abort_unless(
+                app(\App\Services\Sippm\ProposalService::class)->canAccessProposal($request->user(), $kontrak->proposal),
+                403,
+                'Anda tidak memiliki hak akses terhadap kontrak ini.'
+            );
+        }
+
+        $pdfBytes = $this->kontrakMonevService->getKontrakPdfBytes($kontrak);
+        $safeNo = preg_replace('/[^A-Za-z0-9\-_]/', '_', $kontrak->nomor_kontrak ?: 'kontrak-'.$kontrak->id);
+        $filename = "Surat_Perjanjian_Kontrak_{$safeNo}.pdf";
+        $this->recordExportAudit($request, $kontrak->id, $filename);
+
+        return response($pdfBytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$filename.'"',
+        ]);
+    }
+
+    public function downloadScanKontrak(Request $request, int $kontrakId)
+    {
+        abort_unless(
+            Gate::any(['sippm.kontrak.read', 'sippm.proposal.read']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat scan kontrak.'
+        );
+
+        $kontrak = KontrakKegiatan::with('proposal')->findOrFail($kontrakId);
+        if ($kontrak->proposal) {
+            abort_unless(
+                app(\App\Services\Sippm\ProposalService::class)->canAccessProposal($request->user(), $kontrak->proposal),
+                403,
+                'Anda tidak memiliki hak akses terhadap scan kontrak ini.'
+            );
+        }
+
+        $payload = $this->kontrakMonevService->getScanKontrakPayload($kontrak);
+        $this->recordExportAudit($request, $kontrak->id, $payload['filename']);
+
+        return response($payload['bytes'], 200, [
+            'Content-Type' => $payload['mime'],
+            'Content-Disposition' => 'inline; filename="'.$payload['filename'].'"',
+        ]);
+    }
+
+    private function recordExportAudit(Request $request, int $kontrakId, string $filename): void
+    {
+        try {
+            \App\Services\AuditLogService::record(
+                module: 'SIPPM',
+                action: 'export',
+                tableName: 'sippm_kontrak_kegiatan',
+                recordId: $kontrakId,
+                oldValues: null,
+                newValues: ['dokumen' => $filename],
+                request: $request
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log download dokumen kontrak: '.$e->getMessage());
+        }
     }
 
     public function storeKontrak(Request $request, $proposalId)
@@ -141,19 +213,39 @@ class KontrakMonevController extends Controller
 
     public function uploadSpkTtdBasah(Request $request, $kontrakId)
     {
-        Gate::authorize('sippm.kontrak.update');
+        abort_unless(
+            Gate::any(['sippm.kontrak.update', 'sippm.kontrak.read', 'sippm.proposal.read']),
+            403,
+            'Anda tidak memiliki hak akses untuk mengunggah scan kontrak.'
+        );
 
-        $kontrak = KontrakKegiatan::findOrFail($kontrakId);
+        $kontrak = KontrakKegiatan::with('proposal')->findOrFail($kontrakId);
+        if ($kontrak->proposal) {
+            abort_unless(
+                app(\App\Services\Sippm\ProposalService::class)->canAccessProposal($request->user(), $kontrak->proposal),
+                403,
+                'Anda tidak memiliki hak akses terhadap kontrak ini.'
+            );
+        }
 
-        $validated = $request->validate([
-            'file_spk_ttd' => 'required|string',
-        ]);
-
-        $updated = $this->kontrakMonevService->uploadSpkTtdBasah($kontrak, $validated['file_spk_ttd']);
+        $uploadedFile = $request->file('file_scan') ?? $request->file('file_spk_ttd') ?? $request->file('file');
+        if ($uploadedFile) {
+            $request->validate([
+                'file_scan' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
+                'file_spk_ttd' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
+                'file' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
+            ]);
+            $updated = $this->kontrakMonevService->uploadSpkTtdBasah($kontrak, $uploadedFile);
+        } else {
+            $validated = $request->validate([
+                'file_spk_ttd' => 'required|string',
+            ]);
+            $updated = $this->kontrakMonevService->uploadSpkTtdBasah($kontrak, $validated['file_spk_ttd']);
+        }
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Dokumen SPK bertanda tangan basah berhasil di-upload oleh Ketua Pengusul.',
+            'message' => 'Scan dokumen kontrak berhasil diunggah.',
             'data' => $updated,
         ]);
     }
@@ -192,6 +284,63 @@ class KontrakMonevController extends Controller
             'message' => 'Bukti resi transfer SIKEU berhasil diunggah. Status Termin 1 diperbarui menjadi Already Disburse.',
             'data' => $pencairan,
         ]);
+    }
+
+    public function indexPencairan(Request $request)
+    {
+        abort_unless(
+            Gate::any(['sippm.kontrak.read', 'sippm.proposal.read', 'sippm.pencairan.verify']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat pencairan dana.'
+        );
+
+        $paginator = $this->kontrakMonevService->getPencairanContracts($request->user(), $request->all());
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Daftar pencairan dana hibah berhasil dimuat.',
+            'data' => $paginator->items(),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'last_page' => $paginator->lastPage(),
+                'from' => $paginator->firstItem(),
+                'to' => $paginator->lastItem(),
+            ],
+        ], 200);
+    }
+
+    public function kirimBundlePencairan(Request $request)
+    {
+        abort_unless(
+            Gate::any(['sippm.kontrak.update', 'sippm.pencairan.verify', 'sippm.proposal.approve']),
+            403,
+            'Anda tidak memiliki hak akses untuk mengajukan pencairan dana ke SIKEU.'
+        );
+
+        $validated = $request->validate([
+            'catatan_bundle' => 'nullable|string|max:1000',
+            'items' => 'required|array|min:1',
+            'items.*.kontrak_id' => 'required|integer|exists:sippm_kontrak_kegiatan,id',
+            'items.*.termin_ke' => 'required|integer|in:1,2',
+            'items.*.nominal' => 'required|numeric|min:1',
+            'items.*.persen_pencairan' => 'nullable|numeric|min:1|max:100',
+            'items.*.catatan' => 'nullable|string|max:500',
+        ]);
+
+        $bundles = $this->kontrakMonevService->kirimBundleKeSikeu(
+            $validated['items'],
+            $request->user(),
+            $validated['catatan_bundle'] ?? null
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Pengajuan pencairan dana berhasil dikirim ke SIKEU (Tab Hibah Internal SIPPM) dalam '
+                .count($bundles).' bundle periode.',
+            'data' => $bundles,
+        ], 201);
     }
 }
 

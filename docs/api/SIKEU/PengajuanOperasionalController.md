@@ -40,6 +40,9 @@ Satu tabel `sikeu_pengajuan_pencairan_kas` menampung banyak sumber dokumen (`sum
 | Sumber | `sumber_type` | `sumber_id` | Pembuat |
 |---|---|---|---|
 | Batch gaji SIMPEG | `gaji_simpeg` | periode `YYYY-MM` | `POST /api/simpeg/payroll/submit-to-sikeu` (idempoten) |
+| Bundle Hibah Internal SIPPM | `hibah_sippm` | `{periodeId}-{timestamp}` | `POST /api/sippm/pencairan/kirim-bundle` (`tab=hibah_sippm`) |
+
+> **Bundle Hibah Internal SIPPM (`tab=hibah_sippm`)**: saat dicairkan via `POST /api/v1/sikeu/pengajuan-operasional/{id}/pencairan`, SIKEU otomatis memperbarui status `sippm_pencairan_dana_hibah` menjadi `Sudah Dicairkan` (`cair` / `already_disburse`) dan memicu entry `MonevHibah` untuk Termin 1.
 
 Batch gaji: `jenis_pengajuan = lainnya`, `kategori = non_barang`, status awal `pending_keuangan` (langsung keuangan, tanpa sarpras/LPJ). Rincian per pegawai di `sikeu_pengajuan_item.gaji_pegawai_id`. Alur: approve keuangan → direktur → `disetujui` → `pencairan` (wajib `unit_kas_id`): kas didebet sekali sebesar total bersih, jurnal akrual `JRN-GAJI` (`jenis_sumber = pengeluaran_manual`) diterbitkan per pegawai via `JurnalSikeuService::jurnalGajiPegawai` (Dr 501.01/501.02, Cr kas bersih + 202.01 + 201.01), slip ditandai `paid`. Reject batch mengembalikan slip ke `draft` agar bisa dikoreksi dan diajukan ulang.
 
