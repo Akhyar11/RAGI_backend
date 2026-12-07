@@ -58,6 +58,7 @@
 | TemplateSuratSpmbController | Manajemen template surat kelulusan (SK Tanda Lulus) dinamis & pratinjau PDF | [docs/api/SPMB/TemplateSuratSpmbController.md](api/SPMB/TemplateSuratSpmbController.md) |
 | MasterSekolahController | Master sekolah asal hasil Create pada form pendaftaran (cari & tambah, idempoten) | [docs/api/SPMB/MasterSekolahController.md](api/SPMB/MasterSekolahController.md) |
 | BerkasRequirementController | Persyaratan berkas per jalur masuk; tambah satu atau banyak sekaligus (jalur × label, satu baris per kombinasi) | [docs/api/SPMB/BerkasRequirementController.md](api/SPMB/BerkasRequirementController.md) |
+| SpmbCbtController | Manajemen Bank Soal CBT, Periode Ujian per Gelombang/Jalur/Prodi, Portal & Runner Calon Mahasiswa, serta Rekap & Evaluasi Kelayakan Beasiswa | [docs/api/SPMB/SpmbCbtController.md](api/SPMB/SpmbCbtController.md) |
 
 ---
 
@@ -83,6 +84,7 @@
 | ObeMasterController | Master OBE (rumpun MK, jenis CPL, profesi/prospek karir, rubrik penilaian, & aturan beban SKS KRS) | [docs/api/SIAKAD/ObeMasterController.md](api/SIAKAD/ObeMasterController.md) |
 | NilaiKoreksiController | Pengajuan, persetujuan, penolakan, dan audit koreksi nilai konvensional/OBE | [docs/api/SIAKAD/NilaiKoreksiController.md](api/SIAKAD/NilaiKoreksiController.md) |
 | PerkuliahanController | Kelas, KRS & monitoring prodi/mahasiswa (siapa belum mengisi, mata kuliah belum diambil), nilai (**nilai bersumber PDDikti ditolak 422 pada update**), transkrip (**mata kuliah efektif untuk KRS historis**), pertemuan & absensi | [docs/api/SIAKAD/PerkuliahanController.md](api/SIAKAD/PerkuliahanController.md) |
+| KelasGabunganController | Pengelompokan 2+ jadwal kelas ke Grup Kelas Gabungan (anti-bentrok, scope Kaprodi) dengan sinkronisasi sesi presensi, token/QR dinamis, & jurnal di LMS/Mobile tanpa double-count absensi | [docs/api/SIAKAD/KelasGabunganController.md](api/SIAKAD/KelasGabunganController.md) |
 | PaketKrsController | Paket MK per rombel, riwayat MK rombel, lampiran nomor SK Arsip, ambil paket KRS 1-klik, & hak akses KRS | [docs/api/SIAKAD/PaketKrsController.md](api/SIAKAD/PaketKrsController.md) |
 | StatusAkademikController | Cuti, riwayat status, pengesahan KHS, & rekap absensi | [docs/api/SIAKAD/StatusAkademikController.md](api/SIAKAD/StatusAkademikController.md) |
 | KelulusanController | Yudisium/kelulusan & sensing status bermasalah | [docs/api/SIAKAD/KelulusanController.md](api/SIAKAD/KelulusanController.md) |
@@ -104,6 +106,7 @@
 | LmsController | LMS standalone (`/api/v1/lms`, UI `/lms`): kelas/my per periode (default periode aktif), materi, tugas + OBE sync, pengumpulan tugas (kirim/perbarui/tarik kembali), pengaturan kelas, **jurnal presensi terintegrasi pada `siakad_pertemuan` (GET/PUT `/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal`: jenis kegiatan, ruangan master SINAPRA, bukti privat via Signed URL)**, **sesi presensi jurnal dosen & QR/token rotasi 30 detik (`buka-sesi`, `token-aktif`, `scan`, alias `check-in`, `sesi-aktif`), mode presensi `online`/`offline` dengan QR `RAG-PRESENSI`, TTL maksimal dua interval rotasi, geofence opsional, dan auto-close jendela presensi**, izin, **export laporan (nilai/absensi/izin/pengumpulan) CSV/XLSX**, **cetak PDF kehadiran kelas & rekap per prodi (inline, Dompdf)**, **dashboard ringkasan split role**, **pengaturan level modul (`lms_*`) + pengaturan publik**. Otorisasi tetap Gate `siakad.kelas.*` + `lms.pengaturan.*` | [docs/api/LMS/LmsController.md](api/LMS/LmsController.md) |
 | LmsPresensiController | Monitoring keaktifan mengajar dan rekap presensi lokal RAG/SIAKAD + export CSV/XLSX. Tidak terhubung ke sistem legacy | [docs/api/LMS/LmsPresensiController.md](api/LMS/LmsPresensiController.md) |
 | LmsNotifikasiController | Notifikasi in-app LMS (LMS-04): daftar notifikasi personal, tandai sudah dibaca (satu/semua), jumlah belum dibaca. Notifikasi disimpan (idempoten via `dedup_key`) & diisi oleh command terjadwal `lms:notifikasi-deadline` | [docs/api/LMS/LmsNotifikasiController.md](api/LMS/LmsNotifikasiController.md) |
+| LmsTranslationController | Translasi multi-bahasa ID/EN otomatis (Google, Gemini, DeepL, LibreTranslate) berbasis `core_system_settings` + cache DB `lms_translations` + uji koneksi provider | [docs/api/LMS/LmsTranslationController.md](api/LMS/LmsTranslationController.md) |
 
 **Panduan operasional LMS:**
 - 📊 [Matriks Kapabilitas & Checklist QA per Role](LMS_CAPABILITY_MATRIX_QA.md) — cakupan quiz/tryout, bank soal, forum, notifikasi, dashboard, pengaturan; termasuk regresi kebocoran kunci jawaban dan penyelarasan menu Diskusi.
@@ -126,6 +129,7 @@
 | Controller | Deskripsi | Dokumen |
 |---|---|---|
 | SikeuMasterController | Master Tarif UKT, Tarif SPMB, Jalur Kelas, Jenis Biaya, & Beasiswa | [docs/api/SIKEU/SikeuMasterController.md](api/SIKEU/SikeuMasterController.md) |
+| SikeuDashboardController | Ringkasan eksekutif keuangan (penerimaan, pengeluaran, piutang, saldo kas, approval, gateway, jurnal terbaru) | [docs/api/SIKEU/SikeuDashboardController.md](api/SIKEU/SikeuDashboardController.md) |
 | ExternalTagihanController | Penerbitan Tagihan Eksternal & Riwayat Pembayaran | [docs/api/SIKEU/ExternalTagihanController.md](api/SIKEU/ExternalTagihanController.md) |
 | SpmBSikeuCallbackController | Webhook Callback Integrasi Pelunasan Biaya SPMB | [docs/api/SIKEU/SpmBSikeuCallbackController.md](api/SIKEU/SpmBSikeuCallbackController.md) |
 | SpmbIntegration | Rangkuman Integrasi Tarif & Callback SPMB | [docs/api/SIKEU/SpmbIntegration.md](api/SIKEU/SpmbIntegration.md) |

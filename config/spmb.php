@@ -19,6 +19,8 @@ return [
         // Password awal akun calon mahasiswa hasil import Excel legacy.
         'default_password' => env('SPMB_IMPORT_DEFAULT_PASSWORD') ?: 'indonusa',
         'max_file_kb' => 10240,
+        // Usia minimum pendaftar; Tgl.Lahir di bawah ini dianggap salah ketik.
+        'min_age' => (int) env('SPMB_IMPORT_MIN_AGE', 14),
     ],
 
     'referral' => [

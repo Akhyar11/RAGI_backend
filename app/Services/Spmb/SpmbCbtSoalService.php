@@ -1,0 +1,341 @@
+<?php
+
+namespace App\Services\Spmb;
+
+use App\Models\Spmb\CbtKategori;
+use App\Models\Spmb\CbtSoal;
+use App\Models\Spmb\CbtSoalOpsi;
+use App\Models\Spmb\CbtUjianSoal;
+use App\Services\Storage\FileStorageService;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class SpmbCbtSoalService
+{
+    public const SORT_KATEGORI = ['id', 'kode', 'nama', 'is_active', 'created_at'];
+
+    public const SORT_SOAL = ['id', 'bobot', 'tipe_soal', 'tingkat_kesulitan', 'is_active', 'created_at'];
+
+    public const STATUS_PERIODE_AKTIF = 'aktif';
+
+    public const STATUS_PERIODE_PAUSE = 'pause';
+
+    public const STATUS_PERIODE_BELUM_DIPILIH = 'belum_dipilih';
+
+    public const STATUS_PERIODE = [
+        self::STATUS_PERIODE_AKTIF,
+        self::STATUS_PERIODE_PAUSE,
+        self::STATUS_PERIODE_BELUM_DIPILIH,
+    ];
+
+    public function __construct(private FileStorageService $fileStorage) {}
+
+    public function listKategori(array $filters): LengthAwarePaginator
+    {
+        $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 15)));
+        $sortBy = in_array($filters['sort_by'] ?? '', self::SORT_KATEGORI, true) ? $filters['sort_by'] : 'nama';
+        $sortOrder = ($filters['sort_order'] ?? 'asc') === 'desc' ? 'desc' : 'asc';
+
+        $query = CbtKategori::withCount('soal');
+
+        if (! empty($filters['search'])) {
+            $s = trim((string) $filters['search']);
+            $query->where(function ($q) use ($s) {
+                $q->where('nama', 'like', "%{$s}%")
+                    ->orWhere('kode', 'like', "%{$s}%");
+            });
+        }
+
+        if (isset($filters['is_active']) && $filters['is_active'] !== '') {
+            $parsed = filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($parsed !== null) {
+                $query->where('is_active', $parsed);
+            }
+        }
+
+        return $query->orderBy($sortBy, $sortOrder)->paginate($perPage);
+    }
+
+    public function getSoal(int $id): CbtSoal
+    {
+        return $this->appendImageUrls(
+            CbtSoal::with(['kategori', 'opsi', 'pembuat:id,name,username,email'])->findOrFail($id)
+        );
+    }
+
+    public function createKategori(array $data): CbtKategori
+    {
+        $nama = trim((string) $data['nama']);
+        $dup = CbtKategori::whereRaw('LOWER(nama) = ?', [mb_strtolower($nama)])->exists();
+        if ($dup) {
+            throw ValidationException::withMessages([
+                'nama' => ['Nama kategori soal CBT sudah ada.'],
+            ]);
+        }
+
+        return CbtKategori::create([
+            'kode' => ! empty($data['kode']) ? trim((string) $data['kode']) : null,
+            'nama' => $nama,
+            'deskripsi' => $data['deskripsi'] ?? null,
+            'is_active' => $data['is_active'] ?? true,
+        ]);
+    }
+
+    public function updateKategori(int $id, array $data): CbtKategori
+    {
+        $kategori = CbtKategori::findOrFail($id);
+        $nama = isset($data['nama']) ? trim((string) $data['nama']) : $kategori->nama;
+
+        $dup = CbtKategori::where('id', '!=', $id)
+            ->whereRaw('LOWER(nama) = ?', [mb_strtolower($nama)])
+            ->exists();
+        if ($dup) {
+            throw ValidationException::withMessages([
+                'nama' => ['Nama kategori soal CBT sudah ada.'],
+            ]);
+        }
+
+        $kategori->update([
+            'kode' => array_key_exists('kode', $data) ? ($data['kode'] ? trim((string) $data['kode']) : null) : $kategori->kode,
+            'nama' => $nama,
+            'deskripsi' => array_key_exists('deskripsi', $data) ? $data['deskripsi'] : $kategori->deskripsi,
+            'is_active' => array_key_exists('is_active', $data) ? (bool) $data['is_active'] : $kategori->is_active,
+        ]);
+
+        return $kategori->fresh()->loadCount('soal');
+    }
+
+    public function deleteKategori(int $id): void
+    {
+        CbtKategori::findOrFail($id)->delete();
+    }
+
+    public function listSoal(array $filters): LengthAwarePaginator
+    {
+        $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 15)));
+        $sortBy = in_array($filters['sort_by'] ?? '', self::SORT_SOAL, true) ? $filters['sort_by'] : 'id';
+        $sortOrder = ($filters['sort_order'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
+
+        $query = CbtSoal::with(['kategori', 'opsi', 'pembuat:id,name,username,email'])
+            ->withCount('ujianSoal');
+
+        if (! empty($filters['kategori_id'])) {
+            $query->where('kategori_id', (int) $filters['kategori_id']);
+        }
+        if (! empty($filters['tipe_soal'])) {
+            $query->where('tipe_soal', (string) $filters['tipe_soal']);
+        }
+        if (! empty($filters['tingkat_kesulitan'])) {
+            $query->where('tingkat_kesulitan', (string) $filters['tingkat_kesulitan']);
+        }
+        if (isset($filters['is_active']) && $filters['is_active'] !== '') {
+            $parsed = filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($parsed !== null) {
+                $query->where('is_active', $parsed);
+            }
+        }
+        $ujianId = (int) ($filters['cbt_ujian_id'] ?? 0);
+        $statusPeriode = $filters['status_periode'] ?? '';
+        if ($ujianId > 0 && in_array($statusPeriode, self::STATUS_PERIODE, true)) {
+            if ($statusPeriode === self::STATUS_PERIODE_BELUM_DIPILIH) {
+                $query->whereDoesntHave(
+                    'ujianSoal',
+                    fn ($builder) => $builder->where('cbt_ujian_id', $ujianId)
+                );
+            } else {
+                $query->whereHas('ujianSoal', function ($builder) use ($ujianId, $statusPeriode) {
+                    $builder->where('cbt_ujian_id', $ujianId)
+                        ->where('is_active', $statusPeriode === self::STATUS_PERIODE_AKTIF);
+                });
+            }
+        }
+        if (! empty($filters['search'])) {
+            $s = trim((string) $filters['search']);
+            $query->where(function ($q) use ($s) {
+                $q->where('pertanyaan', 'like', "%{$s}%")
+                    ->orWhere('kunci_jawaban', 'like', "%{$s}%")
+                    ->orWhereHas('opsi', fn ($o) => $o->where('teks', 'like', "%{$s}%"));
+            });
+        }
+
+        $paginator = $query->orderBy($sortBy, $sortOrder)->paginate($perPage);
+        $paginator->getCollection()->each(fn (CbtSoal $soal) => $this->appendImageUrls($soal));
+
+        return $paginator;
+    }
+
+    public function createSoal(array $data, int $userId): CbtSoal
+    {
+        if (trim(strip_tags((string) ($data['pertanyaan'] ?? ''))) === '') {
+            throw ValidationException::withMessages([
+                'pertanyaan' => ['Pertanyaan soal tidak boleh kosong.'],
+            ]);
+        }
+
+        $soal = DB::transaction(function () use ($data, $userId): CbtSoal {
+            $soal = CbtSoal::create([
+                'kategori_id' => $data['kategori_id'] ?? null,
+                'tipe_soal' => $data['tipe_soal'],
+                'tingkat_kesulitan' => $data['tingkat_kesulitan'] ?? CbtSoal::TINGKAT_SEDANG,
+                'bobot' => $data['bobot'] ?? 10,
+                'pertanyaan' => $data['pertanyaan'],
+                'gambar_path' => $data['gambar_path'] ?? null,
+                'kunci_jawaban' => $data['tipe_soal'] === CbtSoal::TIPE_PILIHAN_GANDA ? null : ($data['kunci_jawaban'] ?? null),
+                'pembahasan' => $data['pembahasan'] ?? null,
+                'is_active' => $data['is_active'] ?? true,
+                'dibuat_oleh' => $userId,
+            ]);
+
+            if ($soal->tipe_soal === CbtSoal::TIPE_PILIHAN_GANDA && ! empty($data['opsi']) && is_array($data['opsi'])) {
+                $this->syncOpsiBatch($soal, $data['opsi']);
+            }
+
+            return $soal->load(['kategori', 'opsi', 'pembuat:id,name,username,email']);
+        });
+
+        return $this->appendImageUrls($soal);
+    }
+
+    public function updateSoal(int $id, array $data): CbtSoal
+    {
+        $soal = CbtSoal::findOrFail($id);
+
+        if (array_key_exists('pertanyaan', $data) && trim(strip_tags((string) $data['pertanyaan'])) === '') {
+            throw ValidationException::withMessages([
+                'pertanyaan' => ['Pertanyaan soal tidak boleh kosong.'],
+            ]);
+        }
+
+        $soal = DB::transaction(function () use ($soal, $data): CbtSoal {
+            $payload = [];
+            foreach (['kategori_id', 'tipe_soal', 'tingkat_kesulitan', 'bobot', 'pertanyaan', 'gambar_path', 'kunci_jawaban', 'pembahasan', 'is_active'] as $field) {
+                if (array_key_exists($field, $data)) {
+                    $payload[$field] = $data[$field];
+                }
+            }
+            if (($payload['tipe_soal'] ?? $soal->tipe_soal) === CbtSoal::TIPE_PILIHAN_GANDA) {
+                $payload['kunci_jawaban'] = null;
+            }
+
+            $soal->update($payload);
+
+            if ($soal->tipe_soal === CbtSoal::TIPE_PILIHAN_GANDA && isset($data['opsi']) && is_array($data['opsi'])) {
+                $soal->opsi()->get()->each(fn (CbtSoalOpsi $opsi) => $opsi->delete());
+                $this->syncOpsiBatch($soal, $data['opsi']);
+            }
+
+            return $soal->fresh()->load(['kategori', 'opsi', 'pembuat:id,name,username,email']);
+        });
+
+        return $this->appendImageUrls($soal);
+    }
+
+    public function deleteSoal(int $id): void
+    {
+        $soal = CbtSoal::findOrFail($id);
+
+        if (CbtUjianSoal::where('cbt_soal_id', $soal->id)->exists()) {
+            throw ValidationException::withMessages([
+                'soal' => ['Soal sedang dipakai pada periode ujian CBT — lepas dari periode ujian terlebih dahulu sebelum menghapus.'],
+            ]);
+        }
+
+        $soal->delete();
+    }
+
+    public function addOpsi(int $soalId, array $data): CbtSoalOpsi
+    {
+        $soal = CbtSoal::findOrFail($soalId);
+
+        $opsi = DB::transaction(function () use ($soal, $data): CbtSoalOpsi {
+            if (! empty($data['is_benar'])) {
+                CbtSoalOpsi::where('cbt_soal_id', $soal->id)
+                    ->where('is_benar', true)
+                    ->get()
+                    ->each(fn (CbtSoalOpsi $item) => $item->update(['is_benar' => false]));
+            }
+
+            $urutan = $data['urutan'] ?? ((int) CbtSoalOpsi::where('cbt_soal_id', $soal->id)->max('urutan') + 1);
+
+            return CbtSoalOpsi::create([
+                'cbt_soal_id' => $soal->id,
+                'teks' => $data['teks'],
+                'gambar_path' => $data['gambar_path'] ?? null,
+                'is_benar' => (bool) ($data['is_benar'] ?? false),
+                'urutan' => $urutan,
+            ]);
+        });
+
+        return $this->appendOptionImageUrl($opsi);
+    }
+
+    public function updateOpsi(int $soalId, int $opsiId, array $data): CbtSoalOpsi
+    {
+        $opsi = CbtSoalOpsi::where('cbt_soal_id', $soalId)->findOrFail($opsiId);
+
+        return DB::transaction(function () use ($opsi, $soalId, $data): CbtSoalOpsi {
+            if (! empty($data['is_benar'])) {
+                CbtSoalOpsi::where('cbt_soal_id', $soalId)
+                    ->where('id', '!=', $opsi->id)
+                    ->where('is_benar', true)
+                    ->get()
+                    ->each(fn (CbtSoalOpsi $item) => $item->update(['is_benar' => false]));
+            }
+
+            $opsi->update([
+                'teks' => $data['teks'] ?? $opsi->teks,
+                'gambar_path' => array_key_exists('gambar_path', $data) ? $data['gambar_path'] : $opsi->gambar_path,
+                'is_benar' => array_key_exists('is_benar', $data) ? (bool) $data['is_benar'] : $opsi->is_benar,
+                'urutan' => $data['urutan'] ?? $opsi->urutan,
+            ]);
+
+            return $this->appendOptionImageUrl($opsi->fresh());
+        });
+    }
+
+    public function deleteOpsi(int $soalId, int $opsiId): void
+    {
+        CbtSoalOpsi::where('cbt_soal_id', $soalId)->findOrFail($opsiId)->delete();
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $opsiRows
+     */
+    protected function syncOpsiBatch(CbtSoal $soal, array $opsiRows): void
+    {
+        $hasMarkedCorrect = false;
+        foreach ($opsiRows as $index => $row) {
+            $isBenar = (bool) ($row['is_benar'] ?? false);
+            if ($isBenar && $hasMarkedCorrect) {
+                $isBenar = false;
+            }
+            if ($isBenar) {
+                $hasMarkedCorrect = true;
+            }
+
+            CbtSoalOpsi::create([
+                'cbt_soal_id' => $soal->id,
+                'teks' => (string) $row['teks'],
+                'gambar_path' => $row['gambar_path'] ?? null,
+                'is_benar' => $isBenar,
+                'urutan' => (int) ($row['urutan'] ?? ($index + 1)),
+            ]);
+        }
+    }
+
+    private function appendImageUrls(CbtSoal $soal): CbtSoal
+    {
+        $soal->setAttribute('gambar_url', $this->fileStorage->url($soal->gambar_path));
+        $soal->opsi->each(fn (CbtSoalOpsi $opsi) => $this->appendOptionImageUrl($opsi));
+
+        return $soal;
+    }
+
+    private function appendOptionImageUrl(CbtSoalOpsi $opsi): CbtSoalOpsi
+    {
+        $opsi->setAttribute('gambar_url', $this->fileStorage->url($opsi->gambar_path));
+
+        return $opsi;
+    }
+}

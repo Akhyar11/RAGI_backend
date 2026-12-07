@@ -1715,9 +1715,17 @@ class PresensiController extends Controller
             ->get()
             ->groupBy('pegawai_id');
 
+        $pegawais->load('dosen:id,pegawai_id,nidn,nama_lengkap');
+        $honorByDosenId = collect(
+            app(\App\Services\Simpeg\HonorariumPengajaranService::class)->hitungRekap(
+                (string) $periode->tanggal_awal,
+                (string) $periode->tanggal_akhir
+            )
+        )->keyBy('dosen_id');
+
         $processedCount = 0;
 
-        DB::transaction(function () use ($pegawais, $attendanceLogs, $bulanTahun, $periode, $user, $activeKolomKomponens, $allCustoms, $request, &$processedCount) {
+        DB::transaction(function () use ($pegawais, $attendanceLogs, $bulanTahun, $periode, $user, $activeKolomKomponens, $allCustoms, $honorByDosenId, $request, &$processedCount) {
             // Ketika bundle dikirim ke payroll, gantikan data draft lama di tabel payroll
             $existingDrafts = GajiPegawai::where('status_transfer', 'draft')->get();
             if ($existingDrafts->isNotEmpty()) {
@@ -1812,6 +1820,32 @@ class PresensiController extends Controller
                     }
                 }
 
+                $honorRow = $peg->dosen ? $honorByDosenId->get($peg->dosen->id) : null;
+                $honorSks = (float) ($honorRow['total_honor_sks'] ?? 0.0);
+                $totalSksDiampu = (float) ($honorRow['total_sks_diampu'] ?? 0.0);
+                $transportMengajar = (float) (($honorRow['total_transport'] ?? 0.0) + ($honorRow['tunjangan_tambahan'] ?? 0.0));
+
+                if ($honorSks > 0) {
+                    $totalTunjangan += $honorSks;
+                    $detailItems[] = [
+                        'komponen_gaji_id' => null,
+                        'nama_komponen' => 'Honorarium Mengajar SKS',
+                        'jenis' => 'pendapatan',
+                        'nominal' => $honorSks,
+                        'keterangan' => "HONOR_SKS_MENGAJAR: {$honorRow['sks_dibayar']} SKS dibayar ({$honorRow['total_pertemuan']} sesi)",
+                    ];
+                }
+                if ($transportMengajar > 0) {
+                    $totalTunjangan += $transportMengajar;
+                    $detailItems[] = [
+                        'komponen_gaji_id' => null,
+                        'nama_komponen' => 'Transport & Tunjangan Mengajar',
+                        'jenis' => 'pendapatan',
+                        'nominal' => $transportMengajar,
+                        'keterangan' => "TRANSPORT_MENGAJAR: {$honorRow['jumlah_hari_mengajar']} hari hadir mengajar",
+                    ];
+                }
+
                 $gajiBersih = $gajiPokok + $totalTunjangan - $totalPotongan;
 
                 $gajiPegawai = GajiPegawai::updateOrCreate(
@@ -1821,10 +1855,10 @@ class PresensiController extends Controller
                     ],
                     [
                         'gaji_pokok' => $gajiPokok,
-                        'tunjangan_tetap' => $totalTunjangan,
-                        'total_biaya_transport' => 0.0,
-                        'total_honor_sks' => 0.0,
-                        'total_sks_diampu' => 0.0,
+                        'tunjangan_tetap' => $totalTunjangan - $honorSks - $transportMengajar,
+                        'total_biaya_transport' => $transportMengajar,
+                        'total_honor_sks' => $honorSks,
+                        'total_sks_diampu' => $totalSksDiampu,
                         'total_tunjangan_fungsional' => 0.0,
                         'jumlah_hari_hadir_tepat_waktu' => (isset($peg->terdampak_absensi) && !$peg->terdampak_absensi) ? 0 : $validAttendanceDays,
                         'total_tunjangan' => $totalTunjangan,

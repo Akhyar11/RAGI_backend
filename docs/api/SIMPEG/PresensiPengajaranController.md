@@ -24,6 +24,15 @@ Controller untuk memantau pertemuan pengajaran dosen berdasarkan relasi aktual S
 | GET | `/api/simpeg/presensi/pengajaran/exceptions` | Daftar izin khusus dosen pada periode | ✅ `simpeg.presensi.pengajaran.read` |
 | POST | `/api/simpeg/presensi/pengajaran/exceptions` | Berikan izin khusus untuk dosen/periode sampai waktu tertentu | ✅ `simpeg.presensi.pengajaran.manage` |
 | PATCH | `/api/simpeg/presensi/pengajaran/exceptions/{exception}/revoke` | Cabut izin khusus aktif dengan alasan | ✅ `simpeg.presensi.pengajaran.manage` |
+| GET | `/api/simpeg/presensi/pengajaran/beban-mengajar` | Daftar konfigurasi beban SKS wajib & tarif mengajar per dosen | ✅ `simpeg.presensi.pengajaran.read` |
+| POST | `/api/simpeg/presensi/pengajaran/beban-mengajar` | Simpan / upsert konfigurasi beban mengajar dosen | ✅ `simpeg.presensi.pengajaran.manage` |
+| PUT | `/api/simpeg/presensi/pengajaran/beban-mengajar/{id}` | Perbarui konfigurasi beban mengajar dosen | ✅ `simpeg.presensi.pengajaran.manage` |
+| DELETE | `/api/simpeg/presensi/pengajaran/beban-mengajar/{id}` | Hapus konfigurasi beban mengajar dosen | ✅ `simpeg.presensi.pengajaran.manage` |
+| GET | `/api/simpeg/presensi/pengajaran/pengecualian-cetak` | Daftar aturan pengecualian kelas/MK/prodi (tidak cetak & non-honor) | ✅ `simpeg.presensi.pengajaran.read` |
+| POST | `/api/simpeg/presensi/pengajaran/pengecualian-cetak` | Tambah aturan pengecualian kelas/MK/prodi | ✅ `simpeg.presensi.pengajaran.manage` |
+| DELETE | `/api/simpeg/presensi/pengajaran/pengecualian-cetak/{id}` | Hapus aturan pengecualian kelas/MK/prodi | ✅ `simpeg.presensi.pengajaran.manage` |
+| GET | `/api/simpeg/presensi/pengajaran/honorarium-rekap` | Hitung rekap honorarium SKS & transport mengajar (`tanggal_awal`, `tanggal_akhir`) | ✅ `simpeg.presensi.pengajaran.read` |
+| GET | `/api/simpeg/presensi/pengajaran/honorarium-export` | Export XLSX berformula rekap honorarium mengajar dosen | ✅ `simpeg.presensi.pengajaran.read` |
 
 ## Query Parameters
 
@@ -31,7 +40,9 @@ Controller untuk memantau pertemuan pengajaran dosen berdasarkan relasi aktual S
 
 | Parameter | Type | Required | Default | Deskripsi |
 |---|---|---|---|---|
-| `periode` | string `YYYY-MM` | ✅ | — | Bulan laporan |
+| `periode` | string `YYYY-MM` | ⚠️ (wajib jika `tanggal_awal`/`tanggal_akhir` kosong) | — | Bulan laporan |
+| `tanggal_awal` | date `YYYY-MM-DD` | ❌ | — | Filter tanggal awal pertemuan (opsional) |
+| `tanggal_akhir` | date `YYYY-MM-DD` | ❌ | — | Filter tanggal akhir pertemuan (opsional) |
 | `search` | string | ❌ | — | Nama dosen, NIDN, kelas, atau mata kuliah |
 | `sort_by` | string | ❌ | `nama_lengkap` | `nama_lengkap` atau `nidn` |
 | `sort_order` | string | ❌ | `asc` | `asc` / `desc` |

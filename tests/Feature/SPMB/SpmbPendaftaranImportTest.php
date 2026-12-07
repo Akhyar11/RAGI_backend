@@ -163,6 +163,37 @@ class SpmbPendaftaranImportTest extends TestCase
         $this->assertDatabaseMissing('core_users', ['email' => 'bad@test.com']);
     }
 
+    public function test_import_normalizes_indonesian_dates_phones_and_broken_encoding(): void
+    {
+        $this->actingAs($this->admin, 'api')->postJson('/api/spmb/pendaftaran/import', ['file' => $this->upload([
+            $this->row([2 => 'JULIA GONÃ§ALVES', 4 => '25 Juni 2009', 7 => "'085712784226", 11 => "'087756846920", 13 => 'CAFÃˆ DILI']),
+            $this->row([1 => 202720002, 8 => 'b@test.com', 4 => '08 Februari 2005']),
+        ])])->assertStatus(201)->assertJsonPath('data.summary.imported', 2);
+
+        $first = PendaftaranCalonMhs::where('no_pendaftaran', '202720001')->firstOrFail();
+        $this->assertSame('2009-06-25', $first->tanggal_lahir->toDateString());
+        $this->assertSame('085712784226', $first->no_hp);
+        $this->assertSame('087756846920', $first->telp_ortu);
+        $this->assertSame('JULIA GONÇALVES', $first->nama_lengkap);
+        $this->assertSame('CAFÈ DILI', $first->asal_sekolah);
+        $this->assertSame('2005-02-08', PendaftaranCalonMhs::where('no_pendaftaran', '202720002')->firstOrFail()->tanggal_lahir->toDateString());
+    }
+
+    public function test_preview_rejects_ambiguous_invalid_and_implausible_birth_dates(): void
+    {
+        $dates = ['25 Foo 2005', '31 Februari 2005', 'kemarin', '28 Agustus 2036', now()->subYears(2)->format('d-m-Y')];
+        $rows = array_map(
+            fn (string $date, int $i) => $this->row([1 => 202720010 + $i, 8 => "d{$i}@test.com", 4 => $date]),
+            $dates,
+            array_keys($dates),
+        );
+
+        $this->actingAs($this->admin, 'api')
+            ->postJson('/api/spmb/pendaftaran/import/preview', ['file' => $this->upload($rows)])
+            ->assertOk()
+            ->assertJsonPath('data.summary', ['total' => 5, 'valid' => 0, 'error' => 5]);
+    }
+
     public function test_reimporting_same_file_rejects_existing_rows(): void
     {
         $this->actingAs($this->admin, 'api')

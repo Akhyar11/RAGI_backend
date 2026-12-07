@@ -41,6 +41,7 @@ Kartu peserta ujian UTS/UAS: penerbitan bersyarat lunas SIKEU (aturan sama denga
         "tahun_akademik": { "id": 1, "nama": "2026/2027 Ganjil" },
         "tipe_ujian": "UTS",
         "jadwal": [{ "kode_mk": "IF201", "nama_mk": "Basis Data", "kelas": "...", "hari": "senin", "jam": "08:00-10:30", "ruangan": "R.301", "dosen": "..." }],
+        "evaluasi_kehadiran": [{ "kelas_id": 12, "kode_kelas": "IF-2A", "nama_mk": "Basis Data", "hadir": 14, "total_pertemuan": 16, "persen_kehadiran": 87.5, "batas_min_persen": 75, "memenuhi_syarat": true }],
         "keuangan_lunas": true,
         "token": "acakan 48 karakter",
         "tanggal_cetak": "14 Oktober 2026 10:00",

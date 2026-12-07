@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\API\Siakad\FeederSyncController;
 use App\Http\Controllers\API\Siakad\MahasiswaController;
 use App\Http\Controllers\API\Siakad\AkademikController;
+use App\Http\Controllers\API\Siakad\KelasGabunganController;
 use App\Http\Controllers\API\Siakad\PerkuliahanController;
 use App\Http\Controllers\API\Siakad\NilaiKoreksiController;
 use App\Http\Controllers\API\Siakad\ObeController;
@@ -155,9 +156,20 @@ Route::prefix('perkuliahan')->group(function () {
     Route::get('/ref/ruangan', [PerkuliahanController::class, 'getRefRuanganSinapra']);
     Route::get('/kelas', [PerkuliahanController::class, 'listKelas']);
     Route::post('/kelas', [PerkuliahanController::class, 'storeKelas']);
+    Route::get('/kelas-gabungan', [KelasGabunganController::class, 'index']);
+    Route::post('/kelas-gabungan', [KelasGabunganController::class, 'store']);
+    Route::get('/kelas-gabungan/{id}', [KelasGabunganController::class, 'show']);
+    Route::put('/kelas-gabungan/{id}', [KelasGabunganController::class, 'update']);
+    Route::delete('/kelas-gabungan/{id}', [KelasGabunganController::class, 'destroy']);
     Route::get('/kelas/{id}', [PerkuliahanController::class, 'showKelas']);
     Route::put('/kelas/{id}', [PerkuliahanController::class, 'updateKelas']);
     Route::delete('/kelas/{id}', [PerkuliahanController::class, 'destroyKelas']);
+
+    Route::get('/kelas-gabungan', [KelasGabunganController::class, 'index']);
+    Route::post('/kelas-gabungan', [KelasGabunganController::class, 'store']);
+    Route::get('/kelas-gabungan/{id}', [KelasGabunganController::class, 'show']);
+    Route::put('/kelas-gabungan/{id}', [KelasGabunganController::class, 'update']);
+    Route::delete('/kelas-gabungan/{id}', [KelasGabunganController::class, 'destroy']);
 
     Route::get('/krs', [PerkuliahanController::class, 'listKrs']);
     Route::get('/krs/monitoring', [PerkuliahanController::class, 'monitoringKrsProdi']);

@@ -9,6 +9,7 @@ use App\Models\Siakad\Kelas;
 use App\Models\Siakad\KrsDetail;
 use App\Models\Siakad\Mahasiswa;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -233,7 +234,7 @@ class ForumService
             $query->whereIn('kelas_id', $kelasIds === null ? [$kelasId] : array_values(array_intersect($kelasIds, [$kelasId])));
         }
 
-        $effectiveTahunAkademikId = $tahunAkademikId ?? \App\Models\Siakad\TahunAkademik::where('is_active', true)->value('id');
+        $effectiveTahunAkademikId = $tahunAkademikId ?? \App\Models\Siakad\TahunAkademik::where('is_active', true)->orderByDesc('kode')->orderByDesc('id')->value('id');
         if ($effectiveTahunAkademikId && !$kelasId) {
             $query->whereHas('kelas', function ($q) use ($effectiveTahunAkademikId) {
                 $q->where('tahun_akademik_id', $effectiveTahunAkademikId);
@@ -329,6 +330,120 @@ class ForumService
             ->orderBy($sortField, $direction)
             ->orderBy('id')
             ->paginate($perPage);
+    }
+
+    /**
+     * Pengambilan pesan forum secara efisien (delta sync `since`/`after_id`,
+     * cursor riwayat `before_id`, atau window terbaru `latest`).
+     *
+     * Mengurangi query berulang dan payload JSON besar saat chat panjang & polling aktif.
+     *
+     * @param  array{per_page?:int,after_id?:int,before_id?:int,since?:string|null,latest?:bool}  $options
+     * @return array{mode:string,items:array<int,ForumPost>,meta:array<string,mixed>}
+     */
+    public function listPostEfficient(int $topikId, int $userId, array $options): array
+    {
+        $topik = ForumTopik::findOrFail($topikId);
+        $this->assertAnggotaKelas($topik->kelas_id, $userId);
+
+        $perPage = min(100, max(1, (int) ($options['per_page'] ?? 30)));
+        $afterId = max(0, (int) ($options['after_id'] ?? 0));
+        $beforeId = max(0, (int) ($options['before_id'] ?? 0));
+        $sinceRaw = isset($options['since']) ? trim((string) $options['since']) : '';
+        $serverTime = now()->toIso8601String();
+        $totalRoots = ForumPost::where('topik_id', $topikId)->whereNull('parent_id')->count();
+
+        if ($sinceRaw !== '' || $afterId > 0) {
+            $sinceCarbon = null;
+            if ($sinceRaw !== '') {
+                try {
+                    $sinceCarbon = Carbon::parse($sinceRaw);
+                } catch (\Throwable) {
+                    $sinceCarbon = null;
+                }
+            }
+
+            $query = ForumPost::where('topik_id', $topikId)
+                ->whereNull('parent_id')
+                ->where(function ($q) use ($afterId, $sinceCarbon) {
+                    if ($afterId > 0) {
+                        $q->where('id', '>', $afterId);
+                    }
+                    if ($sinceCarbon) {
+                        $method = $afterId > 0 ? 'orWhere' : 'where';
+                        $q->{$method}('updated_at', '>', $sinceCarbon)
+                            ->orWhereHas('balasan', fn ($b) => $b->where('updated_at', '>', $sinceCarbon));
+                    }
+                })
+                ->with('balasan')
+                ->orderBy('id', 'asc')
+                ->limit(50);
+
+            $items = $query->get()->values()->all();
+
+            return [
+                'mode' => 'delta',
+                'items' => $items,
+                'meta' => [
+                    'current_page' => 1,
+                    'per_page' => $perPage,
+                    'total' => $totalRoots,
+                    'last_page' => 1,
+                    'server_time' => $serverTime,
+                    'has_more_older' => false,
+                ],
+            ];
+        }
+
+        if ($beforeId > 0) {
+            $rows = ForumPost::where('topik_id', $topikId)
+                ->whereNull('parent_id')
+                ->where('id', '<', $beforeId)
+                ->with('balasan')
+                ->orderByDesc('id')
+                ->limit($perPage + 1)
+                ->get();
+
+            $hasMoreOlder = $rows->count() > $perPage;
+            $items = $rows->take($perPage)->sortBy('id')->values()->all();
+
+            return [
+                'mode' => 'older',
+                'items' => $items,
+                'meta' => [
+                    'current_page' => 1,
+                    'per_page' => $perPage,
+                    'total' => $totalRoots,
+                    'last_page' => max(1, (int) ceil($totalRoots / $perPage)),
+                    'server_time' => $serverTime,
+                    'has_more_older' => $hasMoreOlder,
+                ],
+            ];
+        }
+
+        // Default efficient window (`latest`): ambil N thread terbaru, lalu urutkan kronologis.
+        $rows = ForumPost::where('topik_id', $topikId)
+            ->whereNull('parent_id')
+            ->with('balasan')
+            ->orderByDesc('id')
+            ->limit($perPage + 1)
+            ->get();
+
+        $hasMoreOlder = $rows->count() > $perPage;
+        $items = $rows->take($perPage)->sortBy('id')->values()->all();
+
+        return [
+            'mode' => 'latest',
+            'items' => $items,
+            'meta' => [
+                'current_page' => 1,
+                'per_page' => $perPage,
+                'total' => $totalRoots,
+                'last_page' => max(1, (int) ceil($totalRoots / $perPage)),
+                'server_time' => $serverTime,
+                'has_more_older' => $hasMoreOlder,
+            ],
+        ];
     }
 
     public function createPost(int $topikId, array $data, int $userId): ForumPost

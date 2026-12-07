@@ -39,11 +39,19 @@ class LmsPresensiController extends Controller
         $tahunAkademikId = $request->filled('tahun_akademik_id')
             ? (int) $request->input('tahun_akademik_id')
             : null;
+        $programStudiId = $request->filled('program_studi_id')
+            ? (int) $request->input('program_studi_id')
+            : null;
+        $tanggalAwal = $request->filled('tanggal_awal') ? trim((string) $request->input('tanggal_awal')) : null;
+        $tanggalAkhir = $request->filled('tanggal_akhir') ? trim((string) $request->input('tanggal_akhir')) : null;
 
         $paginator = $this->lmsPresensiService->daftarKelas(
             [
                 'search'            => $search,
                 'tahun_akademik_id' => $tahunAkademikId,
+                'program_studi_id'  => $programStudiId,
+                'tanggal_awal'      => $tanggalAwal,
+                'tanggal_akhir'     => $tanggalAkhir,
             ],
             $perPage,
             $sortBy,
@@ -67,6 +75,9 @@ class LmsPresensiController extends Controller
                 'sort_by'           => $sortBy,
                 'sort_order'        => $sortOrder,
                 'tahun_akademik_id' => $tahunAkademikId,
+                'program_studi_id'  => $programStudiId,
+                'tanggal_awal'      => $tanggalAwal,
+                'tanggal_akhir'     => $tanggalAkhir,
             ],
         ]);
     }
@@ -84,6 +95,9 @@ class LmsPresensiController extends Controller
         $pertemuanKe = $request->filled('pertemuan_ke') ? (int) $request->input('pertemuan_ke') : null;
         $status = $request->filled('status') ? (string) $request->input('status') : null;
         $tahunAkademikId = $request->filled('tahun_akademik_id') ? (int) $request->input('tahun_akademik_id') : null;
+        $programStudiId = $request->filled('program_studi_id') ? (int) $request->input('program_studi_id') : null;
+        $tanggalAwal = $request->filled('tanggal_awal') ? trim((string) $request->input('tanggal_awal')) : null;
+        $tanggalAkhir = $request->filled('tanggal_akhir') ? trim((string) $request->input('tanggal_akhir')) : null;
 
         $paginator = $this->lmsPresensiService->rekap(
             [
@@ -92,6 +106,9 @@ class LmsPresensiController extends Controller
                 'pertemuan_ke'      => $pertemuanKe,
                 'status'            => $status,
                 'tahun_akademik_id' => $tahunAkademikId,
+                'program_studi_id'  => $programStudiId,
+                'tanggal_awal'      => $tanggalAwal,
+                'tanggal_akhir'     => $tanggalAkhir,
             ],
             $perPage
         );
@@ -114,6 +131,9 @@ class LmsPresensiController extends Controller
                 'pertemuan_ke'      => $pertemuanKe,
                 'status'            => $status,
                 'tahun_akademik_id' => $tahunAkademikId,
+                'program_studi_id'  => $programStudiId,
+                'tanggal_awal'      => $tanggalAwal,
+                'tanggal_akhir'     => $tanggalAkhir,
             ],
         ]);
     }
@@ -131,6 +151,9 @@ class LmsPresensiController extends Controller
             'pertemuan_ke'      => $request->filled('pertemuan_ke') ? (int) $request->input('pertemuan_ke') : null,
             'status'            => $request->filled('status') ? (string) $request->input('status') : null,
             'tahun_akademik_id' => $request->filled('tahun_akademik_id') ? (int) $request->input('tahun_akademik_id') : null,
+            'program_studi_id'  => $request->filled('program_studi_id') ? (int) $request->input('program_studi_id') : null,
+            'tanggal_awal'      => $request->filled('tanggal_awal') ? trim((string) $request->input('tanggal_awal')) : null,
+            'tanggal_akhir'     => $request->filled('tanggal_akhir') ? trim((string) $request->input('tanggal_akhir')) : null,
         ];
 
         $data = $this->lmsPresensiService->barisRekap($filters);
@@ -165,10 +188,18 @@ class LmsPresensiController extends Controller
         $programStudiId = $request->filled('program_studi_id')
             ? (int) $request->query('program_studi_id')
             : null;
+        $tahunAkademikId = $request->filled('tahun_akademik_id')
+            ? (int) $request->query('tahun_akademik_id')
+            : null;
+        $tanggalAwal = $request->filled('tanggal_awal') ? trim((string) $request->query('tanggal_awal')) : null;
+        $tanggalAkhir = $request->filled('tanggal_akhir') ? trim((string) $request->query('tanggal_akhir')) : null;
 
         $paginator = $this->lmsPresensiService->monitoringKeaktifanDosen([
             'search' => $search,
             'program_studi_id' => $programStudiId,
+            'tahun_akademik_id' => $tahunAkademikId,
+            'tanggal_awal' => $tanggalAwal,
+            'tanggal_akhir' => $tanggalAkhir,
         ], $perPage);
 
         return response()->json([
@@ -186,6 +217,9 @@ class LmsPresensiController extends Controller
             'filters' => [
                 'search' => $search,
                 'program_studi_id' => $programStudiId,
+                'tahun_akademik_id' => $tahunAkademikId,
+                'tanggal_awal' => $tanggalAwal,
+                'tanggal_akhir' => $tanggalAkhir,
             ],
         ]);
     }
@@ -201,6 +235,9 @@ class LmsPresensiController extends Controller
         $payload = $this->lmsPresensiService->barisKeaktifanDosen([
             'search' => $request->query('search'),
             'program_studi_id' => $request->query('program_studi_id'),
+            'tahun_akademik_id' => $request->query('tahun_akademik_id'),
+            'tanggal_awal' => $request->query('tanggal_awal'),
+            'tanggal_akhir' => $request->query('tanggal_akhir'),
         ]);
 
         try {
@@ -214,6 +251,83 @@ class LmsPresensiController extends Controller
             );
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log export keaktifan dosen: ' . $e->getMessage());
+        }
+
+        return $this->lmsExportService->download(
+            filenameBase: $payload['filename'],
+            headers: $payload['headers'],
+            rows: $payload['rows'],
+            format: $format
+        );
+    }
+
+    /**
+     * Pemantauan jurnal perkuliahan dan status/URL bukti pembelajaran.
+     */
+    public function jurnalMonitoring(Request $request): JsonResponse
+    {
+        Gate::authorize('lms.presensi.read');
+
+        $perPage = min(100, max(1, $request->integer('per_page', 15)));
+        $filters = [
+            'search' => $request->filled('search') ? trim((string) $request->query('search')) : null,
+            'tahun_akademik_id' => $request->filled('tahun_akademik_id') ? (int) $request->query('tahun_akademik_id') : null,
+            'program_studi_id' => $request->filled('program_studi_id') ? (int) $request->query('program_studi_id') : null,
+            'kelas_id' => $request->filled('kelas_id') ? (int) $request->query('kelas_id') : null,
+            'tanggal_awal' => $request->filled('tanggal_awal') ? trim((string) $request->query('tanggal_awal')) : null,
+            'tanggal_akhir' => $request->filled('tanggal_akhir') ? trim((string) $request->query('tanggal_akhir')) : null,
+            'status_pertemuan' => $request->filled('status_pertemuan') ? (string) $request->query('status_pertemuan') : null,
+            'has_bukti' => $request->query('has_bukti'),
+        ];
+
+        $paginator = $this->lmsPresensiService->jurnalMonitoring($filters, $perPage);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Data pemantauan jurnal dan bukti pembelajaran berhasil diambil.',
+            'data' => $paginator->items(),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'last_page' => $paginator->lastPage(),
+                'from' => $paginator->firstItem(),
+                'to' => $paginator->lastItem(),
+            ],
+            'filters' => $filters,
+        ]);
+    }
+
+    /**
+     * Export monitoring jurnal & bukti pembelajaran (CSV/XLSX).
+     */
+    public function exportJurnalMonitoring(ExportLmsRequest $request): StreamedResponse
+    {
+        Gate::authorize('lms.presensi.manage');
+
+        $format = $request->exportFormat();
+        $payload = $this->lmsPresensiService->barisJurnalMonitoring([
+            'search' => $request->query('search'),
+            'tahun_akademik_id' => $request->query('tahun_akademik_id'),
+            'program_studi_id' => $request->query('program_studi_id'),
+            'kelas_id' => $request->query('kelas_id'),
+            'tanggal_awal' => $request->query('tanggal_awal'),
+            'tanggal_akhir' => $request->query('tanggal_akhir'),
+            'status_pertemuan' => $request->query('status_pertemuan'),
+            'has_bukti' => $request->query('has_bukti'),
+        ]);
+
+        try {
+            AuditLogService::record(
+                module: 'LMS',
+                action: 'export_jurnal_monitoring',
+                tableName: 'siakad_pertemuan',
+                recordId: null,
+                newValues: ['format' => $format, 'total_baris' => count($payload['rows'])],
+                request: $request
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log export jurnal monitoring: ' . $e->getMessage());
         }
 
         return $this->lmsExportService->download(

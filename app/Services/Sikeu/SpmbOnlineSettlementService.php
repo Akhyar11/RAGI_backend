@@ -110,8 +110,22 @@ class SpmbOnlineSettlementService
             } elseif ($bill->mahasiswa_id) {
                 Mahasiswa::whereKey($bill->mahasiswa_id)->lockForUpdate()->firstOrFail();
             }
-            $bill = TagihanMahasiswa::whereKey($bill->id)->lockForUpdate()->firstOrFail();
+
             $attempt = PaymentCheckout::whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+            $targetIds = is_array($attempt->tagihan_ids) && count($attempt->tagihan_ids) > 1
+                ? array_values(array_unique(array_map('intval', $attempt->tagihan_ids)))
+                : [(int) $bill->id];
+            $isBatch = count($targetIds) > 1;
+
+            $bills = TagihanMahasiswa::whereIn('id', $targetIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($bills->count() !== count($targetIds)) {
+                throw ValidationException::withMessages(['tagihan' => 'Sebagian tagihan dalam checkout tidak ditemukan.']);
+            }
+
             $transactionCode = 'SPMB-CHECKOUT-'.$attempt->id;
             if ($attempt->status === 'paid' || Pembayaran::where('kode_transaksi', $transactionCode)->exists()) {
                 return ['processed' => false, 'status' => 'paid'];
@@ -123,45 +137,72 @@ class SpmbOnlineSettlementService
 
                 return ['processed' => false, 'status' => $status];
             }
+
             $adminFee = (float) ($attempt->admin_fee ?? 0);
             $billPortion = max(0, (float) $attempt->amount - $adminFee);
-            $remaining = (int) round(((float) $bill->total_tagihan + (float) $bill->total_denda - (float) $bill->total_potongan - (float) $bill->total_bayar) * 100);
-            if ($bill->status === 'lunas' || $remaining !== (int) round($billPortion * 100)) {
+            $totalRemainingCents = 0;
+            $billRemainders = [];
+            foreach ($bills as $b) {
+                if ($b->status === 'lunas') {
+                    throw ValidationException::withMessages(['tagihan' => 'Tagihan telah berubah atau sudah dibayar melalui transaksi lain; pembayaran memerlukan rekonsiliasi.']);
+                }
+                $remCents = (int) round(((float) $b->total_tagihan + (float) $b->total_denda - (float) $b->total_potongan - (float) $b->total_bayar) * 100);
+                $totalRemainingCents += $remCents;
+                $billRemainders[$b->id] = max(0.0, $remCents / 100);
+            }
+
+            if ($totalRemainingCents !== (int) round($billPortion * 100)) {
                 throw ValidationException::withMessages(['tagihan' => 'Tagihan telah berubah atau sudah dibayar melalui transaksi lain; pembayaran memerlukan rekonsiliasi.']);
             }
+
             $unitKas = JurnalSikeuService::resolveUnitKasUntukChannel($channel, null);
-            $amount = $billPortion;
-            $oldBill = $bill->getOriginal();
             $note = 'Pembayaran checkout '.$attempt->order_id;
             if ($adminFee > 0) {
                 $note .= ' (termasuk biaya admin Rp '.number_format($adminFee, 0, ',', '.').')';
             }
-            $payment = Pembayaran::create([
-                'tagihan_id' => $bill->id, 'unit_kas_id' => $unitKas?->id, 'kode_transaksi' => $transactionCode,
-                'jumlah_bayar' => $amount, 'waktu_bayar' => now(), 'channel_bayar' => $channel, 'status' => 'success',
-                'catatan' => $note,
-            ]);
-            if ($unitKas) {
-                $unitKas->increment('saldo_saat_ini', $amount);
-            }
-            $bill->update(['total_bayar' => (float) $bill->total_bayar + $amount, 'status' => 'lunas']);
-            DetailTagihan::alokasikan($bill, $amount);
-            VirtualAccount::where('tagihan_id', $bill->id)->where('status', 'aktif')->update(['status' => 'dibayar']);
-            $journal = AutoJournalService::recordStudentPaymentJournal($bill, $amount, $unitKas);
-            if (! $journal) {
-                throw new \RuntimeException('Jurnal pembayaran belum dapat dibukukan. Periksa pemetaan COA dan unit kas kanal pembayaran.');
-            }
-            $attempt->update(['status' => 'paid']);
-            try {
-                AuditLogService::record(module: 'SIKEU', action: 'create', tableName: $payment->getTable(), recordId: $payment->id,
-                    newValues: $payment->getAttributes());
-                AuditLogService::record(module: 'SIKEU', action: 'update', tableName: $bill->getTable(), recordId: $bill->id,
-                    oldValues: $oldBill, newValues: $bill->getChanges());
-            } catch (\Throwable $exception) {
-                Log::warning('Gagal mencatat audit pelunasan checkout SPMB: '.$exception->getMessage());
+
+            $pembayaranIds = [];
+            foreach ($bills as $b) {
+                $amount = $billRemainders[$b->id];
+                $kodeTx = $isBatch ? ($transactionCode.'-'.$b->id) : $transactionCode;
+                if (Pembayaran::where('kode_transaksi', $kodeTx)->exists()) {
+                    continue;
+                }
+                $oldBill = $b->getOriginal();
+                $payment = Pembayaran::create([
+                    'tagihan_id' => $b->id, 'unit_kas_id' => $unitKas?->id, 'kode_transaksi' => $kodeTx,
+                    'jumlah_bayar' => $amount, 'waktu_bayar' => now(), 'channel_bayar' => $channel, 'status' => 'success',
+                    'catatan' => $note,
+                ]);
+                $pembayaranIds[] = $payment->id;
+                if ($unitKas) {
+                    $unitKas->increment('saldo_saat_ini', $amount);
+                }
+                $b->update(['total_bayar' => (float) $b->total_bayar + $amount, 'status' => 'lunas']);
+                DetailTagihan::alokasikan($b, $amount);
+                VirtualAccount::where('tagihan_id', $b->id)->where('status', 'aktif')->update(['status' => 'dibayar']);
+                $journal = AutoJournalService::recordStudentPaymentJournal($b, $amount, $unitKas);
+                if (! $journal) {
+                    throw new \RuntimeException('Jurnal pembayaran belum dapat dibukukan. Periksa pemetaan COA dan unit kas kanal pembayaran.');
+                }
+                try {
+                    AuditLogService::record(module: 'SIKEU', action: 'create', tableName: $payment->getTable(), recordId: $payment->id,
+                        newValues: $payment->getAttributes());
+                    AuditLogService::record(module: 'SIKEU', action: 'update', tableName: $b->getTable(), recordId: $b->id,
+                        oldValues: $oldBill, newValues: $b->getChanges());
+                } catch (\Throwable $exception) {
+                    Log::warning('Gagal mencatat audit pelunasan checkout: '.$exception->getMessage());
+                }
             }
 
-            return ['processed' => true, 'status' => 'paid', 'pembayaran_id' => $payment->id];
+            $attempt->update(['status' => 'paid']);
+
+            return [
+                'processed' => true,
+                'status' => 'paid',
+                'pembayaran_id' => $pembayaranIds[0] ?? null,
+                'pembayaran_ids' => $pembayaranIds,
+            ];
         });
     }
 }

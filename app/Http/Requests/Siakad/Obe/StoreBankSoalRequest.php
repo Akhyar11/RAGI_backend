@@ -15,7 +15,7 @@ class StoreBankSoalRequest extends FormRequest
     {
         return [
             'id' => 'nullable|exists:siakad_bank_soal,id',
-            'rps_id' => 'required|exists:siakad_rps,id',
+            'rps_id' => 'nullable|exists:siakad_rps,id',
             'rps_mingguan_id' => 'nullable|exists:siakad_rps_mingguan,id',
             'sub_cpmk_id' => 'nullable|exists:siakad_sub_cpmk,id',
             'kategori_id' => 'nullable|exists:siakad_bank_soal_kategori,id',

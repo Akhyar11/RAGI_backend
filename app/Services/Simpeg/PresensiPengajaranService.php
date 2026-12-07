@@ -20,9 +20,18 @@ class PresensiPengajaranService
      */
     public function report(array $filters): LengthAwarePaginator
     {
-        $period = Carbon::createFromFormat('Y-m', $filters['periode'])->startOfMonth();
-        $start = $period->toDateString();
-        $end = $period->copy()->endOfMonth()->toDateString();
+        if (!empty($filters['tanggal_awal']) || !empty($filters['tanggal_akhir'])) {
+            $start = !empty($filters['tanggal_awal'])
+                ? Carbon::parse($filters['tanggal_awal'])->toDateString()
+                : Carbon::parse($filters['tanggal_akhir'])->startOfMonth()->toDateString();
+            $end = !empty($filters['tanggal_akhir'])
+                ? Carbon::parse($filters['tanggal_akhir'])->toDateString()
+                : Carbon::parse($start)->endOfMonth()->toDateString();
+        } else {
+            $period = Carbon::createFromFormat('Y-m', $filters['periode'])->startOfMonth();
+            $start = $period->toDateString();
+            $end = $period->copy()->endOfMonth()->toDateString();
+        }
         $search = trim((string) ($filters['search'] ?? ''));
 
         $query = Dosen::query()
@@ -76,13 +85,16 @@ class PresensiPengajaranService
 
         $paginator->getCollection()->transform(function (Dosen $dosen) {
             $kelas = $dosen->kelasPengampu
-                ->map(function (DosenPengampu $assignment) {
+                ->map(function (DosenPengampu $assignment) use ($dosen) {
                     $kelas = $assignment->kelas;
                     if (!$kelas) {
                         return null;
                     }
 
                     $totalMahasiswa = (int) $kelas->total_mahasiswa;
+                    $ownedMeetings = $kelas->pertemuans->filter(
+                        fn (Pertemuan $m): bool => $m->dosen_pengajar_id === null || (int) $m->dosen_pengajar_id === (int) $dosen->id
+                    );
 
                     return [
                         'kelas_id' => $kelas->id,
@@ -90,7 +102,7 @@ class PresensiPengajaranService
                         'nama_kelas' => $kelas->nama_kelas,
                         'mata_kuliah' => $kelas->mataKuliah?->nama,
                         'total_mahasiswa' => $totalMahasiswa,
-                        'pertemuans' => $kelas->pertemuans->map(fn (Pertemuan $meeting) => [
+                        'pertemuans' => $ownedMeetings->map(fn (Pertemuan $meeting) => [
                             'id' => $meeting->id,
                             'pertemuan_ke' => $meeting->pertemuan_ke,
                             'tanggal' => $meeting->tanggal,

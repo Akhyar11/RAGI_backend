@@ -41,6 +41,12 @@ class CheckMenuAccess
         'POST /spmb/pendaftaran/reset',
         // Referral self-service calon mahasiswa
         'GET /spmb/referral/saya',
+        // CBT self-service calon mahasiswa (kepemilikan pendaftaran & attempt dicek di service)
+        'GET /spmb/cbt/saya',
+        'POST /spmb/cbt/saya/{ujianId}/mulai',
+        'GET /spmb/cbt/attempt/{attemptId}/soal',
+        'PUT /spmb/cbt/attempt/{attemptId}/autosave',
+        'POST /spmb/cbt/attempt/{attemptId}/submit',
         // Daftar ulang mandiri
         'GET /spmb/daftar-ulang/{pendaftaran_id}/rincian',
         'POST /spmb/daftar-ulang/{pendaftaran_id}/generate-tagihan',

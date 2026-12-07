@@ -16,8 +16,10 @@ Permission `lms.presensi.read` digunakan untuk membaca monitoring dan rekap. Per
 | GET | `/api/v1/lms/admin/presensi/kelas` | Daftar kelas dengan ringkasan sesi dan presensi lokal | ✅ `lms.presensi.read` |
 | GET | `/api/v1/lms/admin/presensi/rekap` | Rekap presensi per mahasiswa/pertemuan dari RAG | ✅ `lms.presensi.read` |
 | GET | `/api/v1/lms/admin/presensi/keaktifan-dosen` | Monitoring pertemuan dan pengisian presensi dosen | ✅ `lms.presensi.read` |
+| GET | `/api/v1/lms/admin/presensi/jurnal-monitoring` | Pemantauan jurnal perkuliahan & signed URL bukti pembelajaran | ✅ `lms.presensi.read` |
 | GET | `/api/v1/lms/admin/presensi/export` | Export rekap presensi lokal (CSV/XLSX) | ✅ `lms.presensi.manage` |
 | GET | `/api/v1/lms/admin/presensi/keaktifan-dosen/export` | Export monitoring keaktifan dosen (CSV/XLSX) | ✅ `lms.presensi.manage` |
+| GET | `/api/v1/lms/admin/presensi/jurnal-monitoring/export` | Export pemantauan jurnal & bukti pembelajaran (CSV/XLSX) | ✅ `lms.presensi.manage` |
 
 Endpoint integrasi legacy untuk status/log/sinkronisasi/tarik riwayat sudah tidak tersedia.
 
@@ -52,7 +54,14 @@ Endpoint integrasi legacy untuk status/log/sinkronisasi/tarik riwayat sudah tida
 |---|---|---|---|---|
 | `search` | string | ❌ | — | Cari kelas, mata kuliah, atau dosen pengampu |
 | `program_studi_id` | integer | ❌ | — | Filter kelas pada program studi lokal |
+| `tahun_akademik_id` | integer | ❌ | aktif | Filter periode akademik |
+| `tanggal_awal` | date | ❌ | — | Batas tanggal awal pertemuan (`YYYY-MM-DD`) |
+| `tanggal_akhir` | date | ❌ | — | Batas tanggal akhir pertemuan (`YYYY-MM-DD`) |
 | `per_page` | integer | ❌ | `15` | Jumlah data per halaman (maks. 100); tidak berlaku untuk export |
 | `format` | string | ❌ | `csv` | `csv` atau `xlsx`; hanya untuk export |
+
+### `GET /admin/presensi/jurnal-monitoring` dan `/admin/presensi/jurnal-monitoring/export`
+
+Mendukung parameter `search`, `tahun_akademik_id`, `program_studi_id`, `kelas_id`, `tanggal_awal`, `tanggal_akhir`, `status_pertemuan`, `has_bukti` (`1`/`0`), `per_page`, dan `format` (`csv`/`xlsx` untuk export). Setiap baris menyertakan `has_bukti` dan `bukti_pembelajaran_url` (signed URL privat 15 menit).
 
 Semua daftar dikembalikan dalam envelope `status`, `message`, `data`, dan `meta`. File export dicatat pada audit log.

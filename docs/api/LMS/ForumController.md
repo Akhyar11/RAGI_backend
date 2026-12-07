@@ -608,6 +608,10 @@ balasan ikut menyertainya di field `balasan`.
 | `per_page` | integer | ❌ | `15` | Jumlah pesan tingkat atas per halaman (nilai dibatasi 1–100) |
 | `sort_by` | string | ❌ | `id` | `id`, `created_at` |
 | `sort_order` | string | ❌ | `asc` | `asc` / `desc` |
+| `latest` | boolean | ❌ | `false` | Ambil N thread terbaru dalam urutan kronologis (`meta.has_more_older`, `meta.server_time`) |
+| `before_id` | integer | ❌ | `null` | Cursor untuk memuat thread yang lebih lama (`id < before_id`) |
+| `since` | string | ❌ | `null` | Timestamp ISO-8601 untuk delta sync pesan/balasan baru atau yang diedit |
+| `after_id` | integer | ❌ | `null` | Cursor untuk memuat thread baru (`id > after_id`) |
 
 Balasan (field `balasan`) tidak dipaginasikan — seluruh balasan sebuah pesan
 ikut diambil dalam satu query.

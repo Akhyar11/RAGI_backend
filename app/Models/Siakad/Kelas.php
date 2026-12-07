@@ -26,6 +26,7 @@ class Kelas extends Model
         'hari',
         'jam_mulai',
         'jam_selesai',
+        'sesi_waktu',
         'status',
         'is_gabungan',
         'parent_kelas_id',
@@ -121,6 +122,83 @@ class Kelas extends Model
     public function lmsSetting()
     {
         return $this->hasOne(\App\Models\Lms\KelasLmsSetting::class, 'kelas_id');
+    }
+
+    public function gabunganItem()
+    {
+        return $this->hasOne(KelasGabunganItem::class, 'kelas_id')->whereHas('group');
+    }
+
+    /**
+     * Daftar ID kelas saudara dalam satu grup kelas gabungan aktif.
+     *
+     * @return array<int, int>
+     */
+    public function resolveSiblingKelasIds(bool $includeSelf = false): array
+    {
+        $groupId = KelasGabunganItem::query()
+            ->where('kelas_id', $this->id)
+            ->whereHas('group')
+            ->value('group_id');
+
+        if (!$groupId) {
+            return $includeSelf ? [(int) $this->id] : [];
+        }
+
+        return KelasGabunganItem::query()
+            ->where('group_id', $groupId)
+            ->when(!$includeSelf, fn ($q) => $q->where('kelas_id', '!=', $this->id))
+            ->orderByDesc('is_primary')
+            ->orderBy('kelas_id')
+            ->pluck('kelas_id')
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Ringkasan info grup kelas gabungan beserta daftar kelas anggota untuk UI/API.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function resolveKelasGabunganInfo(): ?array
+    {
+        $item = KelasGabunganItem::with([
+            'group.items.kelas.mataKuliah:id,kode_mk,nama',
+            'group.items.kelas.programStudi:id,kode_prodi,nama,jenjang',
+        ])
+            ->where('kelas_id', $this->id)
+            ->whereHas('group')
+            ->first();
+
+        if (!$item || !$item->group) {
+            return null;
+        }
+
+        $group = $item->group;
+        $members = $group->items
+            ->filter(fn (KelasGabunganItem $it) => $it->kelas !== null)
+            ->sortByDesc('is_primary')
+            ->values()
+            ->map(fn (KelasGabunganItem $it) => [
+                'id' => (int) $it->kelas->id,
+                'kode_kelas' => $it->kelas->kode_kelas,
+                'nama_kelas' => $it->kelas->nama_kelas,
+                'mata_kuliah' => $it->kelas->mataKuliah?->nama,
+                'kode_mk' => $it->kelas->mataKuliah?->kode_mk,
+                'program_studi' => $it->kelas->programStudi?->nama,
+                'is_primary' => (bool) $it->is_primary,
+                'is_current' => (int) $it->kelas_id === (int) $this->id,
+            ])
+            ->all();
+
+        return [
+            'group_id' => (int) $group->id,
+            'kode_grup' => $group->kode_grup,
+            'nama_grup' => $group->nama_grup,
+            'is_primary' => (bool) $item->is_primary,
+            'siblings' => $members,
+        ];
     }
 
     /**

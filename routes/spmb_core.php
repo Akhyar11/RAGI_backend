@@ -153,3 +153,44 @@ Route::middleware('auth:api')->group(function () {
     Route::get('master-sekolah', [MasterSekolahController::class, 'index']);
     Route::post('master-sekolah', [MasterSekolahController::class, 'store']);
 });
+
+// Ujian CBT SPMB (Admin Bank Soal, Periode CBT, Peserta, Rekap & Runner Calon Mahasiswa)
+Route::prefix('cbt')->group(function () {
+    Route::get('kategori', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'listKategori']);
+    Route::post('kategori', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'storeKategori']);
+    Route::put('kategori/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'updateKategori'])->whereNumber('id');
+    Route::delete('kategori/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'destroyKategori'])->whereNumber('id');
+
+    Route::get('soal', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'listSoal']);
+    Route::post('soal', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'storeSoal']);
+    Route::get('soal/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'showSoal'])->whereNumber('id');
+    Route::put('soal/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'updateSoal'])->whereNumber('id');
+    Route::delete('soal/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'destroySoal'])->whereNumber('id');
+    Route::post('soal/{soalId}/opsi', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'storeOpsi'])->whereNumber('soalId');
+    Route::put('soal/{soalId}/opsi/{opsiId}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'updateOpsi'])->whereNumber(['soalId', 'opsiId']);
+    Route::delete('soal/{soalId}/opsi/{opsiId}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'destroyOpsi'])->whereNumber(['soalId', 'opsiId']);
+
+    Route::get('ujian', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'listUjian']);
+    Route::post('ujian', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'storeUjian']);
+    Route::get('ujian/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'showUjian'])->whereNumber('id');
+    Route::put('ujian/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'updateUjian'])->whereNumber('id');
+    Route::delete('ujian/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'destroyUjian'])->whereNumber('id');
+    Route::get('ujian/{id}/soal', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'listUjianSoal'])->whereNumber('id');
+    Route::post('ujian/{id}/soal/sync', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'syncUjianSoal'])->whereNumber('id');
+    Route::get('ujian/{id}/peserta', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'listPeserta'])->whereNumber('id');
+    Route::get('ujian/{id}/calon-peserta', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'listCalonPeserta'])->whereNumber('id');
+    Route::post('ujian/{id}/peserta', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'assignPeserta'])->whereNumber('id');
+    Route::delete('ujian/{id}/peserta/{pendaftaranId}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'removePeserta'])->whereNumber(['id', 'pendaftaranId']);
+
+    // Portal & Runner Calon Mahasiswa
+    Route::get('saya', [\App\Http\Controllers\API\Spmb\SpmbCbtPesertaController::class, 'listUjianSaya']);
+    Route::post('saya/{ujianId}/mulai', [\App\Http\Controllers\API\Spmb\SpmbCbtPesertaController::class, 'mulaiAttempt'])->whereNumber('ujianId');
+    Route::get('attempt/{attemptId}/soal', [\App\Http\Controllers\API\Spmb\SpmbCbtPesertaController::class, 'getSoalAttempt'])->whereNumber('attemptId');
+    Route::put('attempt/{attemptId}/autosave', [\App\Http\Controllers\API\Spmb\SpmbCbtPesertaController::class, 'autosaveAttempt'])->whereNumber('attemptId');
+    Route::post('attempt/{attemptId}/submit', [\App\Http\Controllers\API\Spmb\SpmbCbtPesertaController::class, 'submitAttempt'])->whereNumber('attemptId');
+    // Rekap Hasil & Evaluasi Panitia PMB
+    Route::get('rekap', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'rekapHasil']);
+    Route::get('rekap/export', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'exportRekap']);
+    Route::get('attempt/{attemptId}/evaluasi', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'showAttemptEvaluasi'])->whereNumber('attemptId');
+    Route::patch('attempt/{attemptId}/evaluasi', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'updateAttemptEvaluasi'])->whereNumber('attemptId');
+});

@@ -25,6 +25,11 @@ class LmsSetting extends Model
     public const KEY_FITUR_PRESENSI = 'lms_fitur_presensi';
 
     /**
+     * Key gate kelayakan cetak kartu ujian berdasarkan minimal kehadiran LMS.
+     */
+    public const KEY_GATE_KARTU_UJIAN_PRESENSI = 'lms_gate_kartu_ujian_presensi';
+
+    /**
      * Batas jumlah soal per import XLSX bank soal.
      */
     public const KEY_MAX_SOAL_IMPORT = 'lms_max_soal_import';
@@ -38,6 +43,31 @@ class LmsSetting extends Model
      * Batas ukuran berkas video materi (MB).
      */
     public const KEY_VIDEO_MAX_SIZE_MB = 'lms_video_max_size_mb';
+
+    /**
+     * Key pengaturan translasi multi-bahasa LMS (`core_system_settings`).
+     */
+    public const KEY_TRANSLATION_ENABLED = 'lms_translation_enabled';
+
+    public const KEY_TRANSLATION_PROVIDER = 'lms_translation_provider';
+
+    public const KEY_TRANSLATION_DEFAULT_LANG = 'lms_translation_default_lang';
+
+    public const KEY_TRANSLATION_MODE_DEFAULT = 'lms_translation_mode_default';
+
+    public const KEY_TRANSLATION_CACHE_ENABLED = 'lms_translation_cache_enabled';
+
+    public const KEY_TRANSLATION_GEMINI_KEY = 'lms_translation_gemini_key';
+
+    public const KEY_TRANSLATION_GEMINI_MODEL = 'lms_translation_gemini_model';
+
+    public const KEY_TRANSLATION_DEEPL_KEY = 'lms_translation_deepl_key';
+
+    public const KEY_TRANSLATION_GOOGLE_KEY = 'lms_translation_google_key';
+
+    public const KEY_TRANSLATION_LIBRETRANSLATE_URL = 'lms_translation_libretranslate_url';
+
+    public const KEY_TRANSLATION_LIBRETRANSLATE_KEY = 'lms_translation_libretranslate_key';
 
     /**
      * Durasi cache feature flag (detik).

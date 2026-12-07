@@ -3008,7 +3008,22 @@ class ObeController extends Controller
         Gate::authorize('siakad.nilai.manage');
 
         $validated = $request->validated();
+        $validated['nama'] = trim((string) $validated['nama']);
         $validated['dibuat_oleh'] = $request->user()?->id;
+
+        $existingQuery = BankSoalKategori::whereRaw('LOWER(nama) = ?', [mb_strtolower($validated['nama'])]);
+        if (!empty($validated['mata_kuliah_id'])) {
+            $existingQuery->where('mata_kuliah_id', $validated['mata_kuliah_id']);
+        } else {
+            $existingQuery->whereNull('mata_kuliah_id');
+        }
+        if ($existingQuery->exists()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Nama kategori sudah ada.',
+                'errors' => ['nama' => ['Nama kategori sudah ada.']],
+            ], 422);
+        }
 
         $kategori = BankSoalKategori::create($validated);
 

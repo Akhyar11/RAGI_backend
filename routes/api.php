@@ -313,12 +313,21 @@ Route::middleware('auth:api')->prefix('simpeg')->group(function () {
         Route::get('presensi/pengajaran', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'index']);
         Route::get('presensi/pengajaran/cutoff', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'cutoff']);
         Route::get('presensi/pengajaran/exceptions', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'exceptions']);
+        Route::get('presensi/pengajaran/beban-mengajar', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'bebanMengajar']);
+        Route::get('presensi/pengajaran/pengecualian-cetak', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'pengecualianCetak']);
+        Route::get('presensi/pengajaran/honorarium-rekap', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'honorariumRekap']);
+        Route::get('presensi/pengajaran/honorarium-export', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'honorariumExport']);
     });
 
     Route::middleware('can:simpeg.presensi.pengajaran.manage')->group(function () {
         Route::put('presensi/pengajaran/cutoff', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'updateCutoff']);
         Route::post('presensi/pengajaran/exceptions', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'storeException']);
         Route::patch('presensi/pengajaran/exceptions/{exception}/revoke', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'revokeException']);
+        Route::post('presensi/pengajaran/beban-mengajar', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'storeBebanMengajar']);
+        Route::put('presensi/pengajaran/beban-mengajar/{id}', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'updateBebanMengajar']);
+        Route::delete('presensi/pengajaran/beban-mengajar/{id}', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'destroyBebanMengajar']);
+        Route::post('presensi/pengajaran/pengecualian-cetak', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'storePengecualianCetak']);
+        Route::delete('presensi/pengajaran/pengecualian-cetak/{id}', [App\Http\Controllers\Simpeg\PresensiPengajaranController::class, 'destroyPengecualianCetak']);
     });
 
     // Master Pengaturan Presensi (Lokasi, Shift, Parameter, Hari Libur, Perangkat Fingerprint)
@@ -1344,6 +1353,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/presensi/scan', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'scanPresensi']);
             // Alias self check-in (kontrak & otorisasi identik dengan /presensi/scan) untuk aplikasi mobile.
             Route::post('/presensi/check-in', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'checkInPresensi']);
+            Route::get('/presensi/pertemuan/{pertemuanId}', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'detailPresensiPertemuan'])->whereNumber('pertemuanId');
             Route::post('/presensi/pertemuan/{pertemuanId}/izin', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'ajukanIzin'])->whereNumber('pertemuanId');
             Route::get('/presensi/rekap', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'rekapPresensi']);
 
@@ -1351,6 +1361,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/lms/overview', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'lmsOverview']);
             Route::get('/lms/kelas', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'lmsKelas']);
             Route::get('/lms/kelas/{kelasId}', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'lmsKelasDetail'])->whereNumber('kelasId');
+            Route::get('/lms/kelas/{kelasId}/rekap-absensi', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'rekapAbsensiKelas'])->whereNumber('kelasId');
             Route::get('/lms/pertemuan/{pertemuanId}', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'lmsPertemuanDetail'])->whereNumber('pertemuanId');
             Route::get('/lms/tugas', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'lmsTugas']);
             Route::get('/lms/tryout', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'lmsTryout']);
@@ -1375,6 +1386,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/sikeu/invoice-batch', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuInvoiceBatch']);
             Route::post('/sikeu/tagihan/{id}/terbitkan-h2h', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuTerbitkanH2h'])->whereNumber('id');
             Route::post('/sikeu/tagihan/{id}/checkout', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuCheckoutGateway'])->whereNumber('id');
+            Route::post('/sikeu/checkout-batch', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuCheckoutGatewayBatch']);
         });
 
         // Aplikasi Mobile Dosen & Tendik Terpadu (myInU - Staff)
@@ -1403,13 +1415,21 @@ Route::prefix('v1')->group(function () {
 
             // 3. Modul SIAKAD: Jurnal Pertemuan (BAP) & Presensi Perkuliahan
             Route::prefix('perkuliahan')->group(function () {
+                Route::get('/referensi', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'referensiPerkuliahan']);
                 Route::get('/kelas', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'listKelasPertemuan']);
                 Route::get('/kelas/{kelasId}', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'detailPertemuanKelas'])->whereNumber('kelasId');
+                Route::get('/kelas/{kelasId}/rekap-absensi', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'rekapAbsensiKelas'])->whereNumber('kelasId');
+                Route::get('/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'getJurnalPertemuan'])->whereNumber(['kelasId', 'pertemuanId']);
+                Route::post('/kelas/{kelasId}/jurnal', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'storeJurnalPertemuan'])->whereNumber('kelasId');
+                Route::match(['put', 'patch', 'post'], '/pertemuan/{pertemuanId}/jurnal', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'updateJurnalPertemuan'])->whereNumber('pertemuanId');
+                Route::delete('/pertemuan/{pertemuanId}', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'destroyPertemuan'])->whereNumber('pertemuanId');
                 Route::post('/kelas/{kelasId}/mulai', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'mulaiSesiPertemuan'])->whereNumber('kelasId');
                 Route::post('/pertemuan/{pertemuanId}/rotate-token', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'rotateTokenPertemuan'])->whereNumber('pertemuanId')->middleware('throttle:lms-token-rotate');
                 Route::post('/pertemuan/{pertemuanId}/selesai', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'selesaiSesiPertemuan'])->whereNumber('pertemuanId');
                 Route::get('/pertemuan/{pertemuanId}/presensi', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'detailPresensiPertemuan'])->whereNumber('pertemuanId');
                 Route::post('/pertemuan/{pertemuanId}/presensi', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'savePresensiPertemuan'])->whereNumber('pertemuanId');
+                Route::get('/pertemuan/{pertemuanId}/izin', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'listIzinPertemuan'])->whereNumber('pertemuanId');
+                Route::patch('/izin/{izinId}/proses', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'prosesIzinPertemuan'])->whereNumber('izinId');
             });
 
             // 4. Modul SIPPM: Proposal Hibah & Luaran Penelitian

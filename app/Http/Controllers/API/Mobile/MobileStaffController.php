@@ -13,6 +13,9 @@ use App\Http\Requests\Mobile\StoreMobileLpjRequest;
 use App\Http\Requests\Mobile\StoreMobileSkPegawaiRequest;
 use App\Http\Requests\Mobile\StoreMobileEfileRequest;
 use App\Http\Requests\Mobile\UpdateMobileEfileRequest;
+use App\Http\Requests\Siakad\Lms\ProsesIzinRequest;
+use App\Http\Requests\Siakad\Lms\UpdateJurnalPertemuanRequest;
+use App\Models\Lms\IzinAbsensi;
 use App\Models\Siakad\AbsensiMahasiswa;
 use App\Models\Siakad\Krs;
 use App\Models\Siakad\Mahasiswa;
@@ -762,6 +765,228 @@ class MobileStaffController extends Controller
             'status' => 'success',
             'message' => 'Status presensi mahasiswa berhasil diperbarui.',
             'data' => $data,
+        ]);
+    }
+
+    /**
+     * GET /api/v1/mobile/staff/perkuliahan/referensi
+     * Opsi ruangan, jenis kegiatan, status pertemuan, & master absensi/izin untuk form mobile.
+     */
+    public function referensiPerkuliahan(): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.read');
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Referensi perkuliahan berhasil dimuat.',
+            'data' => $this->staffService->getReferensiPerkuliahan(),
+        ]);
+    }
+
+    /**
+     * GET /api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal
+     */
+    public function getJurnalPertemuan(Request $request, int $kelasId, int $pertemuanId): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.read');
+
+        $data = app(LmsService::class)->getJurnalPertemuan(
+            $kelasId,
+            $pertemuanId,
+            $request->user() ? (int) $request->user()->id : null
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Jurnal pertemuan berhasil dimuat.',
+            'data' => $data,
+        ]);
+    }
+
+    /**
+     * POST /api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/jurnal
+     * Buat atau perbarui jurnal perkuliahan (BAP) berdasarkan pertemuan_ke dari Mobile Staff.
+     */
+    public function storeJurnalPertemuan(UpdateJurnalPertemuanRequest $request, int $kelasId): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.manage');
+
+        $result = $this->staffService->saveJurnalPertemuanByKelas(
+            $kelasId,
+            $request->validated(),
+            $request->file('bukti_pembelajaran'),
+            (int) $request->user()->id
+        );
+
+        try {
+            AuditLogService::record(
+                module: 'LMS',
+                action: $result['is_new'] ? 'create' : 'update',
+                tableName: 'siakad_pertemuan',
+                recordId: (int) $result['pertemuan_id'],
+                oldValues: $result['old_values'],
+                newValues: $result['new_values'],
+                request: $request
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log simpan jurnal mobile: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Jurnal perkuliahan berhasil disimpan.',
+            'data' => [
+                'jurnal' => $result['jurnal'],
+                'can_edit' => true,
+            ],
+        ], $result['is_new'] ? 201 : 200);
+    }
+
+    /**
+     * PUT|PATCH|POST /api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/jurnal
+     */
+    public function updateJurnalPertemuan(UpdateJurnalPertemuanRequest $request, int $pertemuanId): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.manage');
+
+        $pertemuan = Pertemuan::findOrFail($pertemuanId);
+        $result = app(LmsService::class)->updateJurnalPertemuan(
+            (int) $pertemuan->kelas_id,
+            $pertemuanId,
+            $request->validated(),
+            $request->file('bukti_pembelajaran'),
+            (int) $request->user()->id
+        );
+
+        try {
+            AuditLogService::record(
+                module: 'LMS',
+                action: 'update',
+                tableName: 'siakad_pertemuan',
+                recordId: $pertemuanId,
+                oldValues: $result['old_values'],
+                newValues: $result['new_values'],
+                request: $request
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log update jurnal mobile: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Jurnal pertemuan berhasil diperbarui.',
+            'data' => [
+                'jurnal' => $result['jurnal'],
+                'can_edit' => true,
+            ],
+        ]);
+    }
+
+    /**
+     * DELETE /api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}
+     */
+    public function destroyPertemuan(Request $request, int $pertemuanId): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.manage');
+
+        $oldValues = $this->staffService->destroyPertemuanMobile(
+            $pertemuanId,
+            (int) $request->user()->id
+        );
+
+        try {
+            AuditLogService::record(
+                module: 'LMS',
+                action: 'delete',
+                tableName: 'siakad_pertemuan',
+                recordId: $pertemuanId,
+                oldValues: $oldValues,
+                newValues: null,
+                request: $request
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log hapus pertemuan mobile: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Pertemuan perkuliahan berhasil dihapus.',
+            'data' => null,
+        ]);
+    }
+
+    /**
+     * GET /api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/izin
+     */
+    public function listIzinPertemuan(Request $request, int $pertemuanId): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.read');
+
+        $data = $this->staffService->listIzinPertemuan($pertemuanId, (int) $request->user()->id);
+        if (! $data) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Pertemuan tidak ditemukan.',
+            ], 404);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Daftar pengajuan izin mahasiswa berhasil dimuat.',
+            'data' => $data,
+        ]);
+    }
+
+    /**
+     * PATCH /api/v1/mobile/staff/perkuliahan/izin/{izinId}/proses
+     */
+    public function prosesIzinPertemuan(ProsesIzinRequest $request, int $izinId): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.manage');
+
+        $oldValues = IzinAbsensi::findOrFail($izinId)->getOriginal();
+        $izin = app(LmsService::class)->prosesIzin(
+            $izinId,
+            (int) $request->validated('status_id'),
+            $request->validated('catatan_dosen'),
+            (int) $request->user()->id
+        );
+
+        try {
+            AuditLogService::record(
+                module: 'LMS',
+                action: 'update',
+                tableName: 'lms_izin_absensi',
+                recordId: $izinId,
+                oldValues: $oldValues,
+                newValues: $izin->getChanges(),
+                request: $request
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log proses izin mobile: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Pengajuan izin mahasiswa berhasil diproses.',
+            'data' => $izin,
+        ]);
+    }
+
+    /**
+     * GET /api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/rekap-absensi
+     */
+    public function rekapAbsensiKelas(Request $request, int $kelasId): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.read');
+
+        $lmsService = app(LmsService::class);
+        $lmsService->assertCanViewKelas($kelasId, (int) $request->user()->id);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Rekap kehadiran kelas berhasil dimuat.',
+            'data' => $lmsService->getRekapAbsensiKelas($kelasId),
         ]);
     }
 

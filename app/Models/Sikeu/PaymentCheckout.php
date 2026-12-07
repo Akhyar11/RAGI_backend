@@ -13,7 +13,12 @@ class PaymentCheckout extends Model
 
     protected $hidden = ['token'];
 
-    protected $casts = ['amount' => 'decimal:2', 'admin_fee' => 'decimal:2', 'expires_at' => 'datetime'];
+    protected $casts = [
+        'tagihan_ids' => 'array',
+        'amount' => 'decimal:2',
+        'admin_fee' => 'decimal:2',
+        'expires_at' => 'datetime',
+    ];
 
     public function tagihan(): BelongsTo
     {

@@ -28,6 +28,8 @@ class SpmbMenuAdminSeeder extends Seeder
             'spmb.manage',
             'spmb.pendaftaran.read',
             'spmb.laporan.read',
+            'spmb.cbt.read',
+            'spmb.cbt.manage',
         ])->get()->keyBy('slug');
 
         $permissionId = fn (string $slug) => $permissions->get($slug)?->id;
@@ -55,6 +57,7 @@ class SpmbMenuAdminSeeder extends Seeder
                     ['name' => 'Pendaftaran Mahasiswa Baru', 'url' => '/spmb/pendaftaran', 'icon' => 'FaUserPlus', 'permission' => 'spmb.pendaftaran.read', 'order_index' => 1],
                     ['name' => 'Verifikasi Daftar Ulang', 'url' => '/spmb/daftar-ulang', 'icon' => 'FaClipboardCheck', 'order_index' => 2],
                     ['name' => 'Registrasi Online', 'url' => '/spmb/registrasi', 'icon' => 'FaPen', 'order_index' => 3],
+                    ['name' => 'Ujian CBT & Rekap', 'url' => '/spmb/cbt/kelola', 'icon' => 'FaLaptopCode', 'permission' => 'spmb.cbt.read', 'order_index' => 4],
                 ],
             ],
             [

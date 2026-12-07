@@ -10,7 +10,7 @@
 # 5. Table Naming Standard (prefix modul baku: iam_, spmb_, siakad_, sikeu_, simpeg_, dll.)
 # ==============================================================================
 
-echo "🤖 [Audit 2/3: Architecture, Standards & Security] Memeriksa kepatuhan arsitektur backend dengan AI (Gemini 4 Hydrogen Low)..."
+echo "🤖 [Audit 2/3: Architecture, Standards & Security] Memeriksa kepatuhan arsitektur backend dengan AI (${AGY_MODEL:-Gemini 4 Hydrogen (Medium)})..."
 
 export PATH="$HOME/.local/bin:$HOME/.opencode/bin:/usr/local/bin:$PATH"
 AI_ENGINE="${AI_ENGINE:-agy}"
@@ -105,7 +105,7 @@ EOF
 
 AI_EXIT_CODE=1
 if command -v agy &> /dev/null; then
-    AGY_OUT=$(timeout "${AGY_TIMEOUT:-180}s" agy --model gemini-4-hydrogen-low --disable-slash-commands --print "$(cat "$PROMPT_FILE")" < /dev/null 2>&1)
+    AGY_OUT=$(timeout "${AGY_TIMEOUT:-180}s" agy --model "${AGY_MODEL:-Gemini 4 Hydrogen (Medium)}" --disable-slash-commands --print "$(cat "$PROMPT_FILE")" < /dev/null 2>&1)
     AI_EXIT_CODE=$?
     RESULT="$AGY_OUT"
     if [ $AI_EXIT_CODE -ne 0 ]; then

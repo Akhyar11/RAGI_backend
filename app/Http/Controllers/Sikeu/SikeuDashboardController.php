@@ -205,12 +205,28 @@ class SikeuDashboardController extends Controller
                 'error_message' => null,
             ];
 
-            if ($activeGateway && $activeGateway->api_key_encrypted) {
+            // Baca API key terenkripsi secara aman. Jika APP_KEY berubah, ciphertext lama
+            // tidak bisa didekripsi (DecryptException: MAC invalid). Kegagalan ini TIDAK
+            // boleh menjatuhkan seluruh dashboard — cukup tandai gateway bermasalah.
+            $gatewayApiKey = null;
+            $gatewayKeyError = null;
+            if ($activeGateway) {
+                try {
+                    $gatewayApiKey = $activeGateway->api_key_encrypted;
+                } catch (\Throwable $e) {
+                    $gatewayKeyError = 'API key gateway tidak dapat dibaca (kemungkinan kunci aplikasi berubah). Simpan ulang API key di menu Payment Gateway.';
+                }
+            }
+
+            if ($activeGateway && $gatewayKeyError) {
+                $gatewayData['status_koneksi'] = 'error';
+                $gatewayData['error_message'] = $gatewayKeyError;
+            } elseif ($activeGateway && $gatewayApiKey) {
                 try {
                     if ($activeGateway->gateway_name === 'xendit') {
                         $response = Http::withoutVerifying()
                             ->timeout(5)
-                            ->withBasicAuth($activeGateway->api_key_encrypted, '')
+                            ->withBasicAuth($gatewayApiKey, '')
                             ->get('https://api.xendit.co/balance');
 
                         if ($response->successful()) {

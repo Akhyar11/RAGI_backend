@@ -59,6 +59,10 @@ class LmsNotifikasi extends Model
 
     public const JENIS_REMINDER_PRESENSI_PENGAJARAN = 'reminder_presensi_pengajaran';
 
+    public const JENIS_TUGAS_MASUK = 'tugas_masuk';
+
+    public const JENIS_QUIZ_BUTUH_NILAI = 'quiz_butuh_nilai';
+
     public const JENIS_INFO = 'info';
 
     /**
@@ -71,6 +75,8 @@ class LmsNotifikasi extends Model
         self::JENIS_QUIZ_BARU,
         self::JENIS_FORUM,
         self::JENIS_REMINDER_PRESENSI_PENGAJARAN,
+        self::JENIS_TUGAS_MASUK,
+        self::JENIS_QUIZ_BUTUH_NILAI,
         self::JENIS_INFO,
     ];
 

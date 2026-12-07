@@ -40,6 +40,7 @@ Controller untuk menangani seluruh aktivitas Learning Management System (LMS) da
 | GET | `/api/v1/lms/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal` | Baca jurnal + `plotting` (mahasiswa ringkasan tanpa bukti; pengelola read-only) | ✅ `siakad.kelas.read` |
 | PUT | `/api/v1/lms/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal` | Simpan jurnal + bukti privat (Dosen Pengampu kelasnya atau Super Admin) | ✅ `siakad.kelas.manage` + resource check |
 | POST | `/api/v1/lms/kelas/{kelasId}/import-materi` | Salin materi dari kelas sumber (pasangan `pertemuan_ke` sama) | ✅ kelola |
+| POST | `/api/v1/lms/pertemuan/{pertemuanId}/copy-materi` | Salin materi dari pertemuan sumber (kelas sama atau kelas lain yang diampu) | ✅ kelola |
 | GET | `/api/v1/lms/kelas/{kelasId}/rekap-matrix` | Matriks kehadiran + peta status per pertemuan | ✅ |
 | GET | `/api/v1/lms/kelas/{kelasId}/ketercapaian` | Ketercapaian MK per komponen OBE (mahasiswa: miliknya saja) | ✅ |
 | GET | `/api/v1/lms/kelas/{kelasId}/setting` | Baca konfigurasi LMS kelas (read-only; default bila belum dikonfigurasi) | ✅ |
@@ -83,7 +84,10 @@ Controller untuk menangani seluruh aktivitas Learning Management System (LMS) da
 | GET | `/api/v1/lms/kelas/{kelasId}/export/nilai` | Export rekap nilai (tugas + quiz) kelas (CSV/XLSX) | ✅ nilai |
 | GET | `/api/v1/lms/tugas/{tugasId}/export/pengumpulan` | Export status & nilai pengumpulan tugas (CSV/XLSX) | ✅ nilai |
 | GET | `/api/v1/lms/kelas/{kelasId}/cetak/kehadiran` | Cetak PDF rekap kehadiran satu kelas (inline) | ✅ `siakad.kelas.manage` |
+| GET | `/api/v1/lms/kelas/{kelasId}/cetak/jurnal` | Cetak PDF Berita Acara Perkuliahan / Jurnal Perkuliahan (P1–P16) | ✅ `siakad.kelas.manage` |
+| GET | `/api/v1/lms/kelas/{kelasId}/cetak/matriks-kehadiran` | Cetak PDF Matriks Kehadiran P1–P16 landscape | ✅ `siakad.kelas.manage` |
 | GET | `/api/v1/lms/cetak/rekap-prodi` | Cetak PDF rekap kehadiran per program studi (inline) | ✅ `siakad.kelas.manage` |
+| GET | `/api/v1/lms/cetak/rekap-lintas-mk` | Cetak PDF Rekap Lintas Mata Kuliah per Prodi/Angkatan landscape | ✅ `siakad.kelas.manage` |
 
 > **Feature flag `lms_fitur_presensi`**: seluruh endpoint presensi (rekap absensi, token absensi,
 > roster, input token, bulk absensi, tutup presensi) menolak permintaan dengan `403` bila flag dimatikan
@@ -762,7 +766,17 @@ Mengambil data lengkap kelas perkuliahan, konfigurasi LMS kelas, serta daftar 16
                 "total_hadir": 38,
                 "total_mahasiswa": 40
             }
-        ]
+        ],
+        "rps_status": {
+            "has_rps": true,
+            "rps_id": 12,
+            "kode_rps": "RPS-IF301",
+            "status": "disetujui",
+            "is_approved": true,
+            "catatan_revisi": null,
+            "siakad_rps_path": "/siakad/obe/rps/12?from=/lms/14",
+            "siakad_rps_list_path": "/siakad/rps?mata_kuliah_id=45"
+        }
     }
 }
 ```
@@ -1230,6 +1244,34 @@ Dosen pengampu memproses status persetujuan surat izin. Jika disetujui, kehadira
 ---
 
 ## 6. Alur Baru: Import Materi, Matriks Rekap & Ketercapaian
+
+### [POST] `/api/v1/lms/pertemuan/{pertemuanId}/copy-materi`
+
+Menyalin materi pembelajaran (beserta deskripsi & record berkas bila dipilih) dari satu pertemuan sumber (pada kelas yang sama atau kelas lain yang diampu) ke pertemuan target. Wajib permission `siakad.kelas.manage` serta menjadi dosen pengampu kelas target.
+
+#### Request Body
+```json
+{
+    "sumber_pertemuan_id": 10,
+    "materi_ids": [21, 22],
+    "copy_deskripsi": true,
+    "copy_files": true
+}
+```
+
+#### Response Sukses (200 OK)
+```json
+{
+    "status": "success",
+    "message": "Materi dari pertemuan sumber berhasil disalin.",
+    "data": {
+        "disalin_materi": 2,
+        "disalin_berkas": 1,
+        "target_pertemuan_id": 11,
+        "sumber_pertemuan_id": 10
+    }
+}
+```
 
 ### [POST] `/api/v1/lms/kelas/{kelasId}/import-materi`
 
@@ -2168,6 +2210,8 @@ Menampilkan daftar sesi presensi yang sedang dibuka oleh dosen pada kelas-kelas 
         "jurnal": {
             "pertemuan_id": 12,
             "kelas_id": 3,
+            "dosen_pengajar_id": 8,
+            "dosen_pengajar_nama": "DWI ISKANDAR",
             "pertemuan_ke": 1,
             "tanggal": "2026-11-02",
             "materi": "Sistem Terdistribusi",
@@ -2195,6 +2239,9 @@ Menampilkan daftar sesi presensi yang sedang dibuka oleh dosen pada kelas-kelas 
             "tanggal_default": "2026-11-30",
             "jenis_kegiatan_default": "teori"
         },
+        "dosen_pengajar_options": [
+            { "value": 8, "label": "DWI ISKANDAR (Koordinator)", "peran": "pengampu_utama", "user_id": 365 }
+        ],
         "jenis_kegiatan_options": [
             { "value": "teori", "label": "Teori" },
             { "value": "praktikum", "label": "Praktikum" },
@@ -2238,6 +2285,7 @@ Menampilkan daftar sesi presensi yang sedang dibuka oleh dosen pada kelas-kelas 
 | `status_pertemuan` | string | ❌ | `belum` / `berlangsung` / `selesai` |
 | `jenis_kegiatan` | string | ❌ | `teori` / `praktikum` / `seminar` / `lainnya` |
 | `ruangan_id` | integer | ❌ | `exists:sinapra_ruangan,id` — ID master ruangan, bukan label |
+| `dosen_pengajar_id` | integer | ❌ | `exists:siakad_dosen,id` — opsional (untuk *team teaching*, default otomatis ke dosen pengampu yang login) |
 | `bukti_pembelajaran` | file | ❌ | PDF/JPG/PNG, maks. 5 MB; disimpan privat dengan nama UUID |
 
 ### Response Sukses (200 OK)

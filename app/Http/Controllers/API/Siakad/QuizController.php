@@ -8,6 +8,7 @@ use App\Http\Requests\Siakad\Lms\AutosaveQuizRequest;
 use App\Http\Requests\Siakad\Lms\AddTryoutPesertaRequest;
 use App\Http\Requests\Siakad\Lms\BulkDeleteQuizSoalRequest;
 use App\Http\Requests\Siakad\Lms\CopyTryoutPesertaRequest;
+use App\Http\Requests\Siakad\Lms\ImportQuizSoalRequest;
 use App\Http\Requests\Siakad\Lms\ManualQuizGradeRequest;
 use App\Http\Requests\Siakad\Lms\StartAttemptRequest;
 use App\Http\Requests\Siakad\Lms\StoreQuizRequest;
@@ -179,6 +180,59 @@ class QuizController extends Controller
             'status' => 'success',
             'message' => 'Soal bank soal berhasil dilampirkan ke quiz.',
             'data' => $soal->load('bankSoal'),
+        ], 201);
+    }
+
+    /**
+     * Import soal XLSX/CSV/Aiken ke bank soal OBE lalu langsung melampirkan ke quiz/tryout.
+     */
+    public function importSoal(ImportQuizSoalRequest $request, int $quizId): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.manage');
+
+        $file = $request->file('file');
+        $validated = $request->validated();
+
+        $result = $this->quizService->importSoalKeQuiz(
+            quizId: $quizId,
+            filePath: $file->getRealPath(),
+            extension: $file->getClientOriginalExtension(),
+            context: [
+                'rps_id' => $validated['rps_id'] ?? null,
+                'rps_mingguan_id' => $validated['rps_mingguan_id'] ?? null,
+                'sub_cpmk_id' => $validated['sub_cpmk_id'] ?? null,
+                'kategori_id' => $validated['kategori_id'] ?? null,
+                'tingkat_kesulitan' => $validated['tingkat_kesulitan'] ?? null,
+                'poin_default' => $validated['poin_default'] ?? null,
+            ],
+            userId: (int) $request->user()->id
+        );
+
+        try {
+            AuditLogService::record(
+                module: 'LMS',
+                action: 'import',
+                tableName: 'lms_quiz_soal',
+                recordId: $quizId,
+                oldValues: null,
+                newValues: [
+                    'quiz_id' => $quizId,
+                    'rps_id' => $result['rps_id'],
+                    'total_imported' => $result['total_imported'],
+                    'total_attached' => $result['total_attached'],
+                    'bank_soal_ids' => $result['bank_soal_ids'],
+                ],
+                request: $request,
+                actorId: $request->user()?->id
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log import soal quiz: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "{$result['total_attached']} soal berhasil diimport ke Bank Soal dan dilampirkan ke quiz.",
+            'data' => $result,
         ], 201);
     }
 
