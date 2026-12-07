@@ -4,15 +4,168 @@
 > **Base URL**: `/api/sippm`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-11-11  
-> **Diperbarui**: 2026-11-11  
+> **Diperbarui**: 2026-12-07  
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
+| GET | `/api/sippm/reviewer/proposals` | Daftar proposal antrean Evaluasi Reviewer (auto-scoped per Prodi bagi Admin SIPPM Prodi) | ✅ Bearer |
+| POST | `/api/sippm/reviewer/proposals/{proposalId}/evaluate` | Menyimpan penilaian rubrik & menghasilkan PDF Form Penilaian Usulan saat disetujui LPPM | ✅ Bearer |
+| GET | `/api/sippm/proposal/{proposalId}/form-penilaian` | Mengunduh/pratinjau PDF Formulir Penilaian Usulan (`F-INDO-PPM-10/11`) | ✅ Bearer |
 | GET | `/api/sippm/reviewer/assigned` | Mengambil daftar usulan yang ditugaskan ke reviewer login | ✅ Bearer |
 | POST | `/api/sippm/reviewer/{id}/penilaian` | Menyimpan penilaian desk evaluation reviewer | ✅ Bearer |
 | POST | `/api/sippm/proposal/{id}/finalize` | Menetapkan status akhir proposal (lolos/ditolak) | ✅ Admin LPPM |
+
+---
+
+## 0A. GET /api/sippm/reviewer/proposals
+
+> Mengambil antrean proposal non-draft untuk evaluasi Prodi/LPPM (ter-scope otomatis ke program studi binaan bagi Admin SIPPM Prodi).
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `stage` | string | ❌ | `all` | Filter tahap (`tahap1`, `tahap2`, `revisi`, `tahap3`, `all`) |
+| `jenis_kegiatan` | string | ❌ | — | Filter `penelitian` / `pengabdian` |
+| `program_studi_id` | integer | ❌ | — | Filter program studi |
+| `search` | string | ❌ | — | Cari judul, kode proposal, atau ketua |
+| `sort_by` | string | ❌ | `created_at` | Kolom urut |
+| `sort_order` | string | ❌ | `desc` | Arah urut (`asc` / `desc`) |
+| `per_page` | integer | ❌ | `15` | Jumlah item per halaman |
+| `page` | integer | ❌ | `1` | Nomor halaman |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Antrean evaluasi proposal berhasil dimuat.",
+  "data": [
+    {
+      "id": 1,
+      "kode_proposal": "PKM-2026-004",
+      "judul": "Pendampingan Digitalisasi Pemasaran UMKM Kuliner",
+      "status": "diajukan"
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "per_page": 15,
+    "total": 1,
+    "last_page": 1
+  },
+  "stage_counts": {
+    "tahap1": 1,
+    "tahap2": 0,
+    "revisi": 0,
+    "tahap3": 0
+  },
+  "is_prodi_scoped": true
+}
+```
+
+### Response Error
+
+**403 Forbidden**
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses untuk melihat antrean evaluasi."
+}
+```
+
+---
+
+## 0B. POST /api/sippm/reviewer/proposals/{proposalId}/evaluate
+
+> Menyimpan hasil evaluasi tahap Prodi (`disetujui_kaprodi`, tidak menghasilkan file) atau tahap LPPM (`lolos` + menghasilkan file PDF Formulir Penilaian Usulan & auto-kontrak).
+
+### Request Body
+
+```json
+{
+  "stage": "tahap2",
+  "decision": "lolos",
+  "catatan": "Proposal memenuhi standar luaran dan RAB.",
+  "anggaran_disetujui": 4500000,
+  "scores": [
+    { "rubrik_id": 1, "skor": 6 }
+  ]
+}
+```
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Evaluasi proposal berhasil disimpan.",
+  "data": {
+    "id": 1,
+    "status": "lolos",
+    "file_form_penilaian_path": "sippm/penilaian/form_1.pdf"
+  }
+}
+```
+
+### Response Error
+
+**403 Forbidden**
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak untuk mengevaluasi proposal di luar program studi binaan."
+}
+```
+
+**404 Not Found**
+```json
+{
+  "status": "error",
+  "message": "Proposal tidak ditemukan."
+}
+```
+
+**422 Unprocessable Entity**
+```json
+{
+  "status": "error",
+  "message": "Validasi gagal.",
+  "errors": {
+    "decision": ["Keputusan evaluasi wajib dipilih."]
+  }
+}
+```
+
+---
+
+## 0C. GET /api/sippm/proposal/{proposalId}/form-penilaian
+
+> Mengunduh/pratinjau dokumen PDF Formulir Penilaian Usulan (`F-INDO-PPM-10/11`) yang digenerate otomatis setelah disetujui LPPM.
+
+### Response Sukses (200 OK)
+
+- `Content-Type: application/pdf`
+- `Content-Disposition: inline; filename="Form_Penilaian_{kode}.pdf"`
+
+### Response Error
+
+**404 Not Found**
+```json
+{
+  "status": "error",
+  "message": "Formulir penilaian belum tersedia."
+}
+```
 
 ---
 

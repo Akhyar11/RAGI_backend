@@ -574,33 +574,87 @@ Route::middleware('auth:api')->prefix('sippm')->group(function () {
     Route::apiResource('rubrik', App\Http\Controllers\Sippm\RubrikIndikatorController::class);
     Route::apiResource('iku5-standards', App\Http\Controllers\Sippm\StandarIku5ProdiController::class);
 
+    // Master Referensi SIPPM (Admin Prodi, Mitra, Luaran, Sumber Dana, Template Dokumen)
+    Route::prefix('master')->group(function () {
+        Route::get('admin-prodi', [App\Http\Controllers\Sippm\SippmAdminProdiController::class, 'index']);
+        Route::get('admin-prodi/eligible-users', [App\Http\Controllers\Sippm\SippmAdminProdiController::class, 'eligibleUsers']);
+        Route::post('admin-prodi', [App\Http\Controllers\Sippm\SippmAdminProdiController::class, 'store']);
+        Route::put('admin-prodi/{id}', [App\Http\Controllers\Sippm\SippmAdminProdiController::class, 'update']);
+        Route::delete('admin-prodi/{id}', [App\Http\Controllers\Sippm\SippmAdminProdiController::class, 'destroy']);
+
+        Route::get('{resource}', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'index'])
+            ->where('resource', 'tipe-mitra|jenis-mitra|kategori-luaran|jenis-luaran|sumber-dana|template-dokumen');
+        Route::delete('{resource}/{id}', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'destroy'])
+            ->where('resource', 'tipe-mitra|jenis-mitra|kategori-luaran|jenis-luaran|sumber-dana|template-dokumen');
+
+        Route::post('tipe-mitra', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'storeTipeMitra']);
+        Route::put('tipe-mitra/{id}', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'updateTipeMitra']);
+
+        Route::post('jenis-mitra', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'storeJenisMitra']);
+        Route::put('jenis-mitra/{id}', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'updateJenisMitra']);
+
+        Route::post('kategori-luaran', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'storeKategoriLuaran']);
+        Route::put('kategori-luaran/{id}', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'updateKategoriLuaran']);
+
+        Route::post('jenis-luaran', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'storeJenisLuaran']);
+        Route::put('jenis-luaran/{id}', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'updateJenisLuaran']);
+
+        Route::post('sumber-dana', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'storeSumberDana']);
+        Route::put('sumber-dana/{id}', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'updateSumberDana']);
+
+        Route::post('template-dokumen', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'storeTemplateDokumen']);
+        Route::post('template-dokumen/{id}', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'updateTemplateDokumen']);
+        Route::put('template-dokumen/{id}', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'updateTemplateDokumen']);
+    });
+
     // Proposal Kegiatan
     Route::get('proposal', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'index']);
     Route::get('proposal/{id}', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'show']);
     Route::post('proposal', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'store']);
+    Route::post('proposal/{id}', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'update']);
     Route::put('proposal/{id}', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'update']);
+    Route::delete('proposal/{id}', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'destroy']);
     Route::post('proposal/{id}/submit', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'submit']);
     Route::post('proposal/{id}/assign-reviewer', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'assignReviewer']);
     Route::get('proposal/{id}/logbook', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'getLogbook']);
     Route::post('proposal/{id}/logbook', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'storeLogbook']);
 
-    // Reference Endpoints (SIMPEG Pegawai & SIAKAD Mata Kuliah Integration)
+    // Reference Endpoints (SIMPEG Pegawai & SIAKAD Prodi / Mahasiswa / Mata Kuliah Integration)
     Route::get('ref/dosen', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'getDosenReference']);
     Route::get('ref/tendik', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'getTendikReference']);
+    Route::get('ref/program-studi', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'getProgramStudiReference']);
+    Route::get('ref/mahasiswa', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'getMahasiswaReference']);
+    Route::get('ref/mata-kuliah', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'getMataKuliahReference']);
     Route::get('ref/mahasiswa/{mahasiswaId}/mata-kuliah-aktif', [App\Http\Controllers\Sippm\ProposalKegiatanController::class, 'getActiveMataKuliahMahasiswa']);
 
     // Reviewer & Final Decision
+    Route::get('reviewer/proposals', [App\Http\Controllers\Sippm\ReviewerKegiatanController::class, 'indexProposals']);
+    Route::post('reviewer/proposals/{proposalId}/evaluate', [App\Http\Controllers\Sippm\ReviewerKegiatanController::class, 'evaluateProposal']);
+    Route::get('proposal/{proposalId}/form-penilaian', [App\Http\Controllers\Sippm\ReviewerKegiatanController::class, 'downloadFormPenilaianPdf']);
     Route::get('reviewer/assigned', [App\Http\Controllers\Sippm\ReviewerKegiatanController::class, 'myAssignedProposals']);
     Route::post('reviewer/{id}/penilaian', [App\Http\Controllers\Sippm\ReviewerKegiatanController::class, 'submitPenilaian']);
     Route::post('proposal/{id}/finalize', [App\Http\Controllers\Sippm\ReviewerKegiatanController::class, 'finalizeDecision']);
 
     // Kontrak, Pencairan, & Monev/Laporan
     Route::get('kontrak', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'indexKontrak']);
+    Route::get('kontrak/{id}/pdf', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'downloadKontrakPdf']);
+    Route::get('kontrak/{id}/scan', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'downloadScanKontrak']);
     Route::post('proposal/{id}/kontrak', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'storeKontrak']);
     Route::post('kontrak/{id}/pencairan', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'requestPencairan']);
     Route::post('kontrak/{id}/upload-spk-ttd', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'uploadSpkTtdBasah']);
     Route::post('kontrak/{id}/approve-spk', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'approveSpk']);
+    Route::get('pencairan', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'indexPencairan']);
+    Route::post('pencairan/kirim-bundle', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'kirimBundlePencairan']);
     Route::post('pencairan/{id}/upload-resi-sikeu', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'uploadResiSikeu']);
+    Route::get('monev', [App\Http\Controllers\Sippm\MonevHibahController::class, 'index']);
+    Route::get('monev/{id}', [App\Http\Controllers\Sippm\MonevHibahController::class, 'show']);
+    Route::put('monev/{id}', [App\Http\Controllers\Sippm\MonevHibahController::class, 'update']);
+    Route::get('monev/{id}/pdf', [App\Http\Controllers\Sippm\MonevHibahController::class, 'downloadPdf']);
+    Route::get('laporan-akhir', [App\Http\Controllers\Sippm\LaporanAkhirController::class, 'index']);
+    Route::get('laporan-akhir/{kontrakId}', [App\Http\Controllers\Sippm\LaporanAkhirController::class, 'show'])->whereNumber('kontrakId');
+    Route::post('laporan-akhir/{kontrakId}/upload', [App\Http\Controllers\Sippm\LaporanAkhirController::class, 'upload'])->whereNumber('kontrakId');
+    Route::post('laporan-akhir/{kontrakId}/verify', [App\Http\Controllers\Sippm\LaporanAkhirController::class, 'verify'])->whereNumber('kontrakId');
+    Route::get('laporan-akhir/{kontrakId}/file/{type}', [App\Http\Controllers\Sippm\LaporanAkhirController::class, 'downloadFile'])->whereNumber('kontrakId');
     Route::post('kontrak/{id}/laporan', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'submitLaporan']);
 
     // Portofolio Luaran (Publikasi & HKI)
@@ -620,6 +674,9 @@ Route::middleware('auth:api')->prefix('sippm')->group(function () {
 
     // Pengumuman & Periode Hibah Official Announcements
     Route::get('pengumuman/active', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'getActive']);
+    Route::get('pengumuman/lolos-proposals', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'lolosProposals']);
+    Route::post('pengumuman/publish-lolos', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'publishLolos']);
+    Route::get('pengumuman/{id}/pdf-lolos', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'streamLolosPdf']);
     Route::get('pengumuman', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'index']);
     Route::post('pengumuman', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'store']);
     Route::post('pengumuman/{id}/upload-signed', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'uploadSigned']);

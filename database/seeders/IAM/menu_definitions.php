@@ -162,9 +162,12 @@ return [
         'order_index' => 2,
         'children' => [
             ['name' => 'Daftar Proposal', 'url' => '/sippm/proposal', 'icon' => 'FaFileAlt', 'module' => 'sippm', 'permission_slug' => 'sippm.proposal.read', 'order_index' => 1],
-            ['name' => 'Kontrak Penelitian', 'url' => '/sippm/kontrak', 'icon' => 'FaClipboardCheck', 'module' => 'sippm', 'permission_slug' => 'sippm.kontrak.read', 'order_index' => 2],
-            ['name' => 'Pencairan Dana', 'url' => '/sippm/pencairan', 'icon' => 'FaCreditCard', 'module' => 'sippm', 'permission_slug' => 'sippm.pencairan.read', 'order_index' => 3],
-            ['name' => 'Pengumuman Hibah', 'url' => '/sippm/pengumuman', 'icon' => 'FaAward', 'module' => 'sippm', 'permission_slug' => 'sippm.pengumuman.read', 'order_index' => 4],
+            ['name' => 'Evaluasi Reviewer', 'url' => '/sippm/reviewer', 'icon' => 'FaClipboardCheck', 'module' => 'sippm', 'permission_slug' => 'sippm.reviewer.read', 'order_index' => 2],
+            ['name' => 'Pengumuman Hibah', 'url' => '/sippm/pengumuman', 'icon' => 'FaAward', 'module' => 'sippm', 'permission_slug' => 'sippm.pengumuman.read', 'order_index' => 3],
+            ['name' => 'Kontrak Penelitian', 'url' => '/sippm/kontrak', 'icon' => 'FaClipboardCheck', 'module' => 'sippm', 'permission_slug' => 'sippm.kontrak.read', 'order_index' => 4],
+            ['name' => 'Pencairan Dana', 'url' => '/sippm/pencairan', 'icon' => 'FaCreditCard', 'module' => 'sippm', 'permission_slug' => 'sippm.pencairan.read', 'order_index' => 5],
+            ['name' => 'Monev Hibah', 'url' => '/sippm/monev', 'icon' => 'FaCheckSquare', 'module' => 'sippm', 'permission_slug' => 'sippm.kontrak.read', 'order_index' => 6],
+            ['name' => 'Laporan Akhir', 'url' => '/sippm/laporan-akhir', 'icon' => 'FaFileAlt', 'module' => 'sippm', 'permission_slug' => 'sippm.kontrak.read', 'order_index' => 7],
         ]
     ],
     [
@@ -180,14 +183,13 @@ return [
         ]
     ],
     [
-        'name' => 'REVIEWER & PRODI',
+        'name' => 'LAPORAN PRODI',
         'url' => '#reviewer_sippm',
         'icon' => 'FaUsers',
         'module' => 'sippm',
         'order_index' => 4,
         'children' => [
-            ['name' => 'Evaluasi Reviewer', 'url' => '/sippm/reviewer', 'icon' => 'FaClipboardCheck', 'module' => 'sippm', 'permission_slug' => 'sippm.reviewer.read', 'order_index' => 1],
-            ['name' => 'Laporan Prodi', 'url' => '/sippm/prodi', 'icon' => 'FaBuilding', 'module' => 'sippm', 'order_index' => 2],
+            ['name' => 'Laporan Prodi', 'url' => '/sippm/prodi', 'icon' => 'FaBuilding', 'module' => 'sippm', 'order_index' => 1],
         ]
     ],
     [
@@ -200,6 +202,11 @@ return [
             ['name' => 'Periode Hibah', 'url' => '/sippm/periode', 'icon' => 'FaCalendar', 'module' => 'sippm', 'permission_slug' => 'sippm.periode.read', 'order_index' => 1],
             ['name' => 'Skema Penelitian', 'url' => '/sippm/skema', 'icon' => 'FaList', 'module' => 'sippm', 'permission_slug' => 'sippm.skema.read', 'order_index' => 2],
             ['name' => 'Rubrik Penilaian', 'url' => '/sippm/rubrik', 'icon' => 'FaCheckSquare', 'module' => 'sippm', 'permission_slug' => 'sippm.rubrik.read', 'order_index' => 3],
+            ['name' => 'Sumber Dana', 'url' => '/sippm/master/sumber-dana', 'icon' => 'FaCreditCard', 'module' => 'sippm', 'permission_slug' => 'sippm.master.read', 'order_index' => 4],
+            ['name' => 'Master Mitra', 'url' => '/sippm/master/mitra', 'icon' => 'FaUsers', 'module' => 'sippm', 'permission_slug' => 'sippm.master.read', 'order_index' => 5],
+            ['name' => 'Master Luaran', 'url' => '/sippm/master/luaran', 'icon' => 'FaAward', 'module' => 'sippm', 'permission_slug' => 'sippm.master.read', 'order_index' => 6],
+            ['name' => 'Template Dokumen', 'url' => '/sippm/master/template-dokumen', 'icon' => 'FaFileAlt', 'module' => 'sippm', 'permission_slug' => 'sippm.master.read', 'order_index' => 7],
+            ['name' => 'Admin SIPPM Prodi', 'url' => '/sippm/master/admin-prodi', 'icon' => 'FaUserCheck', 'module' => 'sippm', 'permission_slug' => 'sippm.master.read', 'order_index' => 8],
         ]
     ],
 

@@ -4,17 +4,21 @@
 > **Base URL**: `/api/sippm`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-11-11  
-> **Diperbarui**: 2026-11-11  
+> **Diperbarui**: 2026-12-05  
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
-| GET | `/api/sippm/kontrak` | Mengambil daftar kontrak hibah penelitian & pengabdian | ✅ Bearer |
+| GET | `/api/sippm/kontrak` | Mengambil daftar kontrak hibah (auto-sinkron untuk proposal lolos beserta PDF kontrak otomatis) | ✅ Bearer |
+| GET | `/api/sippm/kontrak/{id}/pdf` | Mengunduh/pratinjau dokumen PDF Surat Perjanjian Kontrak | ✅ Bearer |
+| GET | `/api/sippm/kontrak/{id}/scan` | Mengunduh/melihat dokumen hasil scan kontrak bertanda tangan | ✅ Bearer |
 | POST | `/api/sippm/proposal/{id}/kontrak` | Menerbitkan kontrak baru untuk proposal yang lolos | ✅ Admin LPPM |
 | POST | `/api/sippm/kontrak/{id}/pencairan` | Mengajukan pencairan termin dana hibah | ✅ Bearer |
-| POST | `/api/sippm/kontrak/{id}/upload-spk-ttd` | Mengunggah file scan SPK bertanda tangan basah | ✅ Bearer |
+| POST | `/api/sippm/kontrak/{id}/upload-spk-ttd` | Mengunggah file scan kontrak bertanda tangan (`multipart/form-data` `file_scan`) -> status `Sudah Upload Scan` | ✅ Bearer |
 | POST | `/api/sippm/kontrak/{id}/approve-spk` | Menyetujui SPK oleh LPPM | ✅ Admin LPPM |
+| GET | `/api/sippm/pencairan` | Mengambil daftar pencairan dana hibah terfilter Periode Hibah & status termin | ✅ Bearer |
+| POST | `/api/sippm/pencairan/kirim-bundle` | Mengirim bundle pencairan dana hibah per Periode Hibah ke modul SIKEU | ✅ Admin LPPM |
 | POST | `/api/sippm/pencairan/{id}/upload-resi-sikeu` | Mengunggah bukti resi transfer SIKEU | ✅ Admin LPPM |
 | POST | `/api/sippm/kontrak/{id}/laporan` | Mengunggah laporan kemajuan / akhir monev | ✅ Bearer |
 
@@ -567,3 +571,118 @@
   }
 }
 ```
+
+---
+
+## 9. GET /api/sippm/pencairan
+
+> Mengambil daftar kontrak untuk halaman Pencairan Dana Hibah SIPPM dengan dukungan filter `periode_id`, `jenis_kegiatan`, `status_pencairan`, dan pencarian.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `periode_id` | integer | ❌ | — | Filter berdasarkan Periode Hibah |
+| `jenis_kegiatan` | string | ❌ | — | Filter `penelitian` / `pengabdian` |
+| `status_pencairan` | string | ❌ | — | `siap_dicairkan`, `belum_diajukan`, `menunggu_sikeu`, `sudah_dicairkan` |
+| `search` | string | ❌ | — | Cari judul, kode proposal, nomor kontrak, atau nama ketua |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Daftar pencairan dana hibah berhasil dimuat.",
+  "data": [
+    {
+      "id": 1,
+      "nomor_kontrak": "001/UPPM-INDONUSA/PM/XII/2026",
+      "dana_disetujui": 3000000
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "per_page": 15,
+    "total": 1,
+    "last_page": 1
+  }
+}
+```
+
+### Response Error
+
+**403 Forbidden**
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses untuk melihat pencairan dana."
+}
+```
+
+---
+
+## 10. POST /api/sippm/pencairan/kirim-bundle
+
+> Mengirim proposal hasil filter yang telah diverifikasi Admin SIPPM ke modul SIKEU tab `Hibah Internal (SIPPM)` dalam bentuk bundle per `periode_id`.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Request Body
+
+```json
+{
+  "catatan_bundle": "Batch Pencairan Termin 1 Periode 2025/2026",
+  "items": [
+    {
+      "kontrak_id": 1,
+      "termin_ke": 1,
+      "nominal": 2100000,
+      "persen_pencairan": 70,
+      "catatan": "Termin 1"
+    }
+  ]
+}
+```
+
+### Response Sukses (201 Created)
+
+```json
+{
+  "status": "success",
+  "message": "Pengajuan pencairan dana berhasil dikirim ke SIKEU (Tab Hibah Internal SIPPM) dalam 1 bundle periode.",
+  "data": [
+    {
+      "id": 10,
+      "nomor_pengajuan": "PJR-SIPPM-202612-0001",
+      "sumber_type": "hibah_sippm",
+      "status": "disetujui"
+    }
+  ]
+}
+```
+
+### Response Error
+
+**422 Unprocessable Entity**
+```json
+{
+  "status": "error",
+  "message": "The given data was invalid.",
+  "errors": {
+    "items": ["The items field is required."]
+  }
+}
+```
+

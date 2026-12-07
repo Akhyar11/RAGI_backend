@@ -55,6 +55,8 @@ class PengajuanOperasionalController extends Controller
         if ($request->filled('tab')) {
             if ($request->tab === 'simpeg') {
                 $query->where('kanal', 'simpeg_surat_tugas');
+            } elseif ($request->tab === 'hibah_sippm') {
+                $query->where('sumber_type', PengajuanPencairanKas::SUMBER_HIBAH_SIPPM);
             } elseif ($request->tab === 'operasional') {
                 // Tab operasional murni: tanpa panjar dinas DAN tanpa batch sumber
                 // (batch gaji dkk. lewat filter `sumber` / antrean terpadu).

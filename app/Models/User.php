@@ -129,6 +129,51 @@ class User extends Authenticatable
             ->withTimestamps();
     }
 
+    public function sippmAdminProdis()
+    {
+        return $this->hasMany(\App\Models\Sippm\SippmAdminProdi::class, 'user_id');
+    }
+
+    /**
+     * Daftar ID Program Studi yang menjadi wewenang user di SIPPM.
+     *
+     * @return \Illuminate\Support\Collection<int>|null null berarti akses global seluruh prodi.
+     */
+    public function getSippmScopedProdiIds(): ?\Illuminate\Support\Collection
+    {
+        if ($this->isSuperAdmin() || $this->hasRole('admin')) {
+            return null;
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('sippm_admin_prodi')) {
+            $directProdis = \Illuminate\Support\Facades\DB::table('sippm_admin_prodi')
+                ->where('user_id', $this->id)
+                ->where('is_active', true)
+                ->pluck('program_studi_id');
+
+            if ($directProdis->isNotEmpty()) {
+                return $directProdis->map(fn ($id) => (int) $id)->unique()->values();
+            }
+        }
+
+        if ($this->hasRole('admin_lppm')) {
+            return null;
+        }
+
+        $prodiIds = collect();
+        $dosen = \App\Models\Siakad\Dosen::where('user_id', $this->id)->first();
+        if ($dosen) {
+            $kaprodiProdis = \App\Models\Siakad\ProgramStudi::where('kaprodi_id', $dosen->id)->pluck('id');
+            $prodiIds = $prodiIds->concat($kaprodiProdis);
+
+            if (($this->hasRole('kaprodi') || $this->hasRole('wakil_prodi') || $this->hasRole('admin_sippm_prodi')) && $dosen->program_studi_id) {
+                $prodiIds->push($dosen->program_studi_id);
+            }
+        }
+
+        return $prodiIds->map(fn ($id) => (int) $id)->unique()->values();
+    }
+
     /**
      * Dapatkan daftar ID Program Studi yang menjadi wewenang user dalam Modul SIAKAD / OBE.
      * Bersumber dari:

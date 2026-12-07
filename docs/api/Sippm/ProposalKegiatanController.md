@@ -4,20 +4,24 @@
 > **Base URL**: `/api/sippm/proposal`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-11-11  
-> **Diperbarui**: 2026-11-11  
+> **Diperbarui**: 2026-12-04  
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
-| GET | `/api/sippm/proposal` | Mengambil daftar proposal kegiatan riset/PkM | ✅ Bearer |
-| POST | `/api/sippm/proposal` | Mengajukan/membuat proposal usulan kegiatan baru | ✅ Bearer |
+| GET | `/api/sippm/proposal` | Mengambil daftar proposal riset/PkM (Admin: semua; Dosen: proposal di mana dosen menjadi ketua atau anggota) | ✅ Bearer |
+| POST | `/api/sippm/proposal` | Mengajukan/membuat proposal usulan penelitian atau pengabdian baru | ✅ Bearer |
 | GET | `/api/sippm/proposal/{id}` | Mengambil detail lengkap proposal kegiatan | ✅ Bearer |
-| PUT | `/api/sippm/proposal/{id}` | Memperbarui data draft proposal kegiatan | ✅ Bearer |
+| POST/PUT | `/api/sippm/proposal/{id}` | Memperbarui data draft proposal kegiatan (termasuk multipart file) | ✅ Bearer |
+| DELETE | `/api/sippm/proposal/{id}` | Menghapus draf proposal kegiatan (soft delete) | ✅ Bearer |
 | POST | `/api/sippm/proposal/{id}/submit` | Mengajukan proposal resmi ke LPPM | ✅ Bearer |
 | POST | `/api/sippm/proposal/{id}/assign-reviewer` | Menugaskan reviewer dosen/evaluator | ✅ Bearer |
 | GET | `/api/sippm/proposal/{id}/logbook` | Mengambil riwayat catatan logbook kegiatan | ✅ Bearer |
 | POST | `/api/sippm/proposal/{id}/logbook` | Menambahkan catatan logbook kegiatan lapangan | ✅ Bearer |
+| GET | `/api/sippm/ref/program-studi` | Mengambil daftar referensi program studi aktif (SIAKAD) | ✅ Bearer |
+| GET | `/api/sippm/ref/mahasiswa` | Mengambil daftar referensi mahasiswa aktif (SIAKAD) | ✅ Bearer |
+| GET | `/api/sippm/ref/mata-kuliah` | Mengambil daftar referensi mata kuliah aktif (SIAKAD) | ✅ Bearer |
 | GET | `/api/sippm/ref/mahasiswa/{mahasiswaId}/mata-kuliah-aktif` | Mengambil mata kuliah aktif mahasiswa (SIAKAD) | ✅ Bearer |
 | GET | `/api/sippm/ref/tendik` | Mengambil data referensi tenaga kependidikan (SIMPEG) | ✅ Bearer |
 | GET | `/api/sippm/ref/dosen` | Mengambil data referensi dosen pengusul (SIMPEG) | ✅ Bearer |

@@ -53,6 +53,11 @@ class RoleSeeder extends Seeder
                 'description' => 'Administrator Lembaga Penelitian & Pengabdian Masyarakat (Pengelola Master, Kontrak, & Keuangan SIPPM)',
             ],
             [
+                'name' => 'Admin SIPPM Prodi',
+                'slug' => 'admin_sippm_prodi',
+                'description' => 'Admin SIPPM tingkat Program Studi yang bertugas mengevaluasi & memverifikasi proposal prodi binaannya',
+            ],
+            [
                 'name' => 'Reviewer SIPPM',
                 'slug' => 'reviewer_sippm',
                 'description' => 'Tim penilai desk evaluation & verifikator kelayakan proposal riset serta luaran',
