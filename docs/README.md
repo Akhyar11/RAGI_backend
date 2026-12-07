@@ -258,7 +258,7 @@
 | ReviewerKegiatanController | Penugasan reviewer, antrean evaluasi ter-scope Prodi, dan penilaian desk evaluation | [docs/api/Sippm/ReviewerKegiatanController.md](api/Sippm/ReviewerKegiatanController.md) |
 | KontrakMonevController | Kontrak SPK penelitian, pencairan bundle per periode ke SIKEU, dan dokumen scan | [docs/api/Sippm/KontrakMonevController.md](api/Sippm/KontrakMonevController.md) |
 | MonevHibahController | Monitoring & Evaluasi Hibah Internal (auto-sync Termin 1 cair, PDF F-INDO-PPM-14, & siap cair Termin 2) | [docs/api/Sippm/MonevHibahController.md](api/Sippm/MonevHibahController.md) |
-| LaporanAkhirController | Daftar & detail lengkap kegiatan pasca Termin 2 cair (proposal s.d. laporan akhir & luaran) | [docs/api/Sippm/LaporanAkhirController.md](api/Sippm/LaporanAkhirController.md) |
+| LaporanAkhirController | Daftar & detail lengkap kegiatan pasca Termin 2 cair (proposal, kontrak, monev, luaran, & laporan akhir) | [docs/api/Sippm/LaporanAkhirController.md](api/Sippm/LaporanAkhirController.md) |
 | LuaranSippmController | Registry luaran publikasi Scopus/Sinta dan sertifikat HKI/Paten | [docs/api/Sippm/LuaranSippmController.md](api/Sippm/LuaranSippmController.md) |
 | PengumumanSippmController | Pengumuman Hibah Internal, daftar proposal lolos otomatis (`lolos-proposals`), publish & PDF Pengumuman Proposal Lolos | [docs/api/Sippm/PengumumanSippmController.md](api/Sippm/PengumumanSippmController.md) |
 | StandarIku5ProdiController | CRUD Nilai Target IKU 5 per Program Studi | [docs/api/Sippm/StandarIku5ProdiController.md](api/Sippm/StandarIku5ProdiController.md) |
