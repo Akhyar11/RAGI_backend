@@ -253,7 +253,7 @@
 |---|---|---|
 | MasterSippmController | Master Skema Penelitian & Periode Hibah | [docs/api/Sippm/MasterSippmController.md](api/Sippm/MasterSippmController.md) |
 | MasterReferensiSippmController | Master Tipe/Jenis Mitra, Kategori/Jenis Luaran, Sumber Dana, & Template Dokumen | [docs/api/Sippm/MasterReferensiSippmController.md](api/Sippm/MasterReferensiSippmController.md) |
-| SippmAdminProdiController | Pemetaan akun Admin SIPPM per Program Studi untuk scoping Evaluasi Reviewer | [docs/api/Sippm/SippmAdminProdiController.md](api/Sippm/SippmAdminProdiController.md) |
+| SippmAdminProdiController | Pemetaan akun Admin SIPPM per Program Studi (CRUD & eligible-users) untuk scoping Evaluasi Reviewer | [docs/api/Sippm/SippmAdminProdiController.md](api/Sippm/SippmAdminProdiController.md) |
 | ProposalKegiatanController | Pengajuan proposal riset & PkM, scoping dosen/admin, integrasi SIAKAD & SIMPEG, dan logbook | [docs/api/Sippm/ProposalKegiatanController.md](api/Sippm/ProposalKegiatanController.md) |
 | ReviewerKegiatanController | Penugasan reviewer, antrean evaluasi ter-scope Prodi, dan penilaian desk evaluation | [docs/api/Sippm/ReviewerKegiatanController.md](api/Sippm/ReviewerKegiatanController.md) |
 | KontrakMonevController | Kontrak SPK penelitian, pencairan bundle per periode ke SIKEU, dan dokumen scan | [docs/api/Sippm/KontrakMonevController.md](api/Sippm/KontrakMonevController.md) |
