@@ -4,18 +4,21 @@
 > **Base URL**: `/api/sippm/luaran`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-11-11  
-> **Diperbarui**: 2026-11-11  
+> **Diperbarui**: 2026-12-07  
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
-| GET | `/api/sippm/luaran/publikasi` | Mengambil daftar publikasi ilmiah dosen/peneliti | ✅ Bearer |
-| POST | `/api/sippm/luaran/publikasi` | Mendaftarkan artikel publikasi ilmiah baru | ✅ Bearer |
-| GET | `/api/sippm/luaran/hki` | Mengambil daftar sertifikat HKI, paten, dan buku | ✅ Bearer |
-| POST | `/api/sippm/luaran/hki` | Mendaftarkan HKI / paten / buku baru | ✅ Bearer |
-| POST | `/api/sippm/luaran/fetch-external` | Menarik metadata artikel dari Scopus, SINTA, atau DOI | ✅ Bearer |
-| POST | `/api/sippm/luaran/import-external` | Mengimpor hasil penarikan eksternal ke basis data lokal | ✅ Bearer |
+| GET | `/api/sippm/luaran/publikasi` | Mengambil daftar publikasi ilmiah dosen/peneliti (support `search`, `sort_by`, `sort_order`, `per_page`) | ✅ Bearer (`sippm.luaran.read`) |
+| POST | `/api/sippm/luaran/publikasi` | Mendaftarkan artikel publikasi ilmiah baru | ✅ Bearer (`sippm.luaran.create`) |
+| GET | `/api/sippm/luaran/hki` | Mengambil daftar sertifikat HKI, paten, dan buku (support `search`, `sort_by`, `sort_order`, `per_page`) | ✅ Bearer (`sippm.luaran.read`) |
+| POST | `/api/sippm/luaran/hki` | Mendaftarkan HKI / paten / buku baru | ✅ Bearer (`sippm.luaran.create`) |
+| POST | `/api/sippm/luaran/fetch-external` | Menarik metadata artikel dari Scopus, SINTA, atau DOI | ✅ Bearer (`sippm.luaran.read`) |
+| POST | `/api/sippm/luaran/import-external` | Mengimpor hasil penarikan eksternal ke basis data lokal | ✅ Bearer (`sippm.luaran.create`) |
+| GET | `/api/sippm/luaran/sister/dosen-options` | Mengambil daftar dosen yang sudah tertaut `sister_id_sdm` | ✅ Bearer (`sippm.luaran.read`) |
+| POST | `/api/sippm/luaran/sister/sync` | Menarik data Publikasi atau HKI & Paten dari SISTER WS 1.0 (per dosen atau semua dosen via queue) | ✅ Bearer (`sippm.luaran.create`) |
+| GET | `/api/sippm/luaran/sister/progress/{progressId}` | Memantau progres sinkronisasi batch SISTER milik peminta | ✅ Bearer (`sippm.luaran.create`) |
 | POST | `/api/sippm/luaran/publikasi/{id}/verify` | Memvalidasi dan memverifikasi kelayakan luaran publikasi oleh LPPM | ✅ Admin LPPM |
 | POST | `/api/sippm/luaran/hki/{id}/verify` | Memvalidasi dan memverifikasi sertifikat HKI/paten oleh LPPM | ✅ Admin LPPM |
 
@@ -36,11 +39,12 @@
 
 | Parameter | Type | Required | Default | Deskripsi |
 |---|---|---|---|---|
-| `search` | string | ❌ | — | Cari berdasarkan judul artikel |
+| `search` | string | ❌ | — | Cari berdasarkan judul artikel, nama jurnal/prosiding, DOI, atau nama lengkap pegawai |
 | `pegawai_id` | integer | ❌ | — | Filter ID pegawai penulis |
-| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan |
+| `indexing` | string | ❌ | — | Filter indeksasi publikasi |
+| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan yang diizinkan: `id`, `judul_artikel`, `created_at`, `synced_at` |
 | `sort_order` | string | ❌ | `desc` | Arah urutan (`asc` / `desc`) |
-| `per_page` | integer | ❌ | `15` | Jumlah data per halaman |
+| `per_page` | integer | ❌ | `15` | Jumlah data per halaman (`1`–`100`) |
 | `page` | integer | ❌ | `1` | Nomor halaman |
 
 ### Response Sukses (200 OK)
@@ -48,6 +52,7 @@
 ```json
 {
   "status": "success",
+  "message": "Daftar publikasi ilmiah berhasil diambil.",
   "data": {
     "current_page": 1,
     "data": [
@@ -219,10 +224,11 @@
 
 | Parameter | Type | Required | Default | Deskripsi |
 |---|---|---|---|---|
+| `search` | string | ❌ | — | Cari berdasarkan judul HKI/buku, nomor pencatatan/ISBN, penerbit/lembaga, jenis luaran, atau nama lengkap pegawai |
 | `pegawai_id` | integer | ❌ | — | Filter ID pegawai pemilik HKI |
-| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan |
+| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan yang diizinkan: `id`, `judul`, `tgl_terbit_catat`, `created_at`, `synced_at` |
 | `sort_order` | string | ❌ | `desc` | Arah urutan (`asc` / `desc`) |
-| `per_page` | integer | ❌ | `15` | Jumlah data per halaman |
+| `per_page` | integer | ❌ | `15` | Jumlah data per halaman (`1`–`100`) |
 | `page` | integer | ❌ | `1` | Nomor halaman |
 
 ### Response Sukses (200 OK)
@@ -230,6 +236,7 @@
 ```json
 {
   "status": "success",
+  "message": "Daftar HKI & buku berhasil diambil.",
   "data": {
     "current_page": 1,
     "data": [
@@ -651,5 +658,256 @@
 {
   "status": "error",
   "message": "Status verifikasi HKI tidak memenuhi syarat validasi LPPM."
+}
+```
+
+---
+
+## 9. GET /api/sippm/luaran/sister/dosen-options
+
+> Mengambil daftar dosen/SDM yang sudah memiliki `sister_id_sdm` di SIMPEG untuk pilihan mode tarik per dosen (maksimal 50 hasil terurut `nama_lengkap`).
+
+### Headers
+
+| Header | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `search` | string | ❌ | — | Cari berdasarkan `nama_lengkap`, `nidn`, `nuptk`, atau `nip` |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Daftar dosen bertaut SISTER berhasil diambil.",
+  "data": [
+    {
+      "id": 81,
+      "nip": "-",
+      "nidn": "0617067301",
+      "nuptk": "2951751652230102",
+      "nama_lengkap": "RATNA SUSANTI",
+      "sister_id_sdm": "uuid-sdm-sister",
+      "unit_kerja": "D3 Rekam Medis"
+    }
+  ]
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**
+```json
+{
+  "status": "error",
+  "message": "Unauthenticated."
+}
+```
+
+* **403 Forbidden**
+```json
+{
+  "status": "error",
+  "message": "This action is unauthorized."
+}
+```
+
+---
+
+## 10. POST /api/sippm/luaran/sister/sync
+
+> Menarik data **Publikasi Ilmiah** (`GET /publikasi` + `/publikasi/{id}`) atau **HKI & Paten** (`GET /kekayaan_intelektual` + `/kekayaan_intelektual/{id}`) dari Web Service SISTER 1.0 secara idempoten (menggunakan kunci unik `sister_id` dan fallback `doi` / `nomor_pencatatan_isbn` serta mempertahankan status verifikasi LPPM maupun item yang sudah di-soft-delete). Membutuhkan integrasi `simpeg_sister_sdm` dalam keadaan aktif dan terkonfigurasi.
+
+### Headers
+
+| Header | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+| `Content-Type` | `application/json` | ✅ |
+
+### Request Body
+
+```json
+{
+  "type": "publikasi",
+  "mode": "single",
+  "pegawai_id": 81
+}
+```
+
+| Field | Type | Required | Deskripsi |
+|---|---|---|---|
+| `type` | string | ✅ | `publikasi` atau `hki` |
+| `mode` | string | ✅ | `single` (1 dosen langsung) atau `all` (seluruh dosen tertaut `sister_id_sdm` via queue job) |
+| `pegawai_id` | integer | Wajib bila `mode=single` | ID pegawai dari `simpeg_pegawai` yang sudah memiliki `sister_id_sdm` |
+
+### Response Sukses (`mode=single`, 200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Sinkronisasi SISTER (RATNA SUSANTI) selesai: 5 dibuat, 1 diperbarui.",
+  "data": {
+    "type": "publikasi",
+    "mode": "single",
+    "dosen_total": 1,
+    "dosen_processed": 1,
+    "source_total": 6,
+    "created": 5,
+    "updated": 1,
+    "unchanged": 0,
+    "skipped": 0,
+    "failed": 0,
+    "skipped_items": []
+  }
+}
+```
+
+### Response Sukses (`mode=all`, 200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Sinkronisasi SISTER untuk seluruh dosen dijadwalkan.",
+  "data": {
+    "progress_id": "2c8d3b0b-8c7b-4f8b-9f1a-000000000001",
+    "type": "publikasi",
+    "mode": "all",
+    "dosen_total": 79
+  }
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**
+```json
+{
+  "status": "error",
+  "message": "Unauthenticated."
+}
+```
+
+* **403 Forbidden** (Pengguna tidak memiliki permission `sippm.luaran.create`)
+```json
+{
+  "status": "error",
+  "message": "This action is unauthorized."
+}
+```
+
+* **409 Conflict** (Sinkronisasi batch SISTER bertipe sama masih berjalan)
+```json
+{
+  "status": "error",
+  "message": "Sinkronisasi publikasi SISTER untuk semua dosen sedang berjalan. Tunggu hingga selesai."
+}
+```
+
+* **422 Unprocessable Entity** (Validasi input gagal, integrasi `simpeg_sister_sdm` belum terkonfigurasi/nonaktif, atau pegawai belum bertaut `sister_id_sdm`)
+```json
+{
+  "status": "error",
+  "message": "Pegawai RATNA SUSANTI belum memiliki ID SISTER (sister_id_sdm). Jalankan Sinkronisasi SDM SISTER terlebih dahulu."
+}
+```
+
+* **502 Bad Gateway** (Koneksi/autentikasi ke Web Service SISTER gagal)
+```json
+{
+  "status": "error",
+  "message": "Gagal terhubung ke Web Service SISTER."
+}
+```
+
+* **503 Service Unavailable** (Gagal menjadwalkan queue job sinkronisasi batch)
+```json
+{
+  "status": "error",
+  "message": "Gagal menjadwalkan job sinkronisasi SISTER. Periksa konfigurasi queue worker."
+}
+```
+
+---
+
+## 11. GET /api/sippm/luaran/sister/progress/{progressId}
+
+> Mengambil status progres job sinkronisasi batch SISTER untuk `progress_id` milik pengguna peminta.
+
+### Headers
+
+| Header | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Path Parameters
+
+| Parameter | Type | Required | Deskripsi |
+|---|---|---|---|
+| `progressId` | string (UUID) | ✅ | UUID `progress_id` yang dikembalikan endpoint `POST /api/sippm/luaran/sister/sync` (`mode=all`) |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Progres sinkronisasi SISTER berhasil diambil.",
+  "data": {
+    "progress_id": "2c8d3b0b-8c7b-4f8b-9f1a-000000000001",
+    "type": "hki",
+    "status": "completed",
+    "phase": "completed",
+    "progress": 100,
+    "processed": 79,
+    "total": 79,
+    "message": "Sinkronisasi HKI & Paten SISTER selesai (12 dibuat, 3 diperbarui).",
+    "result": {
+      "type": "hki",
+      "mode": "all",
+      "dosen_total": 79,
+      "dosen_processed": 79,
+      "source_total": 18,
+      "created": 12,
+      "updated": 3,
+      "unchanged": 3,
+      "skipped": 3,
+      "failed": 0,
+      "skipped_items": []
+    }
+  }
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**
+```json
+{
+  "status": "error",
+  "message": "Unauthenticated."
+}
+```
+
+* **403 Forbidden** (`progress_id` milik pengguna lain atau user tidak memiliki permission `sippm.luaran.create`)
+```json
+{
+  "status": "error",
+  "message": "Anda tidak berwenang melihat progres sinkronisasi pengguna lain."
+}
+```
+
+* **404 Not Found** (`progress_id` tidak ditemukan atau cache TTL telah habis)
+```json
+{
+  "status": "error",
+  "message": "Progres sinkronisasi SISTER tidak ditemukan atau sudah kedaluwarsa."
 }
 ```

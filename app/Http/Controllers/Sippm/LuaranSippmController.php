@@ -3,11 +3,15 @@
 namespace App\Http\Controllers\Sippm;
 
 use App\Http\Controllers\Controller;
+use App\Models\Simpeg\Pegawai;
+use App\Models\Sippm\HkiDanBuku;
+use App\Models\Sippm\PublikasiIlmiah;
+use App\Services\IAM\ApiIntegrationSyncException;
+use App\Services\Sippm\LuaranService;
+use App\Services\Sippm\SisterLuaranSyncService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
-use App\Models\Sippm\PublikasiIlmiah;
-use App\Models\Sippm\HkiDanBuku;
-use App\Services\Sippm\LuaranService;
 
 class LuaranSippmController extends Controller
 {
@@ -80,18 +84,36 @@ class LuaranSippmController extends Controller
 
         $query = PublikasiIlmiah::with(['proposal', 'pegawai']);
 
-        if ($request->has('pegawai_id')) {
+        if ($request->filled('pegawai_id')) {
             $query->where('pegawai_id', $request->pegawai_id);
         }
 
-        if ($request->has('indexing')) {
+        if ($request->filled('indexing')) {
             $query->where('indexing', $request->indexing);
         }
 
-        $publikasi = $query->orderBy('created_at', 'desc')->paginate($request->get('per_page', 15));
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('judul_artikel', 'like', "%{$search}%")
+                    ->orWhere('nama_jurnal_prosiding', 'like', "%{$search}%")
+                    ->orWhere('doi', 'like', "%{$search}%")
+                    ->orWhereHas('pegawai', function ($pq) use ($search) {
+                        $pq->where('nama_lengkap', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        $allowedSorts = ['id', 'judul_artikel', 'created_at', 'synced_at'];
+        $sortBy = in_array($request->input('sort_by'), $allowedSorts, true) ? $request->input('sort_by') : 'created_at';
+        $sortOrder = strtolower((string) $request->input('sort_order', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $perPage = min(100, max(1, $request->integer('per_page', 15)));
+
+        $publikasi = $query->orderBy($sortBy, $sortOrder)->paginate($perPage);
 
         return response()->json([
             'status' => 'success',
+            'message' => 'Daftar publikasi ilmiah berhasil diambil.',
             'data' => $publikasi,
         ]);
     }
@@ -149,14 +171,33 @@ class LuaranSippmController extends Controller
 
         $query = HkiDanBuku::with(['proposal', 'pegawai']);
 
-        if ($request->has('pegawai_id')) {
+        if ($request->filled('pegawai_id')) {
             $query->where('pegawai_id', $request->pegawai_id);
         }
 
-        $hki = $query->orderBy('created_at', 'desc')->paginate($request->get('per_page', 15));
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('judul', 'like', "%{$search}%")
+                    ->orWhere('nomor_pencatatan_isbn', 'like', "%{$search}%")
+                    ->orWhere('penerbit_lembaga', 'like', "%{$search}%")
+                    ->orWhere('jenis_luaran', 'like', "%{$search}%")
+                    ->orWhereHas('pegawai', function ($pq) use ($search) {
+                        $pq->where('nama_lengkap', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        $allowedSorts = ['id', 'judul', 'tgl_terbit_catat', 'created_at', 'synced_at'];
+        $sortBy = in_array($request->input('sort_by'), $allowedSorts, true) ? $request->input('sort_by') : 'created_at';
+        $sortOrder = strtolower((string) $request->input('sort_order', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $perPage = min(100, max(1, $request->integer('per_page', 15)));
+
+        $hki = $query->orderBy($sortBy, $sortOrder)->paginate($perPage);
 
         return response()->json([
             'status' => 'success',
+            'message' => 'Daftar HKI & buku berhasil diambil.',
             'data' => $hki,
         ]);
     }
@@ -224,6 +265,138 @@ class LuaranSippmController extends Controller
             'status' => 'success',
             'message' => 'Data HKI / Buku berhasil diverifikasi oleh LPPM.',
             'data' => $verified,
+        ]);
+    }
+
+    /**
+     * Daftar dosen/SDM yang sudah tertaut sister_id_sdm untuk dropdown tarik SISTER.
+     */
+    public function sisterDosenOptions(Request $request): JsonResponse
+    {
+        Gate::authorize('sippm.luaran.read');
+
+        $query = Pegawai::query()
+            ->with('unitKerja:id,nama')
+            ->whereNotNull('sister_id_sdm')
+            ->where('sister_id_sdm', '!=', '');
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('nama_lengkap', 'like', "%{$search}%")
+                    ->orWhere('nidn', 'like', "%{$search}%")
+                    ->orWhere('nuptk', 'like', "%{$search}%")
+                    ->orWhere('nip', 'like', "%{$search}%");
+            });
+        }
+
+        $items = $query->orderBy('nama_lengkap')
+            ->limit(50)
+            ->get(['id', 'nip', 'nidn', 'nuptk', 'nama_lengkap', 'sister_id_sdm', 'unit_kerja_id'])
+            ->map(function (Pegawai $p) {
+                return [
+                    'id' => $p->id,
+                    'nip' => $p->nip,
+                    'nidn' => $p->nidn,
+                    'nuptk' => $p->nuptk,
+                    'nama_lengkap' => $p->nama_lengkap,
+                    'sister_id_sdm' => $p->sister_id_sdm,
+                    'unit_kerja' => $p->unitKerja?->nama ?? '',
+                ];
+            })
+            ->values();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Daftar dosen bertaut SISTER berhasil diambil.',
+            'data' => $items,
+        ]);
+    }
+
+    /**
+     * Menarik data Publikasi atau HKI & Paten dari Web Service SISTER (per dosen atau semua dosen).
+     */
+    public function syncSister(Request $request, SisterLuaranSyncService $sisterSyncService): JsonResponse
+    {
+        Gate::authorize('sippm.luaran.create');
+
+        $validated = $request->validate([
+            'type' => 'required|in:publikasi,hki',
+            'mode' => 'required|in:single,all',
+            'pegawai_id' => 'required_if:mode,single|nullable|exists:simpeg_pegawai,id',
+        ], [
+            'type.required' => 'Tipe luaran SISTER wajib diisi (publikasi atau hki).',
+            'type.in' => 'Tipe luaran SISTER tidak valid.',
+            'mode.required' => 'Mode penarikan SISTER wajib dipilih (single atau all).',
+            'mode.in' => 'Mode penarikan SISTER tidak valid.',
+            'pegawai_id.required_if' => 'Pilih dosen terlebih dahulu untuk mode tarik per dosen.',
+            'pegawai_id.exists' => 'Data dosen tidak ditemukan di SIMPEG.',
+        ]);
+
+        try {
+            if ($validated['mode'] === 'single') {
+                $pegawai = Pegawai::findOrFail($validated['pegawai_id']);
+                $result = $sisterSyncService->syncForPegawai(
+                    $pegawai,
+                    $validated['type'],
+                    actorUserId: $request->user()?->id
+                );
+
+                return response()->json([
+                    'status' => 'success',
+                    'message' => "Sinkronisasi SISTER ({$pegawai->nama_lengkap}) selesai: {$result['created']} dibuat, {$result['updated']} diperbarui.",
+                    'data' => $result,
+                ]);
+            }
+
+            $batch = $sisterSyncService->startBatchSync(
+                $validated['type'],
+                $request->user()?->id
+            );
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Sinkronisasi SISTER untuk seluruh dosen dijadwalkan.',
+                'data' => $batch,
+            ]);
+        } catch (ApiIntegrationSyncException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], $e->statusCode);
+        }
+    }
+
+    /**
+     * Memantau progres sinkronisasi batch SISTER (Publikasi / HKI).
+     */
+    public function sisterProgress(
+        Request $request,
+        string $progressId,
+        SisterLuaranSyncService $sisterSyncService
+    ): JsonResponse {
+        Gate::authorize('sippm.luaran.create');
+
+        $progress = $sisterSyncService->getProgress($progressId);
+        if (! $progress) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Progres sinkronisasi SISTER tidak ditemukan atau sudah kedaluwarsa.',
+            ], 404);
+        }
+
+        if (isset($progress['requested_by']) && $progress['requested_by'] !== null
+            && (int) $progress['requested_by'] !== (int) $request->user()?->id) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak berwenang melihat progres sinkronisasi pengguna lain.',
+            ], 403);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Progres sinkronisasi SISTER berhasil diambil.',
+            'data' => $progress,
         ]);
     }
 }

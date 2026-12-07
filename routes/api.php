@@ -663,6 +663,9 @@ Route::middleware('auth:api')->prefix('sippm')->group(function () {
     Route::post('luaran/publikasi/{id}/verify', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'verifyPublikasi']);
     Route::post('luaran/fetch-external', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'fetchExternalPublikasi']);
     Route::post('luaran/import-external', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'importExternalPublikasi']);
+    Route::get('luaran/sister/dosen-options', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'sisterDosenOptions']);
+    Route::post('luaran/sister/sync', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'syncSister']);
+    Route::get('luaran/sister/progress/{progressId}', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'sisterProgress']);
 
     Route::get('luaran/hki', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'indexHki']);
     Route::post('luaran/hki', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'storeHki']);

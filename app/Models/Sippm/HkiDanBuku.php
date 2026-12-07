@@ -33,11 +33,15 @@ class HkiDanBuku extends Model
         'tgl_terbit_catat',
         'file_sertifikat_buku',
         'is_verified_lppm',
+        'sister_id',
+        'sumber_sinkronisasi',
+        'synced_at',
     ];
 
     protected $casts = [
         'tgl_terbit_catat' => 'date:Y-m-d',
         'is_verified_lppm' => 'boolean',
+        'synced_at' => 'datetime:Y-m-d H:i:s',
     ];
 
     public function proposal()

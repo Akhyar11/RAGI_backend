@@ -36,9 +36,11 @@ class PublikasiIlmiah extends Model
         'is_verified_lppm',
         'scopus_eid',
         'sinta_article_id',
+        'sister_id',
         'citation_count',
         'publisher',
         'synced_at',
+        'sumber_sinkronisasi',
     ];
 
     protected $casts = [

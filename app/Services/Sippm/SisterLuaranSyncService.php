@@ -1,0 +1,743 @@
+<?php
+
+namespace App\Services\Sippm;
+
+use App\Jobs\SyncSisterLuaranJob;
+use App\Models\IamApiIntegration;
+use App\Models\Simpeg\Pegawai;
+use App\Models\Sippm\HkiDanBuku;
+use App\Models\Sippm\PublikasiIlmiah;
+use App\Services\AuditLogService;
+use App\Services\IAM\ApiIntegrationService;
+use App\Services\IAM\ApiIntegrationSyncException;
+use App\Services\IAM\SisterSdmIntegrationSyncService;
+use App\Services\Sister\SisterApiClientService;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * Layanan sinkronisasi luaran Publikasi Ilmiah & HKI/Paten dari Web Service SISTER 1.0
+ * ke tabel sippm_publikasi_ilmiah dan sippm_hki_dan_buku secara idempoten.
+ */
+class SisterLuaranSyncService
+{
+    public const TYPE_PUBLIKASI = 'publikasi';
+    public const TYPE_HKI = 'hki';
+    private const MAX_SKIPPED_DETAILS = 100;
+    private const THROTTLE_MICROSECONDS = 120_000; // 120ms jeda aman untuk rate-limit SISTER
+
+    public function __construct(
+        private SisterApiClientService $sisterClient,
+    ) {}
+
+    /**
+     * Memastikan konfigurasi integrasi SISTER aktif dan siap dipakai.
+     */
+    public function resolveIntegration(): IamApiIntegration
+    {
+        $integration = ApiIntegrationService::get(SisterSdmIntegrationSyncService::INTEGRATION_KEY);
+
+        if (! $integration) {
+            throw new ApiIntegrationSyncException(
+                'Integrasi SISTER belum terdaftar pada Pengaturan API (simpeg_sister_sdm).',
+                422
+            );
+        }
+
+        if (! $integration->is_active) {
+            throw new ApiIntegrationSyncException(
+                'Integrasi SISTER sedang dinonaktifkan di Pengaturan API.',
+                422
+            );
+        }
+
+        // Validasi URL & kredensial sebelum memproses atau masuk antrean
+        $this->sisterClient->resolveConfig($integration);
+
+        return $integration;
+    }
+
+    /**
+     * Sinkronisasi sinkron untuk 1 dosen tertentu berdasarkan sister_id_sdm.
+     */
+    public function syncForPegawai(
+        Pegawai $pegawai,
+        string $type,
+        ?IamApiIntegration $integration = null,
+        ?int $actorUserId = null
+    ): array {
+        $this->assertValidType($type);
+        $integration ??= $this->resolveIntegration();
+
+        $idSdm = trim((string) ($pegawai->sister_id_sdm ?? ''));
+        if ($idSdm === '') {
+            throw new ApiIntegrationSyncException(
+                "Pegawai {$pegawai->nama_lengkap} belum memiliki ID SISTER (sister_id_sdm). Jalankan Sinkronisasi SDM SISTER terlebih dahulu.",
+                422
+            );
+        }
+
+        $stats = $this->pullSingleLecturer($integration, $pegawai, $type);
+
+        $result = [
+            'type' => $type,
+            'mode' => 'single',
+            'dosen_total' => 1,
+            'dosen_processed' => 1,
+            'source_total' => $stats['source_total'],
+            'created' => $stats['created'],
+            'updated' => $stats['updated'],
+            'unchanged' => $stats['unchanged'],
+            'skipped' => $stats['skipped'],
+            'failed' => $stats['failed'],
+            'skipped_items' => array_slice($stats['skipped_items'], 0, self::MAX_SKIPPED_DETAILS),
+        ];
+
+        $this->recordAudit($type, 'single', $result, $actorUserId);
+
+        return $result;
+    }
+
+    /**
+     * Memulai sinkronisasi massal seluruh dosen bertaut SISTER lewat Queue Job.
+     */
+    public function startBatchSync(string $type, ?int $requestedBy = null): array
+    {
+        $this->assertValidType($type);
+        $integration = $this->resolveIntegration();
+
+        $dosenIds = Pegawai::query()
+            ->whereNotNull('sister_id_sdm')
+            ->where('sister_id_sdm', '!=', '')
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+
+        if ($dosenIds === []) {
+            throw new ApiIntegrationSyncException(
+                'Belum ada pegawai/dosen dengan ID SISTER (sister_id_sdm). Jalankan Sinkronisasi SDM SISTER terlebih dahulu.',
+                422
+            );
+        }
+
+        $lockKey = $this->lockKey($type);
+        $lock = Cache::lock($lockKey, 3600);
+        if (! $lock->get()) {
+            throw new ApiIntegrationSyncException(
+                "Sinkronisasi {$type} SISTER untuk semua dosen sedang berjalan. Tunggu hingga selesai.",
+                409
+            );
+        }
+
+        $progressId = (string) Str::uuid();
+        $progressKey = $this->progressKey($progressId);
+        $label = $type === self::TYPE_PUBLIKASI ? 'Publikasi Ilmiah' : 'HKI & Paten';
+
+        Cache::put($progressKey, [
+            'progress_id' => $progressId,
+            'type' => $type,
+            'requested_by' => $requestedBy,
+            'status' => 'queued',
+            'phase' => 'queued',
+            'progress' => 0,
+            'processed' => 0,
+            'total' => count($dosenIds),
+            'message' => "Sinkronisasi {$label} SISTER masuk antrean (" . count($dosenIds) . ' dosen).',
+            'started_at' => now()->toISOString(),
+            'finished_at' => null,
+            'result' => null,
+        ], now()->addHours(2));
+
+        try {
+            SyncSisterLuaranJob::dispatch(
+                $integration->id,
+                $type,
+                $progressId,
+                $lock->owner(),
+                $requestedBy
+            )->afterCommit();
+        } catch (Throwable $e) {
+            Cache::forget($progressKey);
+            $lock->release();
+            throw new ApiIntegrationSyncException(
+                'Gagal menjadwalkan job sinkronisasi SISTER. Periksa konfigurasi queue worker.',
+                503
+            );
+        }
+
+        return [
+            'progress_id' => $progressId,
+            'type' => $type,
+            'mode' => 'all',
+            'dosen_total' => count($dosenIds),
+        ];
+    }
+
+    /**
+     * Eksekusi batch sinkronisasi seluruh dosen (dipanggil dari SyncSisterLuaranJob).
+     */
+    public function runBatchSync(
+        IamApiIntegration $integration,
+        string $type,
+        string $progressId,
+        ?int $requestedBy = null
+    ): array {
+        $this->assertValidType($type);
+        $progressKey = $this->progressKey($progressId);
+
+        $lecturers = Pegawai::query()
+            ->whereNotNull('sister_id_sdm')
+            ->where('sister_id_sdm', '!=', '')
+            ->orderBy('id')
+            ->get(['id', 'nip', 'nidn', 'nama_lengkap', 'sister_id_sdm']);
+
+        $totalLecturers = $lecturers->count();
+        $totals = [
+            'type' => $type,
+            'mode' => 'all',
+            'dosen_total' => $totalLecturers,
+            'dosen_processed' => 0,
+            'source_total' => 0,
+            'created' => 0,
+            'updated' => 0,
+            'unchanged' => 0,
+            'skipped' => 0,
+            'failed' => 0,
+            'skipped_items' => [],
+        ];
+
+        $label = $type === self::TYPE_PUBLIKASI ? 'Publikasi Ilmiah' : 'HKI & Paten';
+
+        foreach ($lecturers as $index => $lecturer) {
+            $currentNum = $index + 1;
+            $this->updateProgressCache($progressKey, [
+                'status' => 'running',
+                'phase' => 'reading',
+                'processed' => $index,
+                'total' => $totalLecturers,
+                'progress' => $totalLecturers > 0 ? (int) floor(($index / $totalLecturers) * 100) : 0,
+                'message' => "Menarik {$label} SISTER: {$lecturer->nama_lengkap} ({$currentNum}/{$totalLecturers})",
+            ]);
+
+            try {
+                $stats = $this->pullSingleLecturer($integration, $lecturer, $type);
+                $totals['source_total'] += $stats['source_total'];
+                $totals['created'] += $stats['created'];
+                $totals['updated'] += $stats['updated'];
+                $totals['unchanged'] += $stats['unchanged'];
+                $totals['skipped'] += $stats['skipped'];
+                $totals['failed'] += $stats['failed'];
+
+                foreach ($stats['skipped_items'] as $skipItem) {
+                    if (count($totals['skipped_items']) < self::MAX_SKIPPED_DETAILS) {
+                        $totals['skipped_items'][] = $skipItem;
+                    }
+                }
+            } catch (Throwable $e) {
+                $totals['failed']++;
+                if (count($totals['skipped_items']) < self::MAX_SKIPPED_DETAILS) {
+                    $totals['skipped_items'][] = [
+                        'source_id' => $lecturer->sister_id_sdm,
+                        'item_ref' => $lecturer->nama_lengkap,
+                        'reason' => $e->getMessage(),
+                    ];
+                }
+            }
+
+            $totals['dosen_processed'] = $currentNum;
+            $this->throttlePause();
+        }
+
+        $this->recordAudit($type, 'all', $totals, $requestedBy);
+
+        return $totals;
+    }
+
+    public function getProgress(string $progressId): ?array
+    {
+        $data = Cache::get($this->progressKey($progressId));
+
+        return is_array($data) ? $data : null;
+    }
+
+    public function progressKey(string $progressId): string
+    {
+        return 'sippm-sister-luaran-sync:' . $progressId;
+    }
+
+    public function lockKey(string $type): string
+    {
+        return "sippm-sister-luaran-sync:{$type}:lock";
+    }
+
+    private function updateProgressCache(string $progressKey, array $patch): void
+    {
+        $existing = Cache::get($progressKey, []);
+        Cache::put($progressKey, array_merge(is_array($existing) ? $existing : [], $patch), now()->addHours(2));
+    }
+
+    /**
+     * Menarik dan menyimpan data publikasi atau HKI untuk 1 dosen.
+     */
+    private function pullSingleLecturer(IamApiIntegration $integration, Pegawai $pegawai, string $type): array
+    {
+        $endpoint = $type === self::TYPE_PUBLIKASI ? '/publikasi' : '/kekayaan_intelektual';
+        $rawList = $this->sisterClient->get($integration, $endpoint, [
+            'id_sdm' => $pegawai->sister_id_sdm,
+        ]);
+
+        // Dukung format array langsung maupun wrapper {data: [...]}
+        $items = array_is_list($rawList)
+            ? $rawList
+            : (isset($rawList['data']) && is_array($rawList['data']) ? $rawList['data'] : []);
+
+        $created = 0;
+        $updated = 0;
+        $unchanged = 0;
+        $skipped = 0;
+        $failed = 0;
+        $skippedItems = [];
+
+        $preparedPayloads = [];
+
+        foreach ($items as $idx => $summary) {
+            if (! is_array($summary)) {
+                $skipped++;
+                continue;
+            }
+
+            $sisterId = trim((string) ($summary['id'] ?? ''));
+            if ($sisterId === '') {
+                $skipped++;
+                $skippedItems[] = [
+                    'source_id' => null,
+                    'item_ref' => (string) ($summary['judul'] ?? "Baris #{$idx}"),
+                    'reason' => 'Item SISTER tidak memiliki ID UUID.',
+                ];
+                continue;
+            }
+
+            $detail = null;
+            try {
+                $this->throttlePause();
+                $detail = $this->sisterClient->get($integration, "{$endpoint}/{$sisterId}");
+            } catch (Throwable $e) {
+                // Fallback memakai summary jika endpoint detail gagal sementara
+                Log::warning("Gagal mengambil detail SISTER {$endpoint}/{$sisterId}: " . $e->getMessage());
+            }
+
+            $mapped = $type === self::TYPE_PUBLIKASI
+                ? $this->mapPublikasi($sisterId, $summary, $detail, $pegawai)
+                : $this->mapHki($sisterId, $summary, $detail, $pegawai);
+
+            if ($mapped === null) {
+                $skipped++;
+                $skippedItems[] = [
+                    'source_id' => $sisterId,
+                    'item_ref' => "{$pegawai->nama_lengkap} · " . ($summary['judul'] ?? $sisterId),
+                    'reason' => 'Judul karya kosong pada respons SISTER.',
+                ];
+                continue;
+            }
+
+            $preparedPayloads[] = $mapped;
+        }
+
+        if ($preparedPayloads !== []) {
+            DB::transaction(function () use (
+                $type,
+                $preparedPayloads,
+                &$created,
+                &$updated,
+                &$unchanged,
+                &$skipped,
+                &$failed,
+                &$skippedItems
+            ) {
+                foreach ($preparedPayloads as $payload) {
+                    try {
+                        $outcome = $type === self::TYPE_PUBLIKASI
+                            ? $this->persistPublikasi($payload)
+                            : $this->persistHki($payload);
+
+                        if ($outcome === 'created') {
+                            $created++;
+                        } elseif ($outcome === 'updated') {
+                            $updated++;
+                        } elseif ($outcome === 'unchanged') {
+                            $unchanged++;
+                            $skipped++;
+                        } elseif ($outcome === 'soft_deleted') {
+                            $skipped++;
+                            $skippedItems[] = [
+                                'source_id' => $payload['sister_id'],
+                                'item_ref' => $payload['judul_artikel'] ?? $payload['judul'] ?? $payload['sister_id'],
+                                'reason' => 'Data sudah dihapus (soft-delete) pada SIPPM dan tidak dibuat ulang.',
+                            ];
+                        }
+                    } catch (Throwable $e) {
+                        $failed++;
+                        $skippedItems[] = [
+                            'source_id' => $payload['sister_id'] ?? null,
+                            'item_ref' => $payload['judul_artikel'] ?? $payload['judul'] ?? 'Item SISTER',
+                            'reason' => 'Gagal menyimpan ke database: ' . $e->getMessage(),
+                        ];
+                    }
+                }
+            });
+        }
+
+        return [
+            'source_total' => count($items),
+            'created' => $created,
+            'updated' => $updated,
+            'unchanged' => $unchanged,
+            'skipped' => $skipped,
+            'failed' => $failed,
+            'skipped_items' => $skippedItems,
+        ];
+    }
+
+    private function persistPublikasi(array $payload): string
+    {
+        $existing = PublikasiIlmiah::withTrashed()
+            ->where('sister_id', $payload['sister_id'])
+            ->first();
+
+        if (! $existing && ! empty($payload['doi'])) {
+            $existing = PublikasiIlmiah::withTrashed()
+                ->where('doi', $payload['doi'])
+                ->first();
+        }
+
+        if ($existing) {
+            if ($existing->trashed()) {
+                return 'soft_deleted';
+            }
+
+            $updatable = [
+                'sister_id' => $payload['sister_id'],
+                'judul_artikel' => $payload['judul_artikel'],
+                'jenis_publikasi' => $payload['jenis_publikasi'],
+                'nama_jurnal_prosiding' => $payload['nama_jurnal_prosiding'],
+                'indexing' => $payload['indexing'],
+                'volume_issue_tahun' => $payload['volume_issue_tahun'],
+                'doi' => $payload['doi'],
+                'url_artikel' => $payload['url_artikel'],
+                'publisher' => $payload['publisher'],
+                'sumber_sinkronisasi' => 'sister',
+            ];
+
+            $existing->fill($updatable);
+            if (! $existing->isDirty()) {
+                return 'unchanged';
+            }
+
+            $existing->synced_at = now();
+            $existing->save();
+
+            return 'updated';
+        }
+
+        PublikasiIlmiah::create(array_merge($payload, [
+            'is_verified_lppm' => false,
+            'sumber_sinkronisasi' => 'sister',
+            'synced_at' => now(),
+        ]));
+
+        return 'created';
+    }
+
+    private function persistHki(array $payload): string
+    {
+        $existing = HkiDanBuku::withTrashed()
+            ->where('sister_id', $payload['sister_id'])
+            ->first();
+
+        if (! $existing) {
+            $existing = HkiDanBuku::withTrashed()
+                ->where('nomor_pencatatan_isbn', $payload['nomor_pencatatan_isbn'])
+                ->first();
+        }
+
+        if ($existing) {
+            if ($existing->trashed()) {
+                return 'soft_deleted';
+            }
+
+            $updatable = [
+                'sister_id' => $payload['sister_id'],
+                'jenis_luaran' => $payload['jenis_luaran'],
+                'judul' => $payload['judul'],
+                'nomor_pencatatan_isbn' => $payload['nomor_pencatatan_isbn'],
+                'penerbit_lembaga' => $payload['penerbit_lembaga'],
+                'tgl_terbit_catat' => $payload['tgl_terbit_catat'],
+                'sumber_sinkronisasi' => 'sister',
+            ];
+
+            $existing->fill($updatable);
+            if (! $existing->isDirty()) {
+                return 'unchanged';
+            }
+
+            $existing->synced_at = now();
+            $existing->save();
+
+            return 'updated';
+        }
+
+        HkiDanBuku::create(array_merge($payload, [
+            'is_verified_lppm' => false,
+            'sumber_sinkronisasi' => 'sister',
+            'synced_at' => now(),
+        ]));
+
+        return 'created';
+    }
+
+    private function mapPublikasi(string $sisterId, array $summary, ?array $detail, Pegawai $pegawai): ?array
+    {
+        $src = is_array($detail) ? array_merge($summary, $detail) : $summary;
+
+        $title = trim((string) ($src['judul_artikel'] ?? ''));
+        if ($title === '') {
+            $title = trim((string) ($src['judul'] ?? ''));
+        }
+        if ($title === '') {
+            return null;
+        }
+
+        $namaJurnal = trim((string) ($src['nama_jurnal'] ?? ''));
+        if ($namaJurnal === '') {
+            $namaJurnal = trim((string) ($src['penerbit'] ?? ''));
+        }
+        if ($namaJurnal === '') {
+            $namaJurnal = trim((string) ($src['kategori_kegiatan'] ?? ''));
+        }
+        if ($namaJurnal === '') {
+            $namaJurnal = 'Publikasi SISTER';
+        }
+
+        [$jenisPublikasi, $indexing] = $this->resolvePublikasiClassification($src);
+
+        $tanggalRaw = trim((string) ($src['tanggal'] ?? ''));
+        $year = preg_match('/^(\d{4})/', $tanggalRaw, $m) ? $m[1] : date('Y');
+
+        $parts = [];
+        if (! empty($src['volume'])) {
+            $parts[] = 'Vol. ' . $src['volume'];
+        }
+        if (! empty($src['nomor'])) {
+            $parts[] = 'No. ' . $src['nomor'];
+        }
+        $volumeIssueTahun = $parts !== []
+            ? implode(' ', $parts) . " ({$year})"
+            : "Tahun {$year}";
+
+        $doi = trim((string) ($src['doi'] ?? ''));
+        $doi = $doi !== '' ? Str::limit($doi, 150, '') : null;
+
+        $tautan = trim((string) ($src['tautan'] ?? ''));
+        if ($tautan === '' && $doi !== null) {
+            $tautan = str_starts_with($doi, 'http') ? $doi : "https://doi.org/{$doi}";
+        }
+        $tautan = $tautan !== '' ? Str::limit($tautan, 255, '') : null;
+
+        $publisher = trim((string) ($src['penerbit'] ?? ''));
+        $publisher = $publisher !== '' ? Str::limit($publisher, 255, '') : null;
+
+        return [
+            'pegawai_id' => $this->resolvePrimaryPegawaiId($src, $pegawai),
+            'sister_id' => $sisterId,
+            'judul_artikel' => $title,
+            'jenis_publikasi' => $jenisPublikasi,
+            'nama_jurnal_prosiding' => Str::limit($namaJurnal, 255, ''),
+            'indexing' => $indexing,
+            'volume_issue_tahun' => Str::limit($volumeIssueTahun, 100, ''),
+            'doi' => $doi,
+            'url_artikel' => $tautan,
+            'publisher' => $publisher,
+            'citation_count' => 0,
+        ];
+    }
+
+    private function mapHki(string $sisterId, array $summary, ?array $detail, Pegawai $pegawai): ?array
+    {
+        $src = is_array($detail) ? array_merge($summary, $detail) : $summary;
+
+        $judul = trim((string) ($src['judul'] ?? ''));
+        if ($judul === '') {
+            return null;
+        }
+
+        $rawJenis = strtolower(trim((string) ($src['jenis_publikasi'] ?? $src['kategori_kegiatan'] ?? '')));
+        $jenisLuaran = match (true) {
+            str_contains($rawJenis, 'paten') => 'paten',
+            str_contains($rawJenis, 'desain industri') => 'desain_industri',
+            str_contains($rawJenis, 'rahasia dagang') => 'rahasia_dagang',
+            str_contains($rawJenis, 'monograf') => 'buku_monograf',
+            str_contains($rawJenis, 'chapter'), str_contains($rawJenis, 'bunga rampai'), str_contains($rawJenis, 'bagian buku') => 'book_chapter',
+            str_contains($rawJenis, 'buku') => 'buku_ajar',
+            default => 'hak_cipta',
+        };
+
+        $nomor = trim((string) ($src['nomor_paten'] ?? ''));
+        if ($nomor === '') {
+            $nomor = trim((string) ($src['isbn'] ?? ''));
+        }
+        if ($nomor === '') {
+            $nomor = 'SISTER-' . strtoupper(substr(str_replace('-', '', $sisterId), 0, 12));
+        }
+
+        $penerbit = trim((string) ($src['pemberi_paten'] ?? ''));
+        if ($penerbit === '') {
+            $penerbit = trim((string) ($src['penerbit'] ?? ''));
+        }
+        if ($penerbit === '') {
+            $penerbit = 'DJKI / SISTER Kemdiktisaintek';
+        }
+
+        $tanggalRaw = trim((string) ($src['tanggal'] ?? ''));
+        $tglCatat = preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggalRaw)
+            ? $tanggalRaw
+            : (preg_match('/^\d{4}$/', $tanggalRaw) ? "{$tanggalRaw}-01-01" : now()->toDateString());
+
+        return [
+            'pegawai_id' => $this->resolvePrimaryPegawaiId($src, $pegawai),
+            'sister_id' => $sisterId,
+            'jenis_luaran' => $jenisLuaran,
+            'judul' => $judul,
+            'nomor_pencatatan_isbn' => Str::limit($nomor, 100, ''),
+            'penerbit_lembaga' => Str::limit($penerbit, 255, ''),
+            'tgl_terbit_catat' => $tglCatat,
+        ];
+    }
+
+    /**
+     * @return array{0: string, 1: string} [jenis_publikasi, indexing]
+     */
+    private function resolvePublikasiClassification(array $src): array
+    {
+        $jenisText = strtolower(trim((string) ($src['jenis_publikasi'] ?? '')));
+        $katText = strtolower(trim((string) ($src['kategori_kegiatan'] ?? '')));
+        $combined = $jenisText . ' ' . $katText;
+        $quartile = is_numeric($src['quartile'] ?? null) ? (int) $src['quartile'] : 0;
+
+        $isProsiding = (int) ($src['prosiding'] ?? 0) === 1
+            || (int) ($src['seminar'] ?? 0) === 1
+            || str_contains($combined, 'prosiding')
+            || str_contains($combined, 'seminar')
+            || str_contains($combined, 'conference');
+
+        if ($isProsiding) {
+            $isIntl = str_contains($combined, 'internasional') || str_contains($combined, 'international');
+
+            return [
+                $isIntl ? 'prosiding_internasional' : 'prosiding_nasional',
+                $quartile >= 1 && $quartile <= 4 ? "scopus_q{$quartile}" : 'lainnya',
+            ];
+        }
+
+        if (str_contains($combined, 'internasional') || ($quartile >= 1 && $quartile <= 4)) {
+            $indexing = match (true) {
+                $quartile >= 1 && $quartile <= 4 => "scopus_q{$quartile}",
+                str_contains($combined, 'wos') => 'wos',
+                default => 'lainnya',
+            };
+
+            return ['jurnal_internasional_bereputasi', $indexing];
+        }
+
+        $isSinta = str_contains($combined, 'terakreditasi')
+            || str_contains($combined, 'sinta')
+            || strtoupper(trim((string) ($src['asal_data'] ?? ''))) === 'SINTA';
+
+        if ($isSinta) {
+            $sintaIdx = 'lainnya';
+            if (preg_match('/sinta\s*([1-6])/i', $combined, $sm)) {
+                $sintaIdx = 'sinta_' . $sm[1];
+            }
+
+            return ['jurnal_nasional_terakreditasi', $sintaIdx];
+        }
+
+        return ['jurnal_non_akreditasi', 'lainnya'];
+    }
+
+    /**
+     * Memilih pegawai penulis utama bila daftar penulis SISTER memuat id_sdm urutan pertama yang ada di SIMPEG.
+     */
+    private function resolvePrimaryPegawaiId(array $src, Pegawai $fallback): int
+    {
+        $authors = $src['penulis'] ?? null;
+        if (! is_array($authors) || $authors === []) {
+            return $fallback->id;
+        }
+
+        usort($authors, fn ($a, $b) => ((int) ($a['urutan'] ?? 999)) <=> ((int) ($b['urutan'] ?? 999)));
+
+        foreach ($authors as $author) {
+            if (! is_array($author)) {
+                continue;
+            }
+            $authorSdmId = trim((string) ($author['id_sdm'] ?? ''));
+            if ($authorSdmId === '') {
+                continue;
+            }
+            if ($authorSdmId === trim((string) $fallback->sister_id_sdm)) {
+                return $fallback->id;
+            }
+            $matched = Pegawai::where('sister_id_sdm', $authorSdmId)->value('id');
+            if ($matched) {
+                return (int) $matched;
+            }
+        }
+
+        return $fallback->id;
+    }
+
+    private function assertValidType(string $type): void
+    {
+        if (! in_array($type, [self::TYPE_PUBLIKASI, self::TYPE_HKI], true)) {
+            throw new ApiIntegrationSyncException("Tipe luaran SISTER '{$type}' tidak valid.", 422);
+        }
+    }
+
+    private function throttlePause(): void
+    {
+        if (! app()->runningUnitTests()) {
+            usleep(self::THROTTLE_MICROSECONDS);
+        }
+    }
+
+    private function recordAudit(string $type, string $mode, array $summary, ?int $userId): void
+    {
+        $table = $type === self::TYPE_PUBLIKASI ? 'sippm_publikasi_ilmiah' : 'sippm_hki_dan_buku';
+
+        try {
+            AuditLogService::record(
+                module: 'SIPPM',
+                action: "sync_sister_{$type}",
+                tableName: $table,
+                recordId: null,
+                oldValues: null,
+                newValues: [
+                    'mode' => $mode,
+                    'actor_user_id' => $userId,
+                    'dosen_processed' => $summary['dosen_processed'] ?? 0,
+                    'source_total' => $summary['source_total'] ?? 0,
+                    'created' => $summary['created'] ?? 0,
+                    'updated' => $summary['updated'] ?? 0,
+                    'unchanged' => $summary['unchanged'] ?? 0,
+                    'skipped' => $summary['skipped'] ?? 0,
+                    'failed' => $summary['failed'] ?? 0,
+                ]
+            );
+        } catch (Throwable $e) {
+            Log::warning("Gagal mencatat audit log sync_sister_{$type}: " . $e->getMessage());
+        }
+    }
+}
