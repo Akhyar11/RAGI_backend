@@ -15,6 +15,16 @@ class ListCbtCalonPesertaRequest extends FormRequest
         return (bool) $this->user()?->hasPermission('spmb.cbt.read');
     }
 
+    /** Query string mengirim boolean sebagai teks "true"/"false". */
+    protected function prepareForValidation(): void
+    {
+        foreach (['has_attempt', 'is_invited'] as $field) {
+            if (in_array($this->input($field), ['true', 'false'], true)) {
+                $this->merge([$field => $this->input($field) === 'true']);
+            }
+        }
+    }
+
     public function rules(): array
     {
         return [

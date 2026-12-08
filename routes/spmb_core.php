@@ -182,6 +182,14 @@ Route::prefix('cbt')->group(function () {
     Route::post('ujian/{id}/peserta', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'assignPeserta'])->whereNumber('id');
     Route::delete('ujian/{id}/peserta/{pendaftaranId}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'removePeserta'])->whereNumber(['id', 'pendaftaranId']);
 
+    // Batch soal (paket) dan pemilihannya pada periode
+    Route::get('batch', [\App\Http\Controllers\API\Spmb\SpmbCbtBatchController::class, 'index']);
+    Route::post('batch', [\App\Http\Controllers\API\Spmb\SpmbCbtBatchController::class, 'store']);
+    Route::get('batch/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtBatchController::class, 'show'])->whereNumber('id');
+    Route::put('batch/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtBatchController::class, 'update'])->whereNumber('id');
+    Route::delete('batch/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtBatchController::class, 'destroy'])->whereNumber('id');
+    Route::put('ujian/{id}/batch', [\App\Http\Controllers\API\Spmb\SpmbCbtBatchController::class, 'pilihUntukUjian'])->whereNumber('id');
+
     // Portal & Runner Calon Mahasiswa
     Route::get('saya', [\App\Http\Controllers\API\Spmb\SpmbCbtPesertaController::class, 'listUjianSaya']);
     Route::post('saya/{ujianId}/mulai', [\App\Http\Controllers\API\Spmb\SpmbCbtPesertaController::class, 'mulaiAttempt'])->whereNumber('ujianId');

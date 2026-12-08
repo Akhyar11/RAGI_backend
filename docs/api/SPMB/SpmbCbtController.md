@@ -247,6 +247,44 @@
 
 ---
 
+## Batch Soal
+
+Lihat [SpmbCbtBatchController](SpmbCbtBatchController.md).
+
+---
+
+## DELETE /api/spmb/cbt/kategori/{id}
+
+Kategori yang masih dipakai soal ditolak dengan `422`; nonaktifkan atau pindahkan soalnya terlebih dahulu.
+
+---
+
+## Integritas Data Setelah Ujian Dikerjakan
+
+Berlaku bila soal sudah dijawab atau menjadi soal aktif pada periode yang memiliki attempt.
+
+| Endpoint | Ditolak (`422`) | Tetap diizinkan |
+|---|---|---|
+| `PUT /api/spmb/cbt/soal/{id}` | Ubah tipe, bobot, kunci jawaban, jumlah atau urutan opsi | Perbaikan redaksi soal, opsi, dan pembahasan |
+| `POST` / `DELETE` opsi | Selalu | — |
+| `PUT /api/spmb/cbt/soal/{soalId}/opsi/{opsiId}` | Ubah `is_benar` atau `urutan` | Perbaikan `teks` |
+| `POST /api/spmb/cbt/ujian/{id}/soal/sync` | Ubah daftar soal aktif atau `bobot_override` | Ubah `urutan` |
+
+**422 Unprocessable Entity**
+```json
+{
+    "status": "error",
+    "message": "Periode ini sudah dikerjakan peserta, sehingga daftar soal aktif dan bobot tidak dapat diubah.",
+    "errors": {
+        "items": ["Periode ini sudah dikerjakan peserta, sehingga daftar soal aktif dan bobot tidak dapat diubah."]
+    }
+}
+```
+
+Opsi diperbarui di tempat (ID tetap). Sesi yang melewati batas waktu ditutup dan dinilai oleh `php artisan spmb:tutup-cbt-kadaluarsa`, dijadwalkan tiap 5 menit (memerlukan scheduler Laravel aktif).
+
+---
+
 ## Catatan Keamanan & RBAC
 
 - **Anti-Kebocoran Kunci Jawaban**: Endpoint `GET /api/spmb/cbt/attempt/{attemptId}/soal` hanya memilih kolom aman dan tidak pernah menyertakan `is_benar`, `kunci_jawaban`, atau `pembahasan`.

@@ -83,6 +83,7 @@ class AppServiceProvider extends ServiceProvider
         \App\Models\Spmb\PayoutReferral::observe(\App\Observers\Spmb\PayoutReferralObserver::class);
         \App\Models\Spmb\KomponenBiayaRoleReward::observe(\App\Observers\Spmb\KomponenBiayaRoleRewardObserver::class);
         \App\Models\Spmb\PotonganCalon::observe(\App\Observers\Spmb\PotonganCalonObserver::class);
+        \App\Models\Spmb\CbtBatch::observe(\App\Observers\Spmb\SpmbCbtAuditObserver::class);
         \App\Models\Spmb\CbtKategori::observe(\App\Observers\Spmb\SpmbCbtAuditObserver::class);
         \App\Models\Spmb\CbtSoal::observe(\App\Observers\Spmb\SpmbCbtAuditObserver::class);
         \App\Models\Spmb\CbtSoalOpsi::observe(\App\Observers\Spmb\SpmbCbtAuditObserver::class);

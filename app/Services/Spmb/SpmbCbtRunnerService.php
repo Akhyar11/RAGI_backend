@@ -423,7 +423,8 @@ class SpmbCbtRunnerService
 
     public function finalizeAttempt(CbtAttempt $attempt, bool $isExpired = false): CbtAttempt
     {
-        $now = Carbon::now();
+        // Sesi kedaluwarsa dicatat berakhir di batas waktu, bukan saat baru diproses.
+        $now = $isExpired && $attempt->deadline_at ? $attempt->deadline_at->copy() : Carbon::now();
         $durasiDetik = $attempt->started_at
             ? max(0, (int) $attempt->started_at->diffInSeconds($now, false))
             : 0;
@@ -440,6 +441,22 @@ class SpmbCbtRunnerService
             ->update(['status_undangan' => CbtPeserta::STATUS_SELESAI]);
 
         return $scored;
+    }
+
+    public function tutupAttemptKadaluarsa(): int
+    {
+        $jumlah = 0;
+
+        CbtAttempt::where('status', CbtAttempt::STATUS_BERLANGSUNG)
+            ->where('deadline_at', '<', Carbon::now())
+            ->chunkById(100, function ($attempts) use (&$jumlah) {
+                foreach ($attempts as $attempt) {
+                    $this->finalizeAttempt($attempt, true);
+                    $jumlah++;
+                }
+            });
+
+        return $jumlah;
     }
 
     public function recalculateAttemptScore(CbtAttempt $attempt, bool $preserveManualScores = false): CbtAttempt

@@ -2,6 +2,7 @@
 
 namespace App\Services\Spmb;
 
+use App\Models\Spmb\CbtAttempt;
 use App\Models\Spmb\CbtPeserta;
 use App\Models\Spmb\CbtUjian;
 use App\Models\Spmb\CbtUjianSoal;
@@ -69,6 +70,7 @@ class SpmbCbtUjianService
                 'jalurMasuk:id,kode,nama',
                 'programStudi:id,kode_prodi,nama',
                 'tahunAkademik:id,kode,nama',
+                'batches:id,judul',
             ])
             ->withCount([
                 'ujianSoal as soal_count' => fn ($q) => $q->where('is_active', true),
@@ -177,6 +179,8 @@ class SpmbCbtUjianService
                 ];
             }
 
+            $this->pastikanKomposisiBolehDiubah($ujianId, $normalized);
+
             $keepIds = array_keys($normalized);
             if ($keepIds === []) {
                 CbtUjianSoal::where('cbt_ujian_id', $ujianId)
@@ -200,6 +204,38 @@ class SpmbCbtUjianService
         });
 
         return $this->listUjianSoal($ujianId);
+    }
+
+    /**
+     * Setelah ada peserta mengerjakan, daftar soal aktif dan bobotnya dikunci.
+     *
+     * @param  array<int, array{urutan:int, bobot_override:float|null, is_active:bool}>  $normalized
+     */
+    private function pastikanKomposisiBolehDiubah(int $ujianId, array $normalized): void
+    {
+        if (! CbtAttempt::where('cbt_ujian_id', $ujianId)->exists()) {
+            return;
+        }
+
+        $lama = CbtUjianSoal::where('cbt_ujian_id', $ujianId)
+            ->where('is_active', true)
+            ->get()
+            ->mapWithKeys(fn (CbtUjianSoal $item) => [
+                (int) $item->cbt_soal_id => $item->bobot_override !== null ? (float) $item->bobot_override : null,
+            ])
+            ->all();
+        $baru = array_map(
+            fn (array $item) => $item['bobot_override'],
+            array_filter($normalized, fn (array $item) => $item['is_active'])
+        );
+        ksort($lama);
+        ksort($baru);
+
+        if ($lama !== $baru) {
+            throw ValidationException::withMessages([
+                'items' => ['Periode ini sudah dikerjakan peserta, sehingga daftar soal aktif dan bobot tidak dapat diubah.'],
+            ]);
+        }
     }
 
     public function listPeserta(int $ujianId, array $filters): LengthAwarePaginator

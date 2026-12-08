@@ -96,6 +96,12 @@ class CbtUjian extends Model
         return $this->hasMany(CbtUjianSoal::class, 'cbt_ujian_id')->orderBy('urutan')->orderBy('id');
     }
 
+    public function batches(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(CbtBatch::class, 'spmb_cbt_ujian_batch', 'cbt_ujian_id', 'cbt_batch_id')
+            ->orderByPivot('urutan');
+    }
+
     public function peserta(): HasMany
     {
         return $this->hasMany(CbtPeserta::class, 'cbt_ujian_id');
