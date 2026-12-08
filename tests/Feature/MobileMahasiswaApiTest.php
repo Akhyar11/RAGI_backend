@@ -25,6 +25,7 @@ use App\Models\Simpeg\PresensiPengajaranCutoff;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Laravel\Passport\Passport;
 use Tests\TestCase;
 
@@ -369,7 +370,9 @@ class MobileMahasiswaApiTest extends TestCase
 
         $this->getJson('/api/v1/mobile/mahasiswa/sikeu/tagihan')
             ->assertStatus(200)
-            ->assertJsonPath('data.tagihan.0.nomor_tagihan', 'INV-MOB-2026-001');
+            ->assertJsonPath('data.tagihan.0.nomor_tagihan', 'INV-MOB-2026-001')
+            ->assertJsonPath('data.tagihan.0.source_system', 'SIAKAD')
+            ->assertJsonPath('data.tagihan.0.can_pay', true);
 
         $this->getJson('/api/v1/mobile/mahasiswa/sikeu/pembayaran')
             ->assertStatus(200);
@@ -381,6 +384,32 @@ class MobileMahasiswaApiTest extends TestCase
         $this->getJson('/api/v1/mobile/mahasiswa/sikeu/dispensasi')
             ->assertStatus(200)
             ->assertJsonPath('data.memiliki_tunggakan_dispensasi_sebelumnya', true);
+    }
+
+    public function test_daftar_tagihan_portal_mengabaikan_identitas_mahasiswa_dari_request(): void
+    {
+        $mahasiswaLain = Mahasiswa::create([
+            'program_studi_id' => $this->mahasiswa->program_studi_id,
+            'nim' => '2026009002',
+            'nama_lengkap' => 'Mahasiswa Lain',
+            'angkatan' => 2026,
+            'status' => 'A',
+        ]);
+        $tagihanLain = TagihanMahasiswa::create([
+            'mahasiswa_id' => $mahasiswaLain->id,
+            'nomor_tagihan' => 'INV-MAHASISWA-LAIN',
+            'total_tagihan' => 100000,
+            'total_potongan' => 0,
+            'total_denda' => 0,
+            'total_bayar' => 0,
+            'status' => 'belum_bayar',
+        ]);
+
+        Passport::actingAs($this->mahasiswaUser);
+        $this->getJson('/api/v1/sikeu/mahasiswa/tagihan?mahasiswa_id=' . $mahasiswaLain->id . '&nim=' . $mahasiswaLain->nim)
+            ->assertOk()
+            ->assertJsonMissing(['id' => $tagihanLain->id])
+            ->assertJsonFragment(['nomor_tagihan' => 'INV-MOB-2026-001']);
     }
 
     public function test_superadmin_tanpa_profil_mahasiswa_ditolak_mengakses_endpoint_mobile_mahasiswa(): void
@@ -671,11 +700,171 @@ class MobileMahasiswaApiTest extends TestCase
             ->assertJsonPath('data.base_amount', 500000)
             ->assertJsonPath('data.admin_fee', 4000)
             ->assertJsonPath('data.amount', 504000);
+        $providerPayload = Http::recorded()->first()[0]->data();
+        $this->assertSame(504000.0, (float) $providerPayload['transaction_details']['gross_amount']);
+        $this->assertSame(
+            4000.0,
+            (float) collect($providerPayload['item_details'])->firstWhere('id', 'ADMIN-FEE')['price'],
+        );
 
         $this->assertDatabaseHas('sikeu_payment_checkouts', [
             'tagihan_id' => $t1->id,
             'gateway_name' => 'midtrans',
             'amount' => 504000,
+            'admin_fee' => 4000,
+            'status' => 'pending',
+        ]);
+
+        $approvalRequired = TagihanMahasiswa::create([
+            'mahasiswa_id' => $this->mahasiswa->id,
+            'nomor_tagihan' => 'TAG-BATCH-PENDING-APPROVAL',
+            'total_tagihan' => 100000,
+            'total_potongan' => 0,
+            'total_denda' => 0,
+            'total_bayar' => 0,
+            'status' => 'pending_approval',
+            'requires_approval' => true,
+            'status_approval' => 'pending',
+        ]);
+
+        $this->postJson('/api/v1/mobile/mahasiswa/sikeu/checkout-batch', [
+            'tagihan_ids' => [$approvalRequired->id],
+        ])->assertUnprocessable();
+
+        $this->getJson('/api/v1/mobile/mahasiswa/sikeu/tagihan')
+            ->assertOk()
+            ->assertJsonPath('data.tagihan.0.can_pay', false);
+
+        $this->assertDatabaseMissing('sikeu_payment_checkouts', [
+            'tagihan_id' => $approvalRequired->id,
+        ]);
+    }
+
+    public function test_checkout_h2h_menggunakan_biaya_admin_yang_disetting_keuangan(): void
+    {
+        $permCreate = Permission::firstOrCreate(
+            ['slug' => 'sikeu.pembayaran.create'],
+            ['name' => 'sikeu.pembayaran.create', 'module' => 'sikeu', 'action' => 'create']
+        );
+        $this->mahasiswaUser->roles()->first()->permissions()->syncWithoutDetaching([$permCreate->id]);
+
+        $gatewayConfig = \App\Models\Sikeu\PaymentGatewayConfig::create([
+            'gateway_name' => 'bsn_h2h',
+            'environment' => 'sandbox',
+            'base_url' => 'https://bridge.example.test',
+            'api_key_encrypted' => 'bridge-test-token',
+            'is_active' => true,
+            'is_default' => true,
+            'va_fee' => 2500,
+            'vat_percent' => 10,
+            'charge_fee_to_payer' => true,
+        ]);
+
+        $tagihan = TagihanMahasiswa::create([
+            'mahasiswa_id' => $this->mahasiswa->id,
+            'nomor_tagihan' => 'TAG-H2H-CONFIG-001',
+            'total_tagihan' => 500000,
+            'total_potongan' => 0,
+            'total_denda' => 0,
+            'total_bayar' => 0,
+            'status' => 'belum_bayar',
+        ]);
+
+        Http::fake([
+            'bridge.example.test/sikeu/billing' => Http::response([
+                'rc' => 'OK',
+                'data' => ['id' => 9911, 'id_tagihan' => 'BILL-9911'],
+            ]),
+        ]);
+
+        Passport::actingAs($this->mahasiswaUser);
+        $response = $this->postJson('/api/v1/mobile/mahasiswa/sikeu/checkout-batch', [
+            'tagihan_ids' => [$tagihan->id],
+        ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('data.gateway_name', 'bsn_h2h')
+            ->assertJsonPath('data.h2h.hasil.va_fee', 2750)
+            ->assertJsonPath('data.h2h.hasil.total_bridge', 502750);
+
+        $mobileBills = $this->getJson('/api/v1/mobile/mahasiswa/sikeu/tagihan')
+            ->assertOk()
+            ->json('data.tagihan');
+        $mobileH2hBill = collect($mobileBills)->firstWhere('id', $tagihan->id);
+        $this->assertNotNull($mobileH2hBill);
+        $this->assertSame(500000.0, (float) $mobileH2hBill['h2h_base_amount']);
+        $this->assertSame(2750.0, (float) $mobileH2hBill['h2h_admin_fee']);
+        $this->assertSame(502750.0, (float) $mobileH2hBill['h2h_total_bridge']);
+
+        $webBills = $this->getJson('/api/v1/sikeu/mahasiswa/tagihan')
+            ->assertOk()
+            ->json('data');
+        $webH2hBill = collect($webBills)->firstWhere('id', $tagihan->id);
+        $this->assertNotNull($webH2hBill);
+        $this->assertSame(500000.0, (float) $webH2hBill['h2h_base_amount']);
+        $this->assertSame(2750.0, (float) $webH2hBill['h2h_admin_fee']);
+        $this->assertSame(502750.0, (float) $webH2hBill['h2h_total_bridge']);
+
+        $bridgeRequest = Http::recorded()->first()[0];
+        $this->assertSame('https://bridge.example.test/sikeu/billing', $bridgeRequest->url());
+        $this->assertSame(502750.0, (float) $bridgeRequest->data()['total_nominal']);
+        $this->assertSame(500000.0, (float) $tagihan->fresh()->total_tagihan);
+        $this->assertSame(0.0, (float) $tagihan->fresh()->total_bayar);
+
+        $gatewayConfig->update(['va_fee' => 0, 'charge_fee_to_payer' => false]);
+        $this->postJson('/api/v1/mobile/mahasiswa/sikeu/checkout-batch', [
+            'tagihan_ids' => [$tagihan->id],
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.h2h.hasil.reused', true)
+            ->assertJsonPath('data.h2h.hasil.va_fee', 2750)
+            ->assertJsonPath('data.h2h.hasil.total_bridge', 502750);
+
+        Http::assertSentCount(1);
+    }
+
+    public function test_checkout_snap_menggunakan_tagihan_mahasiswa_dan_fee_gateway_aktif(): void
+    {
+        \App\Models\Sikeu\PaymentGatewayConfig::create([
+            'gateway_name' => 'midtrans',
+            'environment' => 'sandbox',
+            'api_key_encrypted' => 'midtrans-test-server-key',
+            'public_key_encrypted' => 'midtrans-test-client-key',
+            'is_active' => true,
+            'is_default' => true,
+            'va_fee' => 4000,
+            'vat_percent' => 0,
+            'charge_fee_to_payer' => true,
+        ]);
+        $tagihan = TagihanMahasiswa::create([
+            'mahasiswa_id' => $this->mahasiswa->id,
+            'nomor_tagihan' => 'TAG-SNAP-STUDENT-001',
+            'total_tagihan' => 300000,
+            'total_potongan' => 0,
+            'total_denda' => 0,
+            'total_bayar' => 0,
+            'status' => 'belum_bayar',
+        ]);
+        Http::fake([
+            'app.sandbox.midtrans.com/*' => Http::response([
+                'token' => 'student-snap-token',
+                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/student-snap-token',
+            ], 201),
+        ]);
+
+        Passport::actingAs($this->mahasiswaUser);
+        $this->postJson('/api/v1/sikeu/midtrans/snap-token', [
+            'tagihan_id' => $tagihan->id,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.base_amount', 300000)
+            ->assertJsonPath('data.admin_fee', 4000)
+            ->assertJsonPath('data.amount', 304000)
+            ->assertJsonPath('data.gross_amount', 304000);
+
+        $this->assertDatabaseHas('sikeu_payment_checkouts', [
+            'tagihan_id' => $tagihan->id,
+            'amount' => 304000,
             'admin_fee' => 4000,
             'status' => 'pending',
         ]);

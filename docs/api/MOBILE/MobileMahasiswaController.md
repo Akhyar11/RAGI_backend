@@ -1010,13 +1010,13 @@ Tidak ada query parameter.
 
 ## 20. GET `/api/v1/mobile/mahasiswa/sikeu/tagihan`
 
-> Mengambil daftar seluruh invoice/tagihan keuangan mahasiswa beserta rincian komponen biaya dan potongan beasiswa.
+> Mengambil daftar seluruh invoice/tagihan milik profil mahasiswa yang terhubung ke akun login, termasuk komponen yang ditetapkan admin, sumber tagihan, status approval, dan kelayakan pembayaran.
 
 ### Query Parameters
 
 | Parameter | Type | Required | Default | Deskripsi |
 |---|---|---|---|---|
-| `status` | string | ❌ | — | Filter status tagihan (`paid`, `partial`, `unpaid`) |
+| `status` | string | ❌ | — | Filter berdasarkan status tagihan; gunakan `all` untuk semua status |
 
 ### Response Sukses (`200 OK`)
 
@@ -1024,24 +1024,42 @@ Tidak ada query parameter.
 {
     "status": "success",
     "message": "Daftar tagihan & invoice mahasiswa berhasil diambil.",
-    "data": [
-        {
-            "id": 44,
-            "nomor_tagihan": "INV-20251-2501001",
-            "semester": "20251",
-            "tahun_akademik": "2025/2026 Ganjil",
-            "nominal_kotor": 4500000,
-            "nominal_potongan": 500000,
-            "total_tagihan": 4000000,
-            "total_terbayar": 1500000,
-            "sisa_tagihan": 2500000,
-            "status_bayar": "partial",
-            "jatuh_tempo": "2026-12-01",
-            "items": []
-        }
-    ]
+    "data": {
+        "ringkasan": {
+            "total_tagihan": 4500000,
+            "total_sisa_bayar": 2500000
+        },
+        "tagihan": [
+            {
+                "id": 44,
+                "nomor_tagihan": "INV-20251-2501001",
+                "source_system": "SIAKAD",
+                "tahun_akademik_id": 12,
+                "total_tagihan": 4500000,
+                "total_potongan_beasiswa": 500000,
+                "total_denda": 0,
+                "total_bayar": 1500000,
+                "sisa_bayar": 2500000,
+                "status": "sebagian",
+                "requires_approval": true,
+                "status_approval": "approved",
+                "can_pay": true,
+                "h2h_billing_id": 9911,
+                "h2h_id_tagihan": "BILL-9911",
+                "h2h_custid": "20240001",
+                "h2h_base_amount": 2500000,
+                "h2h_admin_fee": 2750,
+                "h2h_total_bridge": 2502750,
+                "jatuh_tempo": "2026-12-01",
+                "rincian_komponen": []
+            }
+        ]
+    }
 }
 ```
+
+`can_pay` bernilai `false` jika tagihan lunas/tidak memiliki sisa, belum disetujui admin keuangan, atau sedang menunggu verifikasi pembayaran manual.
+Field nominal `h2h_*` berisi snapshot billing H2H dan fee yang diterbitkan; nilainya `null` sebelum billing H2H diterbitkan. Perubahan konfigurasi fee tidak mengubah snapshot billing yang sudah ada.
 
 ---
 
@@ -1158,12 +1176,19 @@ Tidak ada query parameter.
             "gateway_name": "midtrans",
             "environment": "sandbox",
             "is_active": true,
-            "is_default": true
+            "is_default": true,
+            "va_fee": 4000,
+            "vat_percent": 11,
+            "charge_fee_to_payer": true,
+            "admin_fee": 4440
         },
-        "bsn_h2h_active": true
+        "bsn_h2h_active": true,
+        "bsn_admin_fee": 1500
     }
 }
 ```
+
+`admin_fee` adalah nilai yang digunakan checkout untuk gateway aktif, setelah memperhitungkan PPN dan pilihan admin untuk membebankan biaya kepada mahasiswa. `bsn_admin_fee` mengikuti konfigurasi H2H BSN; fallback Rp1.500 hanya digunakan bila belum ada konfigurasi gateway H2H.
 
 ### Response Error
 
@@ -1306,7 +1331,7 @@ Tidak ada query parameter.
 
 ## 27. POST `/api/v1/mobile/mahasiswa/sikeu/tagihan/{id}/checkout`
 
-> Menginisiasi transaksi online Payment Gateway (Midtrans Snap Token / Xendit Invoice) untuk tagihan mahasiswa.
+> Menginisiasi transaksi gateway aktif untuk satu tagihan milik mahasiswa yang login. Gateway H2H menerbitkan billing BSN; Midtrans/Xendit membuat checkout tercatat.
 
 ### Headers
 
@@ -1335,7 +1360,9 @@ Tidak memerlukan request body (opsional payload kosong `{}`).
     "data": {
         "gateway_name": "midtrans",
         "order_id": "TAG-5-1732634400",
-        "amount": 3750000,
+        "base_amount": 3750000,
+        "admin_fee": 4440,
+        "amount": 3754440,
         "token": "snap-token-xyz-123",
         "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-xyz-123",
         "expires_at": "2026-11-27T15:30:00.000000Z"
@@ -1503,6 +1530,9 @@ Tidak memerlukan request body (opsional payload kosong `{}`).
     }
 }
 ```
+
+`amount` adalah gross amount yang dikirim ke gateway (sisa pokok tagihan + biaya admin konfigurasi). Biaya admin tidak menambah nilai pokok tagihan yang dilunasi. Untuk BSN H2H, hanya satu tagihan yang dapat diterbitkan per transaksi; biaya H2H dibaca dari konfigurasi admin (termasuk PPN dan `charge_fee_to_payer`) dan ditampilkan dalam billing bank, di luar saldo tagihan RAG.
+Nilai pokok dan biaya admin disimpan sebagai snapshot pada tagihan saat billing H2H diterbitkan. Checkout ulang memakai billing yang sama beserta nominal snapshot tersebut, walaupun admin kemudian mengubah konfigurasi biaya.
 
 ### Response Error
 

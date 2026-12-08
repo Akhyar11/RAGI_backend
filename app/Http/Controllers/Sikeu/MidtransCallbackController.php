@@ -15,6 +15,7 @@ use App\Models\Sikeu\VirtualAccount;
 use App\Services\AuditLogService;
 use App\Services\Sikeu\AutoJournalService;
 use App\Services\Sikeu\JurnalSikeuService;
+use App\Services\Sikeu\MahasiswaCheckoutService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -102,6 +103,16 @@ class MidtransCallbackController extends Controller
                 // Lock row tagihan
                 $tagihanLocked = TagihanMahasiswa::where('id', $tagihan->id)->lockForUpdate()->first();
                 $oldTagihan = $tagihanLocked->getOriginal();
+                $sisaTagihan = max(0, (float) ($tagihanLocked->total_tagihan + $tagihanLocked->total_denda
+                    - $tagihanLocked->total_potongan - $tagihanLocked->total_bayar));
+                if ((int) round($nominal * 100) !== (int) round($sisaTagihan * 100)) {
+                    DB::rollBack();
+
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Nominal callback tidak sesuai dengan sisa tagihan. Gunakan checkout yang diterbitkan.',
+                    ], 422);
+                }
 
                 // Resolve Unit Kas khusus Midtrans
                 $unitKas = JurnalSikeuService::resolveUnitKasUntukChannel('MIDTRANS', $paymentType)
@@ -350,128 +361,35 @@ class MidtransCallbackController extends Controller
             ])], 201);
         }
 
-        $totalTagihan = (float) $tagihan->total_tagihan;
-        $totalBayar = (float) $tagihan->total_bayar;
-        $totalPotongan = (float) $tagihan->total_potongan;
-        $totalDenda = (float) $tagihan->total_denda;
-        $sisaTagihan = max(0, $totalTagihan - $totalBayar - $totalPotongan + $totalDenda);
+        abort_unless(
+            $tagihan->mahasiswa && (int) $tagihan->mahasiswa->user_id === (int) $request->user()->id,
+            403,
+            'Tagihan tidak dimiliki oleh akun mahasiswa yang sedang login.'
+        );
 
-        if ($sisaTagihan <= 0) {
-            return response()->json([
-                'status'  => 'error',
-                'message' => 'Sisa tagihan mahasiswa adalah Rp 0 atau sudah terpenuhi.',
-            ], 422);
-        }
+        $gateway = PaymentGatewayConfig::active();
+        abort_unless(
+            $gateway?->gateway_name === PaymentGatewayConfig::MIDTRANS,
+            422,
+            'Midtrans bukan gateway aktif yang dipilih admin.'
+        );
 
-        $orderId = 'TAG-' . $tagihan->id . '-' . time();
+        $checkout = app(MahasiswaCheckoutService::class)->checkoutGateway(
+            $tagihan->mahasiswa,
+            $tagihan->id,
+            $request->user()->email,
+        );
+        $attempt = \App\Models\Sikeu\PaymentCheckout::where('order_id', $checkout['order_id'])->firstOrFail();
 
-        $customerName = $request->input('first_name');
-        $customerEmail = $request->input('email');
-        $customerPhone = $request->input('phone');
-
-        if (empty($customerName)) {
-            $customerName = $tagihan->mahasiswa?->nama ?? $tagihan->calonMahasiswa?->nama_lengkap ?? auth()->user()?->name ?? 'Mahasiswa Kampus';
-        }
-        if (empty($customerEmail)) {
-            $customerEmail = $tagihan->mahasiswa?->email ?? $tagihan->calonMahasiswa?->email ?? auth()->user()?->email ?? 'pembayaran@kampus.ac.id';
-        }
-        if (empty($customerPhone)) {
-            $customerPhone = $tagihan->mahasiswa?->nomor_hp ?? $tagihan->calonMahasiswa?->no_hp ?? auth()->user()?->phone ?? '081234567890';
-        }
-
-        $itemDetails = [
-            [
-                'id'       => (string) $tagihan->id,
-                'price'    => (int) $sisaTagihan,
-                'quantity' => 1,
-                'name'     => Str::limit('Pembayaran ' . ($tagihan->nomor_tagihan ?: ('Tagihan #' . $tagihan->id)), 45, ''),
-            ]
-        ];
-
-        $snapPayload = [
-            'transaction_details' => [
-                'order_id'     => $orderId,
-                'gross_amount' => (int) $sisaTagihan,
-            ],
-            'customer_details' => [
-                'first_name' => Str::limit($customerName, 50, ''),
-                'email'      => $customerEmail,
-                'phone'      => $customerPhone,
-            ],
-            'item_details' => $itemDetails,
-        ];
-
-        $isProd = $this->isProduction();
-        $snapEndpoint = $isProd
-            ? 'https://app.midtrans.com/snap/v1/transactions'
-            : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
-
-        $serverKey = $this->resolveServerKey();
-        $clientKey = $this->resolveClientKey();
-
-        try {
-            $response = Http::withBasicAuth($serverKey, '')
-                ->withHeaders([
-                    'Accept'                  => 'application/json',
-                    'Content-Type'            => 'application/json',
-                    'X-Override-Notification' => rtrim((string) config('app.url'), '/') . '/api/v1/sikeu/callback/midtrans',
-                ])
-                ->timeout(15)
-                ->post($snapEndpoint, $snapPayload);
-
-            if (!$response->successful()) {
-                Log::error("Midtrans Snap Token Generation Failed: {$response->body()}", [
-                    'order_id' => $orderId,
-                    'status'   => $response->status(),
-                ]);
-
-                return response()->json([
-                    'status'  => 'error',
-                    'message' => 'Gagal menerbitkan token Midtrans Snap: ' . ($response->json('error_messages.0') ?? $response->body()),
-                ], $response->status() >= 400 && $response->status() < 500 ? $response->status() : 502);
-            }
-
-            $resData = $response->json();
-            $snapToken = $resData['token'] ?? null;
-            $redirectUrl = $resData['redirect_url'] ?? null;
-
-            try {
-                if (auth()->check()) {
-                    AuditLogService::record(
-                        auth()->user(),
-                        'midtrans_snap_token_created',
-                        'sikeu',
-                        "Token Midtrans Snap diterbitkan untuk tagihan #{$tagihan->id} (Order: {$orderId})",
-                        ['tagihan_id' => $tagihan->id, 'order_id' => $orderId, 'gross_amount' => (int) $sisaTagihan]
-                    );
-                }
-            } catch (\Throwable $e) {
-                Log::warning('Gagal mencatat audit log snap token: ' . $e->getMessage(), [
-                    'tagihan_id' => $tagihan->id,
-                    'order_id'   => $orderId,
-                ]);
-            }
-
-            return response()->json([
-                'status'  => 'success',
-                'message' => 'Token Midtrans Snap berhasil diterbitkan.',
-                'data'    => [
-                    'token'        => $snapToken,
-                    'redirect_url' => $redirectUrl,
-                    'order_id'     => $orderId,
-                    'client_key'   => $clientKey,
-                    'gross_amount' => (int) $sisaTagihan,
-                    'environment'  => $isProd ? 'production' : 'sandbox',
-                ],
-            ], 201);
-        } catch (\Throwable $e) {
-            Log::error("Midtrans Snap Exception: " . $e->getMessage());
-
-            return response()->json([
-                'status'  => 'error',
-                'message' => 'Terjadi kendala saat menghubungkan ke server Midtrans Snap: ' . $e->getMessage(),
-            ], 500);
-        }
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Token Midtrans Snap berhasil diterbitkan.',
+            'data' => array_merge($checkout, [
+                'client_key' => $attempt->gateway?->public_key_encrypted,
+                'gross_amount' => $checkout['amount'],
+                'environment' => $checkout['environment'] ?? $attempt->environment,
+            ]),
+        ], 201);
     }
 
     /**
@@ -479,43 +397,6 @@ class MidtransCallbackController extends Controller
      * HELPER RESOLVERS
      * ==========================================
      */
-
-    protected function resolveClientKey(): string
-    {
-        try {
-            $config = PaymentGatewayConfig::where('gateway_name', 'midtrans')->first();
-            if ($config && !empty($config->public_key_encrypted)) {
-                return (string) $config->public_key_encrypted;
-            }
-        } catch (\Throwable $e) {
-            // ignore
-        }
-
-        $clientKey = config('services.sikeu.midtrans.client_key');
-        if (!empty($clientKey)) {
-            return (string) $clientKey;
-        }
-
-        if (app()->environment(['local', 'testing'])) {
-            return 'test-midtrans-client-key';
-        }
-
-        return '';
-    }
-
-    protected function isProduction(): bool
-    {
-        try {
-            $config = PaymentGatewayConfig::where('gateway_name', 'midtrans')->first();
-            if ($config && !empty($config->environment)) {
-                return strtolower((string) $config->environment) === 'production';
-            }
-        } catch (\Throwable $e) {
-            // ignore
-        }
-
-        return (bool) config('services.sikeu.midtrans.is_production', false);
-    }
 
     protected function resolveServerKey(): string
     {

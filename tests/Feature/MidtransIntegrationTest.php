@@ -226,17 +226,9 @@ class MidtransIntegrationTest extends TestCase
         $this->assertEquals('lunas', $tagihan->fresh()->status);
     }
 
-    public function test_midtrans_create_snap_token_success(): void
+    public function test_midtrans_create_snap_token_rejects_tagihan_without_student_owner(): void
     {
-        // 1. Fake Midtrans Snap API HTTP Response
-        Http::fake([
-            'https://app.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
-                'token'        => 'mock-snap-token-xyz123',
-                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/mock-snap-token-xyz123',
-            ], 201),
-        ]);
-
-        // 2. User berwenang
+        // The user has the legacy read permission but is not linked to this bill.
         $user = User::factory()->create();
         $permission = Permission::firstOrCreate(
             ['slug' => 'sikeu.tagihan.read'],
@@ -254,7 +246,7 @@ class MidtransIntegrationTest extends TestCase
         $role->permissions()->syncWithoutDetaching([$permission->id]);
         $user->roles()->syncWithoutDetaching([$role->id]);
 
-        // 3. Tagihan Mahasiswa Belum Lunas
+        // An unowned, otherwise payable bill must not create a checkout.
         $nominal = 1250000;
         $tagihan = TagihanMahasiswa::create([
             'nomor_tagihan'  => 'TAG-SNAP-' . uniqid(),
@@ -266,25 +258,12 @@ class MidtransIntegrationTest extends TestCase
             'source_system'  => 'SIAKAD',
         ]);
 
-        // 4. Request Snap Token
         Passport::actingAs($user);
         $response = $this->postJson('/api/v1/sikeu/midtrans/snap-token', [
-                'tagihan_id' => $tagihan->id,
-                'first_name' => 'Ahmad Fulan',
-                'email'      => 'fulan@kampus.ac.id',
-            ]);
+            'tagihan_id' => $tagihan->id,
+        ]);
 
-        $response->assertStatus(201)
-            ->assertJson([
-                'status'  => 'success',
-                'message' => 'Token Midtrans Snap berhasil diterbitkan.',
-                'data'    => [
-                    'token'        => 'mock-snap-token-xyz123',
-                    'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/mock-snap-token-xyz123',
-                    'gross_amount' => $nominal,
-                    'environment'  => 'sandbox',
-                ],
-            ]);
+        $response->assertForbidden();
     }
 
     public function test_midtrans_create_snap_token_fails_when_tagihan_already_paid(): void

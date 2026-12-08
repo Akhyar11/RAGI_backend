@@ -18,7 +18,7 @@ Controller ini mengelola integrasi pembayaran via **Midtrans Payment Gateway** d
 |---|---|---|---|
 | POST | `/api/v1/sikeu/callback/midtrans` | Webhook notifikasi pembayaran dari Midtrans | ✅ Signature SHA512 |
 | POST | `/api/v1/sikeu/payment-gateway/midtrans/trial` | Simulasi & trial pembayaran untuk Super Admin | ✅ Super Admin (`sikeu.paymentgateway.manage`) |
-| POST | `/api/v1/sikeu/midtrans/snap-token` | Menerbitkan Snap token untuk checkout popup mahasiswa / SPMB | ✅ Mahasiswa / Staff Keuangan |
+| POST | `/api/v1/sikeu/midtrans/snap-token` | Menerbitkan checkout Snap tercatat untuk tagihan mahasiswa milik akun login atau tagihan SPMB | ✅ Mahasiswa / Staff Keuangan |
 
 ---
 
@@ -154,7 +154,7 @@ Digunakan oleh Super Admin pada halaman konfigurasi Payment Gateway untuk menguj
 
 ## 3. POST /api/v1/sikeu/midtrans/snap-token
 
-Menerbitkan transaksi Midtrans Snap dan mengembalikan Snap token serta Client Key untuk menginisialisasi popup checkout `window.snap.pay(token)` pada portal mahasiswa atau pendaftaran calon mahasiswa.
+Menerbitkan transaksi Midtrans Snap untuk satu tagihan. Tagihan mahasiswa wajib dimiliki profil yang terhubung ke akun login, dan Midtrans harus merupakan gateway aktif pilihan admin. Untuk portal mahasiswa, checkout batch API mobile direkomendasikan karena mendukung semua tagihan terpilih. Checkout dicatat agar gross amount, biaya admin, callback, dan pelunasan menggunakan transaksi yang sama. Tagihan SPMB yang sudah terpetakan tetap menggunakan checkout SPMB.
 
 ### Headers
 
@@ -186,11 +186,16 @@ Menerbitkan transaksi Midtrans Snap dan mengembalikan Snap token serta Client Ke
     "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/d5045437-768c-4a37-b715-f5b244d2d480",
     "order_id": "TAG-105-1762747200",
     "client_key": "SB-Mid-client-0123456789",
-    "gross_amount": 1500000,
+    "base_amount": 1500000,
+    "admin_fee": 4440,
+    "amount": 1504440,
+    "gross_amount": 1504440,
     "environment": "sandbox"
   }
 }
 ```
+
+`amount` / `gross_amount` mencakup biaya admin yang ditetapkan pada konfigurasi gateway jika biaya dibebankan ke mahasiswa. Biaya ini tidak ditambahkan ke saldo pokok tagihan; settlement mengalokasikan hanya nilai tagihan yang tersisa.
 
 ### Response Error (401 Unauthorized / Token Tidak Valid)
 
