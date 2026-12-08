@@ -3,17 +3,17 @@
 > **Modul**: SIPPM (Sistem Informasi Penelitian dan Pengabdian Masyarakat)  
 > **Base URL**: `/api/sippm`  
 > **Autentikasi**: Bearer Token (Sanctum)  
-> **Dibuat**: 2026-12-05  
+> **Diperbarui**: 2026-12-08
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
-| GET | `/api/sippm/laporan-akhir` | Mengambil daftar proposal yang Termin 2-nya sudah dicairkan untuk Laporan Akhir | ✅ Bearer |
-| GET | `/api/sippm/laporan-akhir/{kontrakId}` | Mengambil informasi lengkap dari pengajuan proposal, kontrak, pencairan, monev, logbook, luaran, hingga laporan akhir | ✅ Bearer |
-| POST | `/api/sippm/laporan-akhir/{kontrakId}/upload` | Mengunggah dokumen Laporan Akhir, Logbook PDF, dan Penggunaan Anggaran (`multipart/form-data`) | ✅ Bearer |
-| POST | `/api/sippm/laporan-akhir/{kontrakId}/verify` | Memverifikasi Laporan Akhir (`disetujui` / `revisi`) dan menyelesaikan kontrak | ✅ Admin LPPM |
-| GET | `/api/sippm/laporan-akhir/{kontrakId}/file/{type}` | Mengunduh/pratinjau dokumen (`laporan`, `logbook`, `anggaran`) | ✅ Bearer |
+| GET | `/api/sippm/laporan-akhir` | Mengambil daftar proposal yang Termin 2-nya sudah dicairkan untuk Laporan Akhir | ✅ Bearer (`sippm.kontrak.read` / `sippm.proposal.read`) |
+| GET | `/api/sippm/laporan-akhir/{kontrakId}` | Mengambil informasi lengkap dari pengajuan proposal, kontrak, pencairan, monev, logbook, luaran, hingga laporan akhir | ✅ Bearer (`sippm.kontrak.read` / `sippm.proposal.read`) |
+| POST | `/api/sippm/laporan-akhir/{kontrakId}/upload` | Mengunggah dokumen Laporan Akhir, Logbook PDF, dan Penggunaan Anggaran (`multipart/form-data`) | ✅ Ketua / Admin LPPM (`sippm.kontrak.update` / `sippm.proposal.update`) |
+| POST | `/api/sippm/laporan-akhir/{kontrakId}/verify` | Memverifikasi Laporan Akhir (`disetujui` / `revisi`) dan menyelesaikan kontrak | ✅ Admin LPPM (`sippm.kontrak.update` / `sippm.pencairan.verify`) |
+| GET | `/api/sippm/laporan-akhir/{kontrakId}/file/{type}` | Mengunduh/pratinjau dokumen (`laporan`, `logbook`, `anggaran`) | ✅ Bearer (`sippm.kontrak.read` / `sippm.proposal.read`) |
 
 ---
 

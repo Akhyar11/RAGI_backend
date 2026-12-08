@@ -356,4 +356,142 @@ class SisterLuaranSyncTest extends TestCase
             ->getJson("/api/sippm/luaran/sister/progress/{$progressId}")
             ->assertStatus(403);
     }
+
+    public function test_resolves_sinta_rank_and_string_quartile_when_sister_label_is_generic(): void
+    {
+        $sintaSearchHtml = <<<'HTML'
+<div class="ar-list-item mb-5">
+  <div class="ar-content">
+    <div class="ar-title"><a href="/journals/profile/123">Jurnal Informatika Nusantara</a></div>
+    <div class="ar-meta">P-ISSN : 2088-1234 | E-ISSN : 2549-5678</div>
+    <div class="ar-accreditation">S2 Accredited Garuda Indexed</div>
+  </div>
+</div>
+HTML;
+
+        $sintaFromDoiHtml = <<<'HTML'
+<div class="ar-list-item mb-5">
+  <div class="ar-content">
+    <div class="ar-title"><a href="/journals/profile/456">Jurnal Sistem Cerdas Indonesia</a></div>
+    <div class="ar-meta">P-ISSN : 1978-9999 | E-ISSN : 2615-8888</div>
+    <div class="ar-accreditation">S4 Accredited Garuda Indexed</div>
+  </div>
+</div>
+HTML;
+
+        Http::fake([
+            'https://sister-api.kemdiktisaintek.go.id/ws.php/1.0/authorize' => Http::response([
+                'token' => 'jwt-luaran-resolve',
+                'role' => 'Admin PT',
+            ], 200),
+            'https://sister-api.kemdiktisaintek.go.id/ws.php/1.0/publikasi?id_sdm=sdm-sister-ratna-001' => Http::response([
+                [
+                    'id' => 'pub-generic-sinta-issn',
+                    'judul' => 'Implementasi Rekam Medis Terintegrasi',
+                    'jenis_publikasi' => 'Jurnal nasional terakreditasi',
+                    'tanggal' => '2025-09-01',
+                ],
+                [
+                    'id' => 'pub-string-quartile',
+                    'judul' => 'Deep Learning for Radiology',
+                    'jenis_publikasi' => 'Jurnal internasional bereputasi',
+                    'quartile' => 'Q3',
+                    'tanggal' => '2025-11-01',
+                ],
+                [
+                    'id' => 'pub-doi-openalex-sinta',
+                    'judul' => 'Optimasi Antrian Pelayanan Rawat Jalan',
+                    'jenis_publikasi' => 'Jurnal nasional terakreditasi',
+                    'tanggal' => '2025-12-01',
+                ],
+            ], 200),
+            'https://sister-api.kemdiktisaintek.go.id/ws.php/1.0/publikasi/pub-generic-sinta-issn' => Http::response([
+                'id' => 'pub-generic-sinta-issn',
+                'judul' => 'Implementasi Rekam Medis Terintegrasi',
+                'nama_jurnal' => 'Jurnal Informatika Nusantara',
+                'issn' => '2088-1234',
+                'e_issn' => '2549-5678',
+                'jenis_publikasi' => '', // kosong di detail -> tidak boleh menimpa summary!
+                'tanggal' => '2025-09-01',
+            ], 200),
+            'https://sister-api.kemdiktisaintek.go.id/ws.php/1.0/publikasi/pub-string-quartile' => Http::response([
+                'id' => 'pub-string-quartile',
+                'judul' => 'Deep Learning for Radiology',
+                'nama_jurnal' => 'Computers in Biology and Medicine',
+                'quartile' => 'Q3',
+                'jenis_publikasi' => 'Jurnal internasional bereputasi',
+                'tanggal' => '2025-11-01',
+            ], 200),
+            'https://sister-api.kemdiktisaintek.go.id/ws.php/1.0/publikasi/pub-doi-openalex-sinta' => Http::response([
+                'id' => 'pub-doi-openalex-sinta',
+                'judul' => 'Optimasi Antrian Pelayanan Rawat Jalan',
+                'nama_jurnal' => 'Publikasi SISTER',
+                'doi' => '10.9999/jsci.2025.001',
+                'jenis_publikasi' => 'Jurnal nasional terakreditasi',
+                'tanggal' => '2025-12-01',
+            ], 200),
+            'https://sinta.kemdiktisaintek.go.id/journals?q=2549-5678' => Http::response($sintaSearchHtml, 200),
+            'https://sinta.kemdiktisaintek.go.id/journals?q=Jurnal*' => Http::response($sintaSearchHtml, 200),
+            'https://api.openalex.org/works/https://doi.org/10.9999%2Fjsci.2025.001' => Http::response([
+                'id' => 'https://openalex.org/W123456789',
+                'cited_by_count' => 7,
+                'primary_location' => [
+                    'source' => [
+                        'type' => 'journal',
+                        'host_organization_name' => 'Asosiasi Sistem Cerdas',
+                        'issn' => ['1978-9999', '2615-8888'],
+                        'issn_l' => '1978-9999',
+                    ],
+                ],
+            ], 200),
+            'https://sinta.kemdiktisaintek.go.id/journals?q=1978-9999' => Http::response($sintaFromDoiHtml, 200),
+        ]);
+
+        $res = $this->actingAs($this->admin, 'api')
+            ->postJson('/api/sippm/luaran/sister/sync', [
+                'type' => 'publikasi',
+                'mode' => 'single',
+                'pegawai_id' => $this->dosenSister->id,
+            ]);
+
+        $res->assertOk()
+            ->assertJsonPath('data.created', 3);
+
+        $this->assertDatabaseHas('sippm_publikasi_ilmiah', [
+            'sister_id' => 'pub-generic-sinta-issn',
+            'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
+            'indexing' => 'sinta_2',
+        ]);
+
+        $this->assertDatabaseHas('sippm_publikasi_ilmiah', [
+            'sister_id' => 'pub-string-quartile',
+            'jenis_publikasi' => 'jurnal_internasional_bereputasi',
+            'indexing' => 'scopus_q3',
+        ]);
+
+        $this->assertDatabaseHas('sippm_publikasi_ilmiah', [
+            'sister_id' => 'pub-doi-openalex-sinta',
+            'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
+            'indexing' => 'sinta_4',
+            'publisher' => 'Asosiasi Sistem Cerdas',
+            'citation_count' => 7,
+        ]);
+
+        // Uji juga command sippm:resolve-publikasi-index pada baris lama yang masih 'lainnya'
+        $legacyPub = PublikasiIlmiah::create([
+            'pegawai_id' => $this->dosenSister->id,
+            'judul_artikel' => 'Artikel Lama Tanpa Index',
+            'jenis_publikasi' => 'jurnal_non_akreditasi',
+            'nama_jurnal_prosiding' => 'Jurnal Informatika Nusantara',
+            'indexing' => 'lainnya',
+            'volume_issue_tahun' => 'Tahun 2024',
+            'doi' => null,
+        ]);
+
+        $this->artisan('sippm:resolve-publikasi-index')
+            ->assertSuccessful();
+
+        $this->assertSame('sinta_2', $legacyPub->fresh()->indexing);
+        $this->assertSame('jurnal_nasional_terakreditasi', $legacyPub->fresh()->jenis_publikasi);
+    }
 }

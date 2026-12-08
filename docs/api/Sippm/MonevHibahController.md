@@ -3,16 +3,16 @@
 > **Modul**: SIPPM (Sistem Informasi Penelitian dan Pengabdian Masyarakat)  
 > **Base URL**: `/api/sippm`  
 > **Autentikasi**: Bearer Token (Sanctum)  
-> **Dibuat**: 2026-12-05  
+> **Diperbarui**: 2026-12-08
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
-| GET | `/api/sippm/monev` | Mengambil daftar Monev Hibah (otomatis sinkron proposal dengan Termin 1 Sudah Dicairkan) | ✅ Bearer |
-| GET | `/api/sippm/monev/{id}` | Mengambil detail instrumen Monev Hibah | ✅ Bearer |
-| PUT | `/api/sippm/monev/{id}` | Memperbarui data instrumen Monev Hibah dan men-generate ulang PDF | ✅ Admin LPPM / Reviewer |
-| GET | `/api/sippm/monev/{id}/pdf` | Mengunduh dokumen PDF Instrumen Monitoring dan Evaluasi (`F-INDO-PPM-14`) | ✅ Bearer |
+| GET | `/api/sippm/monev` | Mengambil daftar Monev Hibah (otomatis sinkron proposal dengan Termin 1 Sudah Dicairkan) | ✅ Bearer (`sippm.monev.read` / `sippm.kontrak.read` / `sippm.proposal.read`) |
+| GET | `/api/sippm/monev/{id}` | Mengambil detail instrumen Monev Hibah | ✅ Bearer (`sippm.monev.read` / `sippm.kontrak.read` / `sippm.proposal.read`) |
+| PUT | `/api/sippm/monev/{id}` | Memperbarui data instrumen Monev Hibah dan men-generate ulang PDF | ✅ Admin LPPM (`sippm.monev.update` / `sippm.kontrak.update`) |
+| GET | `/api/sippm/monev/{id}/pdf` | Mengunduh dokumen PDF Instrumen Monitoring dan Evaluasi (`F-INDO-PPM-14`) | ✅ Bearer (`sippm.monev.read` / `sippm.kontrak.read` / `sippm.proposal.read`) |
 
 ---
 

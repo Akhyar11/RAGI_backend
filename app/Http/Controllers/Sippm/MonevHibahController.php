@@ -59,7 +59,7 @@ class MonevHibahController extends Controller
     public function update(Request $request, int $id): JsonResponse
     {
         abort_unless(
-            Gate::any(['sippm.monev.update', 'sippm.kontrak.update', 'sippm.kontrak.manage', 'sippm.proposal.approve']),
+            Gate::any(['sippm.monev.update', 'sippm.kontrak.update', 'sippm.kontrak.manage']),
             403,
             'Anda tidak memiliki hak akses untuk mengubah instrumen Monev Hibah.'
         );

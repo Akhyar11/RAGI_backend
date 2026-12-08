@@ -69,6 +69,10 @@ class ReviewerService
             $baseQuery->where('periode_id', (int) $filters['periode_id']);
         }
 
+        if (! empty($filters['skema_id'])) {
+            $baseQuery->where('skema_id', (int) $filters['skema_id']);
+        }
+
         if (! empty($filters['search'])) {
             $search = trim((string) $filters['search']);
             $baseQuery->where(function ($q) use ($search): void {

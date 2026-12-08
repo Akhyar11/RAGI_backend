@@ -72,6 +72,8 @@ Route::middleware('auth:api')->group(function () {
     });
 });
 
+Route::get('modules/themes', [ModuleController::class, 'publicThemes']);
+
 // Master Referensi Global Endpoint (Bisa diakses seluruh modul)
 Route::get('referensi/{tipe}', [App\Http\Controllers\System\MasterReferensiController::class, 'getByTipe']);
 Route::get('v1/referensi/{tipe}', [App\Http\Controllers\System\MasterReferensiController::class, 'getByTipe']);
@@ -561,6 +563,9 @@ Route::middleware('auth:api')->prefix('spmb')->group(function () {
 |--------------------------------------------------------------------------
 */
 Route::middleware('auth:api')->prefix('sippm')->group(function () {
+    // Dashboard Analitik SIPPM
+    Route::get('dashboard/analytics', [App\Http\Controllers\Sippm\MasterSippmController::class, 'getDashboardAnalytics']);
+
     // Master Skema, Periode & Rubrik Indikator Penilaian
     Route::get('skema', [App\Http\Controllers\Sippm\MasterSippmController::class, 'indexSkema']);
     Route::post('skema', [App\Http\Controllers\Sippm\MasterSippmController::class, 'storeSkema']);

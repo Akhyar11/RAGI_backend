@@ -41,7 +41,7 @@ class MasterSippmController extends Controller
             $query->where('is_active', filter_var($request->input('is_active'), FILTER_VALIDATE_BOOLEAN));
         }
 
-        $allowedSort = ['created_at', 'nama', 'kode', 'tipe', 'maksimal_anggaran'];
+        $allowedSort = ['created_at', 'nama', 'kode', 'tipe', 'sumber_dana', 'maksimal_anggaran', 'is_active'];
         $requestedSort = $request->input('sort_by') ?? $request->input('orderBy') ?? 'created_at';
         $sortMap = ['nama_skema' => 'nama', 'kode_skema' => 'kode', 'jenis_kegiatan' => 'tipe', 'maksimal_dana' => 'maksimal_anggaran'];
         $mappedSort = $sortMap[$requestedSort] ?? $requestedSort;
@@ -50,7 +50,7 @@ class MasterSippmController extends Controller
         $sortDir = $rawDir === 'asc' ? 'asc' : 'desc';
 
         $perPage = min(100, max(1, (int) ($request->input('per_page') ?? $request->input('limit') ?? 15)));
-        $paginator = $query->orderBy($sortBy, $sortDir)->paginate($perPage);
+        $paginator = $query->withCount('proposalKegiatan')->orderBy($sortBy, $sortDir)->paginate($perPage);
 
         return response()->json([
             'status' => 'success',
@@ -111,7 +111,7 @@ class MasterSippmController extends Controller
             'Anda tidak memiliki hak akses untuk melihat daftar periode hibah.'
         );
 
-        $query = PeriodeHibah::query();
+        $query = PeriodeHibah::query()->withCount('proposalKegiatan');
 
         if ($request->filled('search')) {
             $search = trim((string) $request->input('search'));
@@ -121,12 +121,36 @@ class MasterSippmController extends Controller
             });
         }
 
-        if ($request->has('is_active') && $request->input('is_active') !== '' && $request->input('is_active') !== 'all') {
-            $query->where('is_active', filter_var($request->input('is_active'), FILTER_VALIDATE_BOOLEAN));
+        if ($request->filled('tahun_anggaran')) {
+            $tahun = trim((string) $request->input('tahun_anggaran'));
+            $query->where('tahun_anggaran', 'like', "%{$tahun}%");
         }
 
+        if ($request->has('is_active') && $request->input('is_active') !== '' && $request->input('is_active') !== 'all') {
+            $query->where('is_active', filter_var($request->input('is_active'), FILTER_VALIDATE_BOOLEAN));
+        } elseif ($request->filled('status') && $request->input('status') !== 'all') {
+            $status = strtolower((string) $request->input('status'));
+            if (in_array($status, ['active', 'aktif', 'true', '1'], true)) {
+                $query->where('is_active', true);
+            } elseif (in_array($status, ['closed', 'tutup', 'inactive', 'nonaktif', 'false', '0'], true)) {
+                $query->where('is_active', false);
+            }
+        }
+
+        $allowedSort = ['created_at', 'id', 'tahun_anggaran', 'nama_gelombang', 'tgl_buka_proposal', 'tgl_tutup_proposal', 'tgl_tutup_monev', 'tgl_tutup_laporan', 'is_active'];
+        $requestedSort = $request->input('sort_by') ?? $request->input('orderBy') ?? $request->input('order_by') ?? 'tahun_anggaran';
+        $sortMap = [
+            'nama_periode' => 'nama_gelombang',
+            'tgl_buka' => 'tgl_buka_proposal',
+            'tgl_tutup' => 'tgl_tutup_proposal',
+        ];
+        $mappedSort = $sortMap[$requestedSort] ?? $requestedSort;
+        $sortBy = in_array($mappedSort, $allowedSort, true) ? $mappedSort : 'tahun_anggaran';
+        $rawDir = strtolower((string) ($request->input('sort_order') ?? $request->input('sort_dir') ?? $request->input('orderDir') ?? 'desc'));
+        $sortDir = $rawDir === 'asc' ? 'asc' : 'desc';
+
         $perPage = min(100, max(1, (int) ($request->input('per_page') ?? $request->input('limit') ?? 15)));
-        $paginator = $query->orderBy('tahun_anggaran', 'desc')
+        $paginator = $query->orderBy($sortBy, $sortDir)
             ->orderBy('created_at', 'desc')
             ->paginate($perPage);
 
@@ -278,6 +302,8 @@ class MasterSippmController extends Controller
 
     public function getUpmMetrics(Request $request, \App\Services\Sippm\SippmIntegrationService $integrationService)
     {
+        Gate::authorize('sippm.dashboard.read');
+
         $tahun = $request->get('tahun', date('Y'));
         $metrics = $integrationService->getUpmIkuMetrics((int) $tahun);
 
@@ -287,8 +313,30 @@ class MasterSippmController extends Controller
         ]);
     }
 
+    public function getDashboardAnalytics(Request $request, \App\Services\Sippm\SippmDashboardService $dashboardService)
+    {
+        Gate::authorize('sippm.dashboard.read');
+
+        $analytics = $dashboardService->getAnalytics(
+            $request->user(),
+            $request->query('tahun')
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Data analitik dashboard SIPPM berhasil diambil.',
+            'data' => $analytics,
+        ]);
+    }
+
     public function processDisbursementCallback(Request $request, $pencairanId, \App\Services\Sippm\SippmIntegrationService $integrationService)
     {
+        abort_unless(
+            Gate::any(['sippm.pencairan.verify', 'sippm.kontrak.update']),
+            403,
+            'Anda tidak memiliki hak akses untuk memproses callback pencairan dana.'
+        );
+
         $pencairan = \App\Models\Sippm\PencairanDanaHibah::findOrFail($pencairanId);
         $result = $integrationService->processSikeuDisbursement($pencairan);
 

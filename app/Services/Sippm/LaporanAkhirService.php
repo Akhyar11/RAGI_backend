@@ -71,6 +71,11 @@ class LaporanAkhirService
             $query->whereHas('proposal', fn ($pq) => $pq->where('periode_id', $periodeId));
         }
 
+        if (! empty($filters['program_studi_id'])) {
+            $prodiId = (int) $filters['program_studi_id'];
+            $query->whereHas('proposal', fn ($pq) => $pq->where('program_studi_id', $prodiId));
+        }
+
         if (! empty($filters['jenis_kegiatan'])) {
             $jenis = (string) $filters['jenis_kegiatan'];
             $query->whereHas('proposal', fn ($pq) => $pq->where('jenis_kegiatan', $jenis));

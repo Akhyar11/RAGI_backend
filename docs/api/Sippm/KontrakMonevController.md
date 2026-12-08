@@ -4,23 +4,23 @@
 > **Base URL**: `/api/sippm`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-11-11  
-> **Diperbarui**: 2026-12-05  
+> **Diperbarui**: 2026-12-08
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
-| GET | `/api/sippm/kontrak` | Mengambil daftar kontrak hibah (auto-sinkron untuk proposal lolos beserta PDF kontrak otomatis) | ✅ Bearer |
-| GET | `/api/sippm/kontrak/{id}/pdf` | Mengunduh/pratinjau dokumen PDF Surat Perjanjian Kontrak | ✅ Bearer |
-| GET | `/api/sippm/kontrak/{id}/scan` | Mengunduh/melihat dokumen hasil scan kontrak bertanda tangan | ✅ Bearer |
-| POST | `/api/sippm/proposal/{id}/kontrak` | Menerbitkan kontrak baru untuk proposal yang lolos | ✅ Admin LPPM |
-| POST | `/api/sippm/kontrak/{id}/pencairan` | Mengajukan pencairan termin dana hibah | ✅ Bearer |
-| POST | `/api/sippm/kontrak/{id}/upload-spk-ttd` | Mengunggah file scan kontrak bertanda tangan (`multipart/form-data` `file_scan`) -> status `Sudah Upload Scan` | ✅ Bearer |
-| POST | `/api/sippm/kontrak/{id}/approve-spk` | Menyetujui SPK oleh LPPM | ✅ Admin LPPM |
-| GET | `/api/sippm/pencairan` | Mengambil daftar pencairan dana hibah terfilter Periode Hibah & status termin | ✅ Bearer |
-| POST | `/api/sippm/pencairan/kirim-bundle` | Mengirim bundle pencairan dana hibah per Periode Hibah ke modul SIKEU | ✅ Admin LPPM |
-| POST | `/api/sippm/pencairan/{id}/upload-resi-sikeu` | Mengunggah bukti resi transfer SIKEU | ✅ Admin LPPM |
-| POST | `/api/sippm/kontrak/{id}/laporan` | Mengunggah laporan kemajuan / akhir monev | ✅ Bearer |
+| GET | `/api/sippm/kontrak` | Mengambil daftar kontrak hibah (auto-sinkron untuk proposal lolos beserta PDF kontrak otomatis) | ✅ Bearer (`sippm.kontrak.read` / `sippm.proposal.read`) |
+| GET | `/api/sippm/kontrak/{id}/pdf` | Mengunduh/pratinjau dokumen PDF Surat Perjanjian Kontrak | ✅ Bearer (`sippm.kontrak.read` / `sippm.proposal.read`) |
+| GET | `/api/sippm/kontrak/{id}/scan` | Mengunduh/melihat dokumen hasil scan kontrak bertanda tangan | ✅ Bearer (`sippm.kontrak.read` / `sippm.proposal.read`) |
+| POST | `/api/sippm/proposal/{id}/kontrak` | Menerbitkan kontrak baru untuk proposal yang lolos | ✅ Admin LPPM (`sippm.kontrak.create`) |
+| POST | `/api/sippm/kontrak/{id}/pencairan` | Mengajukan pencairan termin dana hibah | ✅ Admin LPPM (`sippm.pencairan.request`) |
+| POST | `/api/sippm/kontrak/{id}/upload-spk-ttd` | Mengunggah file scan kontrak bertanda tangan (`multipart/form-data` `file_scan`) -> status `Sudah Upload Scan` | ✅ Ketua / Admin LPPM (`sippm.kontrak.update` / `sippm.proposal.update`) |
+| POST | `/api/sippm/kontrak/{id}/approve-spk` | Menyetujui SPK oleh LPPM | ✅ Admin LPPM (`sippm.kontrak.update`) |
+| GET | `/api/sippm/pencairan` | Mengambil daftar pencairan dana hibah terfilter Periode Hibah & status termin | ✅ Bearer (`sippm.pencairan.read` / `sippm.kontrak.read` / `sippm.proposal.read`) |
+| POST | `/api/sippm/pencairan/kirim-bundle` | Mengirim bundle pencairan dana hibah per Periode Hibah ke modul SIKEU | ✅ Admin LPPM (`sippm.kontrak.update` / `sippm.pencairan.verify` / `sippm.proposal.finalize`) |
+| POST | `/api/sippm/pencairan/{id}/upload-resi-sikeu` | Mengunggah bukti resi transfer SIKEU | ✅ Admin LPPM (`sippm.pencairan.verify`) |
+| POST | `/api/sippm/kontrak/{id}/laporan` | Mengunggah laporan kemajuan / akhir monev | ✅ Ketua / Admin LPPM (`sippm.kontrak.update` / `sippm.proposal.update`) |
 
 ---
 

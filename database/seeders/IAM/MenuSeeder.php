@@ -452,5 +452,62 @@ $menus = \App\Support\MenuCatalog::definitions();
         if ($adminSiakadRole) {
             $adminSiakadRole->menus()->sync($adminSiakadMenuIds);
         }
+
+        // Attach all SIPPM menus to admin_lppm
+        $sippmAllMenuIds = Menu::where('module', 'sippm')->pluck('id')->toArray();
+        $adminLppmRole = \App\Models\Role::where('slug', 'admin_lppm')->first();
+        if ($adminLppmRole && !empty($sippmAllMenuIds)) {
+            $adminLppmRole->menus()->syncWithoutDetaching($sippmAllMenuIds);
+        }
+
+        // Dosen & Tendik: menu operasional SIPPM (tanpa Master Data, Evaluasi Reviewer, IKU 5, & Laporan Prodi)
+        $sippmMemberMenuIds = Menu::where('module', 'sippm')
+            ->whereIn('url', [
+                '/sippm',
+                '#proposal_sippm',
+                '/sippm/proposal',
+                '/sippm/pengumuman',
+                '/sippm/kontrak',
+                '/sippm/pencairan',
+                '/sippm/monev',
+                '/sippm/laporan-akhir',
+                '#luaran_sippm',
+                '/sippm/luaran/publikasi',
+                '/sippm/luaran/hki',
+            ])
+            ->pluck('id')
+            ->toArray();
+
+        if ($dosenRole && !empty($sippmMemberMenuIds)) {
+            $dosenRole->menus()->syncWithoutDetaching($sippmMemberMenuIds);
+        }
+        if ($tendikRole && !empty($sippmMemberMenuIds)) {
+            $tendikRole->menus()->syncWithoutDetaching($sippmMemberMenuIds);
+        }
+
+        // Admin SIPPM Prodi / Kaprodi / Wakil Prodi
+        $sippmProdiMenuIds = Menu::where('module', 'sippm')
+            ->whereIn('url', [
+                '/sippm',
+                '#proposal_sippm',
+                '/sippm/proposal',
+                '/sippm/reviewer',
+                '/sippm/pengumuman',
+                '/sippm/kontrak',
+                '/sippm/monev',
+                '/sippm/laporan-akhir',
+                '#luaran_sippm',
+                '/sippm/luaran/publikasi',
+                '/sippm/luaran/hki',
+                '#reviewer_sippm',
+                '/sippm/prodi',
+            ])
+            ->pluck('id')
+            ->toArray();
+        foreach (\App\Models\Role::whereIn('slug', ['admin_sippm_prodi', 'kaprodi', 'wakil_prodi'])->get() as $prodiRole) {
+            if (!empty($sippmProdiMenuIds)) {
+                $prodiRole->menus()->syncWithoutDetaching($sippmProdiMenuIds);
+            }
+        }
     }
 }

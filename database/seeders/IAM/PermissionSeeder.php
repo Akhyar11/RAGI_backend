@@ -466,11 +466,20 @@ class PermissionSeeder extends Seeder
                 'simpeg.kinerja.read', 'simpeg.kinerja.create',
                 // SIKEU (pengajuan kas / reimbursement mandiri)
                 'sikeu.pengajuan.read', 'sikeu.pengajuan.create',
-                // SIPPM mandiri
+                // SIPPM (Tendik: akses baca-saja sebagai anggota tim/laboran pada proposal, kontrak, pencairan, monev, laporan akhir, pengumuman, & luaran terkait)
                 'sippm.dashboard.read',
-                'sippm.periode.read', 'sippm.skema.read', 'sippm.master.read',
+                'sippm.pengumuman.read',
+                'sippm.proposal.read',
+                'sippm.kontrak.read',
+                'sippm.pencairan.read',
+                'sippm.luaran.read',
+                // SIPPM mandiri (Dosen: pengusul utama/ketua, pengelola draf, kontrak & laporan akhir sendiri, portofolio luaran sendiri)
+                'sippm.dashboard.read',
+                'sippm.pengumuman.read',
                 'sippm.proposal.read', 'sippm.proposal.create', 'sippm.proposal.update', 'sippm.proposal.delete', 'sippm.proposal.submit',
-                'sippm.kontrak.read', 'sippm.kontrak.update', 'sippm.pengumuman.read',
+                'sippm.kontrak.read',
+                'sippm.pencairan.read',
+                'sippm.luaran.read', 'sippm.luaran.create',
                 // ARSIP (kop surat resmi untuk cetak dokumen & surat)
                 'arsip.kop_surat.read',
             ];
@@ -526,6 +535,13 @@ class PermissionSeeder extends Seeder
                 'simpeg.kinerja.read', 'simpeg.kinerja.create',
                 // SIKEU (pengajuan kas / reimbursement mandiri)
                 'sikeu.pengajuan.read', 'sikeu.pengajuan.create',
+                // SIPPM (Tendik: akses baca-saja sebagai anggota tim/laboran pada proposal, kontrak, pencairan, monev, laporan akhir, pengumuman, & luaran terkait)
+                'sippm.dashboard.read',
+                'sippm.pengumuman.read',
+                'sippm.proposal.read',
+                'sippm.kontrak.read',
+                'sippm.pencairan.read',
+                'sippm.luaran.read',
             ];
             $perms = Permission::whereIn('slug', $tendikSlugs)->get();
             foreach ($perms as $p) {

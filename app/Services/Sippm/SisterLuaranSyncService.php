@@ -31,7 +31,10 @@ class SisterLuaranSyncService
 
     public function __construct(
         private SisterApiClientService $sisterClient,
-    ) {}
+        private ?JournalIndexResolverService $indexResolver = null,
+    ) {
+        $this->indexResolver ??= app(JournalIndexResolverService::class);
+    }
 
     /**
      * Memastikan konfigurasi integrasi SISTER aktif dan siap dipakai.
@@ -431,6 +434,10 @@ class SisterLuaranSyncService
                 'sumber_sinkronisasi' => 'sister',
             ];
 
+            if (($payload['citation_count'] ?? 0) > (int) $existing->citation_count) {
+                $updatable['citation_count'] = (int) $payload['citation_count'];
+            }
+
             $existing->fill($updatable);
             if (! $existing->isDirty()) {
                 return 'unchanged';
@@ -500,7 +507,7 @@ class SisterLuaranSyncService
 
     private function mapPublikasi(string $sisterId, array $summary, ?array $detail, Pegawai $pegawai): ?array
     {
-        $src = is_array($detail) ? array_merge($summary, $detail) : $summary;
+        $src = $this->mergeSisterSummaryAndDetail($summary, $detail);
 
         $title = trim((string) ($src['judul_artikel'] ?? ''));
         if ($title === '') {
@@ -521,7 +528,9 @@ class SisterLuaranSyncService
             $namaJurnal = 'Publikasi SISTER';
         }
 
-        [$jenisPublikasi, $indexing] = $this->resolvePublikasiClassification($src);
+        $resolved = $this->indexResolver->resolve($src);
+        $jenisPublikasi = $resolved['jenis_publikasi'];
+        $indexing = $resolved['indexing'];
 
         $tanggalRaw = trim((string) ($src['tanggal'] ?? ''));
         $year = preg_match('/^(\d{4})/', $tanggalRaw, $m) ? $m[1] : date('Y');
@@ -546,7 +555,7 @@ class SisterLuaranSyncService
         }
         $tautan = $tautan !== '' ? Str::limit($tautan, 255, '') : null;
 
-        $publisher = trim((string) ($src['penerbit'] ?? ''));
+        $publisher = trim((string) ($src['penerbit'] ?? ($resolved['publisher'] ?? '')));
         $publisher = $publisher !== '' ? Str::limit($publisher, 255, '') : null;
 
         return [
@@ -560,13 +569,34 @@ class SisterLuaranSyncService
             'doi' => $doi,
             'url_artikel' => $tautan,
             'publisher' => $publisher,
-            'citation_count' => 0,
+            'citation_count' => (int) ($resolved['citation_count'] ?? 0),
         ];
+    }
+
+    /**
+     * Menggabungkan ringkasan & detail SISTER tanpa menimpa field ringkasan dengan null/string kosong dari detail.
+     *
+     * @param  array<string, mixed>  $summary
+     * @param  array<string, mixed>|null  $detail
+     * @return array<string, mixed>
+     */
+    private function mergeSisterSummaryAndDetail(array $summary, ?array $detail): array
+    {
+        if (! is_array($detail)) {
+            return $summary;
+        }
+
+        $nonEmptyDetail = array_filter(
+            $detail,
+            static fn ($val) => $val !== null && $val !== ''
+        );
+
+        return array_merge($summary, $nonEmptyDetail);
     }
 
     private function mapHki(string $sisterId, array $summary, ?array $detail, Pegawai $pegawai): ?array
     {
-        $src = is_array($detail) ? array_merge($summary, $detail) : $summary;
+        $src = $this->mergeSisterSummaryAndDetail($summary, $detail);
 
         $judul = trim((string) ($src['judul'] ?? ''));
         if ($judul === '') {
@@ -614,57 +644,6 @@ class SisterLuaranSyncService
             'penerbit_lembaga' => Str::limit($penerbit, 255, ''),
             'tgl_terbit_catat' => $tglCatat,
         ];
-    }
-
-    /**
-     * @return array{0: string, 1: string} [jenis_publikasi, indexing]
-     */
-    private function resolvePublikasiClassification(array $src): array
-    {
-        $jenisText = strtolower(trim((string) ($src['jenis_publikasi'] ?? '')));
-        $katText = strtolower(trim((string) ($src['kategori_kegiatan'] ?? '')));
-        $combined = $jenisText . ' ' . $katText;
-        $quartile = is_numeric($src['quartile'] ?? null) ? (int) $src['quartile'] : 0;
-
-        $isProsiding = (int) ($src['prosiding'] ?? 0) === 1
-            || (int) ($src['seminar'] ?? 0) === 1
-            || str_contains($combined, 'prosiding')
-            || str_contains($combined, 'seminar')
-            || str_contains($combined, 'conference');
-
-        if ($isProsiding) {
-            $isIntl = str_contains($combined, 'internasional') || str_contains($combined, 'international');
-
-            return [
-                $isIntl ? 'prosiding_internasional' : 'prosiding_nasional',
-                $quartile >= 1 && $quartile <= 4 ? "scopus_q{$quartile}" : 'lainnya',
-            ];
-        }
-
-        if (str_contains($combined, 'internasional') || ($quartile >= 1 && $quartile <= 4)) {
-            $indexing = match (true) {
-                $quartile >= 1 && $quartile <= 4 => "scopus_q{$quartile}",
-                str_contains($combined, 'wos') => 'wos',
-                default => 'lainnya',
-            };
-
-            return ['jurnal_internasional_bereputasi', $indexing];
-        }
-
-        $isSinta = str_contains($combined, 'terakreditasi')
-            || str_contains($combined, 'sinta')
-            || strtoupper(trim((string) ($src['asal_data'] ?? ''))) === 'SINTA';
-
-        if ($isSinta) {
-            $sintaIdx = 'lainnya';
-            if (preg_match('/sinta\s*([1-6])/i', $combined, $sm)) {
-                $sintaIdx = 'sinta_' . $sm[1];
-            }
-
-            return ['jurnal_nasional_terakreditasi', $sintaIdx];
-        }
-
-        return ['jurnal_non_akreditasi', 'lainnya'];
     }
 
     /**

@@ -8,7 +8,7 @@ class UpdateRubrikIndikatorRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        return (bool) $this->user()?->can('sippm.rubrik.update');
     }
 
     public function rules(): array

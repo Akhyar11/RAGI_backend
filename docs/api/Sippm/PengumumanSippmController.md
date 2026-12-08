@@ -4,21 +4,21 @@
 > **Base URL**: `/api/sippm/pengumuman`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-12-04  
-> **Diperbarui**: 2026-12-07
+> **Diperbarui**: 2026-12-08
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
-| GET | `/api/sippm/pengumuman/lolos-proposals` | Daftar proposal lolos Tahap 1 & Tahap 2 otomatis | ✅ Bearer |
-| POST | `/api/sippm/pengumuman/publish-lolos` | Menerbitkan Pengumuman Proposal Lolos & generate PDF otomatis | ✅ Admin LPPM |
-| GET | `/api/sippm/pengumuman/{id}/pdf-lolos` | Mengunduh/pratinjau PDF Pengumuman Proposal Lolos & Lampiran | ✅ Bearer |
-| GET | `/api/sippm/pengumuman/active` | Mengambil pengumuman aktif untuk dosen | ✅ Bearer |
-| GET | `/api/sippm/pengumuman` | Daftar riwayat surat pengumuman terpaginasi | ✅ Bearer |
-| POST | `/api/sippm/pengumuman` | Membuat draf surat pengumuman hibah | ✅ Admin LPPM |
-| POST | `/api/sippm/pengumuman/{id}/upload-signed` | Mengunggah scan surat ber-TTD basah | ✅ Admin LPPM |
-| POST | `/api/sippm/pengumuman/{id}/upload-template` | Mengunggah template proposal mitra | ✅ Admin LPPM |
-| POST | `/api/sippm/pengumuman/{id}/publish` | Mempublish draf pengumuman & generate PDF hasil lolos | ✅ Admin LPPM |
+| GET | `/api/sippm/pengumuman/lolos-proposals` | Daftar proposal lolos Tahap 1 & Tahap 2 otomatis | ✅ Bearer (`sippm.pengumuman.read` / `sippm.proposal.read`) |
+| POST | `/api/sippm/pengumuman/publish-lolos` | Menerbitkan Pengumuman Proposal Lolos & generate PDF otomatis | ✅ Admin LPPM (`sippm.pengumuman.create` / `sippm.proposal.finalize`) |
+| GET | `/api/sippm/pengumuman/{id}/pdf-lolos` | Mengunduh/pratinjau PDF Pengumuman Proposal Lolos & Lampiran | ✅ Bearer (`sippm.pengumuman.read` / `sippm.proposal.read`) |
+| GET | `/api/sippm/pengumuman/active` | Mengambil pengumuman aktif untuk dosen/tendik | ✅ Bearer (`sippm.pengumuman.read` / `sippm.proposal.read`) |
+| GET | `/api/sippm/pengumuman` | Daftar riwayat surat pengumuman terpaginasi | ✅ Bearer (`sippm.pengumuman.read` / `sippm.proposal.read`) |
+| POST | `/api/sippm/pengumuman` | Membuat draf surat pengumuman hibah | ✅ Admin LPPM (`sippm.pengumuman.create`) |
+| POST | `/api/sippm/pengumuman/{id}/upload-signed` | Mengunggah scan surat ber-TTD basah | ✅ Admin LPPM (`sippm.pengumuman.update`) |
+| POST | `/api/sippm/pengumuman/{id}/upload-template` | Mengunggah template proposal mitra | ✅ Admin LPPM (`sippm.pengumuman.update`) |
+| POST | `/api/sippm/pengumuman/{id}/publish` | Mempublish draf pengumuman & generate PDF hasil lolos | ✅ Admin LPPM (`sippm.pengumuman.publish`) |
 
 ---
 

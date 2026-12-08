@@ -9,6 +9,7 @@ use App\Models\Sippm\StandarIku5Prodi;
 use App\Services\Sippm\StandarIku5ProdiService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 class StandarIku5ProdiController extends Controller
 {
@@ -21,6 +22,12 @@ class StandarIku5ProdiController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        abort_unless(
+            Gate::any(['sippm.iku5.read', 'sippm.reviewer.read', 'sippm.proposal.finalize']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat standar IKU 5 prodi.'
+        );
+
         $perPage = min(100, $request->integer('per_page', 15));
         $filters = $request->only(['search', 'sort_by', 'sort_order', 'tahun_akademik', 'unit_kerja_id']);
 
@@ -61,6 +68,12 @@ class StandarIku5ProdiController extends Controller
      */
     public function show(StandarIku5Prodi $iku5_standard): JsonResponse
     {
+        abort_unless(
+            Gate::any(['sippm.iku5.read', 'sippm.reviewer.read', 'sippm.proposal.finalize']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat detail standar IKU 5 prodi.'
+        );
+
         return response()->json([
             'status' => 'success',
             'message' => 'Detail standar IKU 5 prodi berhasil diambil.',
@@ -87,6 +100,8 @@ class StandarIku5ProdiController extends Controller
      */
     public function destroy(StandarIku5Prodi $iku5_standard): JsonResponse
     {
+        Gate::authorize('sippm.iku5.delete');
+
         $this->standarService->deleteStandar($iku5_standard);
 
         return response()->json([

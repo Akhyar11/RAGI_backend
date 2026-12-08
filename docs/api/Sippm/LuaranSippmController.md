@@ -4,20 +4,20 @@
 > **Base URL**: `/api/sippm/luaran`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-11-11  
-> **Diperbarui**: 2026-12-07  
+> **Diperbarui**: 2026-12-08
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
-| GET | `/api/sippm/luaran/publikasi` | Mengambil daftar publikasi ilmiah dosen/peneliti (support `search`, `sort_by`, `sort_order`, `per_page`) | ✅ Bearer (`sippm.luaran.read`) |
-| POST | `/api/sippm/luaran/publikasi` | Mendaftarkan artikel publikasi ilmiah baru | ✅ Bearer (`sippm.luaran.create`) |
-| GET | `/api/sippm/luaran/hki` | Mengambil daftar sertifikat HKI, paten, dan buku (support `search`, `sort_by`, `sort_order`, `per_page`) | ✅ Bearer (`sippm.luaran.read`) |
-| POST | `/api/sippm/luaran/hki` | Mendaftarkan HKI / paten / buku baru | ✅ Bearer (`sippm.luaran.create`) |
+| GET | `/api/sippm/luaran/publikasi` | Mengambil daftar publikasi ilmiah (ter-scope per pengguna untuk non-admin; support `search`, `indexing`, `sort_by`, `sort_order`, `per_page`) | ✅ Bearer (`sippm.luaran.read`) |
+| POST | `/api/sippm/luaran/publikasi` | Mendaftarkan artikel publikasi ilmiah baru (non-admin dibatasi untuk `pegawai_id` miliknya) | ✅ Bearer (`sippm.luaran.create`) |
+| GET | `/api/sippm/luaran/hki` | Mengambil daftar sertifikat HKI, paten, dan buku (ter-scope per pengguna untuk non-admin) | ✅ Bearer (`sippm.luaran.read`) |
+| POST | `/api/sippm/luaran/hki` | Mendaftarkan HKI / paten / buku baru (non-admin dibatasi untuk `pegawai_id` miliknya) | ✅ Bearer (`sippm.luaran.create`) |
 | POST | `/api/sippm/luaran/fetch-external` | Menarik metadata artikel dari Scopus, SINTA, atau DOI | ✅ Bearer (`sippm.luaran.read`) |
 | POST | `/api/sippm/luaran/import-external` | Mengimpor hasil penarikan eksternal ke basis data lokal | ✅ Bearer (`sippm.luaran.create`) |
-| GET | `/api/sippm/luaran/sister/dosen-options` | Mengambil daftar dosen yang sudah tertaut `sister_id_sdm` | ✅ Bearer (`sippm.luaran.read`) |
-| POST | `/api/sippm/luaran/sister/sync` | Menarik data Publikasi atau HKI & Paten dari SISTER WS 1.0 (per dosen atau semua dosen via queue) | ✅ Bearer (`sippm.luaran.create`) |
+| GET | `/api/sippm/luaran/sister/dosen-options` | Mengambil daftar dosen bertaut `sister_id_sdm` (non-admin hanya menampilkan dirinya sendiri) | ✅ Bearer (`sippm.luaran.read`) |
+| POST | `/api/sippm/luaran/sister/sync` | Menarik data Publikasi atau HKI & Paten dari SISTER WS 1.0 + resolusi otomatis index SINTA/Scopus/WoS (`mode=all` khusus Admin LPPM) | ✅ Bearer (`sippm.luaran.create`) |
 | GET | `/api/sippm/luaran/sister/progress/{progressId}` | Memantau progres sinkronisasi batch SISTER milik peminta | ✅ Bearer (`sippm.luaran.create`) |
 | POST | `/api/sippm/luaran/publikasi/{id}/verify` | Memvalidasi dan memverifikasi kelayakan luaran publikasi oleh LPPM | ✅ Admin LPPM |
 | POST | `/api/sippm/luaran/hki/{id}/verify` | Memvalidasi dan memverifikasi sertifikat HKI/paten oleh LPPM | ✅ Admin LPPM |
@@ -41,8 +41,12 @@
 |---|---|---|---|---|
 | `search` | string | ❌ | — | Cari berdasarkan judul artikel, nama jurnal/prosiding, DOI, atau nama lengkap pegawai |
 | `pegawai_id` | integer | ❌ | — | Filter ID pegawai penulis |
-| `indexing` | string | ❌ | — | Filter indeksasi publikasi |
-| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan yang diizinkan: `id`, `judul_artikel`, `created_at`, `synced_at` |
+| `indexing` | string | ❌ | — | Filter indeksasi publikasi (`scopus_q1`–`scopus_q4`, `wos`, `sinta_1`–`sinta_6`, `lainnya`) |
+| `jenis_publikasi` | string | ❌ | — | Filter jenis publikasi (`jurnal_internasional_bereputasi`, `jurnal_nasional_terakreditasi`, `prosiding_internasional`, `prosiding_nasional`, `jurnal_non_akreditasi`) |
+| `sumber_sinkronisasi` | string | ❌ | — | Filter asal data (`manual`, `sister`, `scopus`, `sinta`, `doi`) |
+| `is_verified_lppm` | string/bool | ❌ | — | Filter status verifikasi LPPM (`verified`/`true` atau `pending`/`false`) |
+| `tahun` | string | ❌ | — | Filter tahun terbit (cocok dengan `volume_issue_tahun` atau tahun input) |
+| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan yang diizinkan: `id`, `judul_artikel`, `nama_jurnal_prosiding`, `indexing`, `jenis_publikasi`, `is_verified_lppm`, `created_at`, `synced_at` |
 | `sort_order` | string | ❌ | `desc` | Arah urutan (`asc` / `desc`) |
 | `per_page` | integer | ❌ | `15` | Jumlah data per halaman (`1`–`100`) |
 | `page` | integer | ❌ | `1` | Nomor halaman |
@@ -226,7 +230,11 @@
 |---|---|---|---|---|
 | `search` | string | ❌ | — | Cari berdasarkan judul HKI/buku, nomor pencatatan/ISBN, penerbit/lembaga, jenis luaran, atau nama lengkap pegawai |
 | `pegawai_id` | integer | ❌ | — | Filter ID pegawai pemilik HKI |
-| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan yang diizinkan: `id`, `judul`, `tgl_terbit_catat`, `created_at`, `synced_at` |
+| `jenis_luaran` | string | ❌ | — | Filter jenis karya (`hak_cipta`, `paten`, `desain_industri`, `rahasia_dagang`, `buku_ajar`, `buku_monograf`, `book_chapter`) |
+| `sumber_sinkronisasi` | string | ❌ | — | Filter asal data (`manual`, `sister`) |
+| `is_verified_lppm` | string/bool | ❌ | — | Filter status verifikasi LPPM (`verified`/`true` atau `pending`/`false`) |
+| `tahun` | string | ❌ | — | Filter 4-digit tahun pencatatan/terbit |
+| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan yang diizinkan: `id`, `judul`, `jenis_luaran`, `nomor_pencatatan_isbn`, `penerbit_lembaga`, `tgl_terbit_catat`, `is_verified_lppm`, `created_at`, `synced_at` |
 | `sort_order` | string | ❌ | `desc` | Arah urutan (`asc` / `desc`) |
 | `per_page` | integer | ❌ | `15` | Jumlah data per halaman (`1`–`100`) |
 | `page` | integer | ❌ | `1` | Nomor halaman |

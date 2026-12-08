@@ -171,6 +171,16 @@ class KontrakMonevService
             }
         }
 
+        if (! empty($filters['periode_id'])) {
+            $periodeId = (int) $filters['periode_id'];
+            $query->whereHas('proposal', fn ($pq) => $pq->where('periode_id', $periodeId));
+        }
+
+        if (! empty($filters['program_studi_id'])) {
+            $prodiId = (int) $filters['program_studi_id'];
+            $query->whereHas('proposal', fn ($pq) => $pq->where('program_studi_id', $prodiId));
+        }
+
         if (! empty($filters['jenis_kegiatan'])) {
             $jenis = $filters['jenis_kegiatan'];
             $query->whereHas('proposal', fn ($pq) => $pq->where('jenis_kegiatan', $jenis));
@@ -188,7 +198,7 @@ class KontrakMonevService
             });
         }
 
-        $allowedSort = ['created_at', 'id', 'nomor_kontrak', 'dana_disetujui', 'tgl_mulai'];
+        $allowedSort = ['created_at', 'id', 'nomor_kontrak', 'dana_disetujui', 'tgl_mulai', 'tgl_kontrak', 'status_spk'];
         $rawSort = $filters['sort_by'] ?? $filters['order_by'] ?? 'created_at';
         $sortBy = in_array($rawSort, $allowedSort, true) ? $rawSort : 'created_at';
         $rawDir = $filters['sort_order'] ?? $filters['order_dir'] ?? 'desc';
@@ -459,6 +469,11 @@ class KontrakMonevService
         if (! empty($filters['periode_id'])) {
             $periodeId = (int) $filters['periode_id'];
             $query->whereHas('proposal', fn ($pq) => $pq->where('periode_id', $periodeId));
+        }
+
+        if (! empty($filters['program_studi_id'])) {
+            $prodiId = (int) $filters['program_studi_id'];
+            $query->whereHas('proposal', fn ($pq) => $pq->where('program_studi_id', $prodiId));
         }
 
         if (! empty($filters['jenis_kegiatan'])) {

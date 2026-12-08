@@ -22,7 +22,7 @@
 | SystemSettingController | Pengaturan terpusat sistem (branding nama website/logo, SMTP, R2, Feeder, LMS, rotasi token & geofence presensi opsional `lms_presensi_geofence_wajib`) dan mapping akun penerima notifikasi admin SPMB | [docs/api/IAM/SystemSettingController.md](api/IAM/SystemSettingController.md) |
 | IamApiIntegrationController | Pengaturan integrasi API, mode PDDIKTI Neo Feeder/Custom API/**SISTER WS 1.0 (`simpeg_sister_sdm`)**, impor Prodi/Kurikulum/Mata Kuliah/Mahasiswa/Dosen/Kelas Kuliah/KRS/Nilai/**KHS (`siakad_khs`)** historis (termasuk pratinjau read-only, filter periode, dan hitung ulang KHS), sinkronisasi ID SDM SISTER ke SIMPEG, serta sinkronisasi SIAKAD/SIKEU | [docs/api/IAM/IamApiIntegrationController.md](api/IAM/IamApiIntegrationController.md) |
 | MenuController | Menu dinamis per modul, grouping `parent_id`/`#section`, aturan ikon rail, dan Master Menu | [docs/api/IAM/MenuController.md](api/IAM/MenuController.md) |
-| ModuleController | Master modul sistem & endpoint modul dinamis pengguna (my-modules) | [docs/api/IAM/ModuleController.md](api/IAM/ModuleController.md) |
+| ModuleController | Master modul sistem, metadata tema publik (`/api/modules/themes`), & endpoint modul dinamis pengguna (`my-modules`) | [docs/api/IAM/ModuleController.md](api/IAM/ModuleController.md) |
 
 ---
 
@@ -255,7 +255,8 @@
 
 | Controller | Deskripsi | Dokumen |
 |---|---|---|
-| MasterSippmController | Master Skema Penelitian & Periode Hibah | [docs/api/Sippm/MasterSippmController.md](api/Sippm/MasterSippmController.md) |
+| MasterSippmController | Master Skema Penelitian, Periode Hibah, & Analitik Dashboard SIPPM (`/dashboard-analytics`) | [docs/api/Sippm/MasterSippmController.md](api/Sippm/MasterSippmController.md) |
+| RubrikIndikatorController | Master Rubrik & Indikator Penilaian Proposal (Kaprodi & Admin LPPM) | [docs/api/Sippm/RubrikIndikatorController.md](api/Sippm/RubrikIndikatorController.md) |
 | MasterReferensiSippmController | Master Tipe/Jenis Mitra, Kategori/Jenis Luaran, Sumber Dana, & Template Dokumen | [docs/api/Sippm/MasterReferensiSippmController.md](api/Sippm/MasterReferensiSippmController.md) |
 | SippmAdminProdiController | Pemetaan akun Admin SIPPM per Program Studi (CRUD & eligible-users) untuk scoping Evaluasi Reviewer | [docs/api/Sippm/SippmAdminProdiController.md](api/Sippm/SippmAdminProdiController.md) |
 | ProposalKegiatanController | Pengajuan proposal riset & PkM, scoping dosen/admin, integrasi SIAKAD & SIMPEG, dan logbook | [docs/api/Sippm/ProposalKegiatanController.md](api/Sippm/ProposalKegiatanController.md) |

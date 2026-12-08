@@ -55,6 +55,11 @@ class PengumumanService
             $query->where('periode_id', (int) $filters['periode_id']);
         }
 
+        if (! empty($filters['tahun_anggaran'])) {
+            $tahun = trim((string) $filters['tahun_anggaran']);
+            $query->whereHas('periode', fn ($pq) => $pq->where('tahun_anggaran', 'like', "%{$tahun}%"));
+        }
+
         if (! empty($filters['search'])) {
             $search = trim((string) $filters['search']);
             $query->where(function ($q) use ($search): void {
@@ -98,8 +103,12 @@ class PengumumanService
     {
         $query = PengumumanHibah::with(['periode', 'programStudi', 'creator']);
 
+        if (! empty($filters['periode_id'])) {
+            $query->where('periode_id', (int) $filters['periode_id']);
+        }
+
         if (! empty($filters['tahun_anggaran'])) {
-            $query->where('tahun_anggaran', $filters['tahun_anggaran']);
+            $query->where('tahun_anggaran', 'like', '%' . trim((string) $filters['tahun_anggaran']) . '%');
         }
 
         if (! empty($filters['status'])) {
@@ -118,9 +127,11 @@ class PengumumanService
             });
         }
 
-        $allowedOrder = ['created_at', 'tgl_surat', 'tahun_anggaran', 'nomor_surat', 'id'];
+        $allowedOrder = ['created_at', 'tgl_surat', 'tahun_anggaran', 'nomor_surat', 'hal_surat', 'status', 'id'];
         $rawOrder = $filters['orderBy'] ?? $filters['sort_by'] ?? 'created_at';
-        $orderBy = in_array($rawOrder, $allowedOrder, true) ? $rawOrder : 'created_at';
+        $sortMap = ['judul' => 'hal_surat'];
+        $mappedOrder = $sortMap[$rawOrder] ?? $rawOrder;
+        $orderBy = in_array($mappedOrder, $allowedOrder, true) ? $mappedOrder : 'created_at';
         $rawDir = strtolower((string) ($filters['orderDir'] ?? $filters['sort_order'] ?? 'desc'));
         $orderDir = $rawDir === 'asc' ? 'asc' : 'desc';
 

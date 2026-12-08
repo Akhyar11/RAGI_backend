@@ -9,6 +9,7 @@ use App\Models\Sippm\RubrikIndikator;
 use App\Services\Sippm\RubrikIndikatorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 class RubrikIndikatorController extends Controller
 {
@@ -21,13 +22,19 @@ class RubrikIndikatorController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $perPage = min(100, $request->integer('per_page', 15));
+        abort_unless(
+            Gate::any(['sippm.rubrik.read', 'sippm.reviewer.read', 'sippm.proposal.finalize']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat rubrik penilaian.'
+        );
+
+        $perPage = min(100, max(1, (int) ($request->input('per_page') ?? $request->input('limit') ?? 15)));
         $filters = [
             'search' => $request->query('search'),
             'tipe_reviewer' => $request->query('tipe_reviewer'),
-            'is_active' => $request->query('is_active'),
-            'sort_by' => $request->query('sort_by'),
-            'sort_order' => $request->query('sort_order'),
+            'is_active' => $request->query('is_active', $request->query('status')),
+            'sort_by' => $request->query('sort_by', $request->query('orderBy')),
+            'sort_order' => $request->query('sort_order', $request->query('orderDir')),
         ];
 
         $result = $this->rubrikService->getPaginated($filters, $perPage);
@@ -61,6 +68,12 @@ class RubrikIndikatorController extends Controller
 
     public function show(RubrikIndikator $rubrik): JsonResponse
     {
+        abort_unless(
+            Gate::any(['sippm.rubrik.read', 'sippm.reviewer.read', 'sippm.proposal.finalize']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat detail rubrik penilaian.'
+        );
+
         return response()->json([
             'status' => 'success',
             'message' => 'Detail rubrik indikator berhasil diambil',
@@ -81,11 +94,14 @@ class RubrikIndikatorController extends Controller
 
     public function destroy(RubrikIndikator $rubrik): JsonResponse
     {
+        Gate::authorize('sippm.rubrik.delete');
+
         $this->rubrikService->delete($rubrik);
 
         return response()->json([
             'status' => 'success',
             'message' => 'Rubrik indikator berhasil dihapus',
+            'data' => null,
         ]);
     }
 }

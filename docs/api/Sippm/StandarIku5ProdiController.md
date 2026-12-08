@@ -4,17 +4,17 @@
 > **Base URL**: `/api/sippm/iku5-standards`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-08-01  
-> **Diperbarui**: 2026-08-01  
+> **Diperbarui**: 2026-12-08
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
-| GET | `/api/sippm/iku5-standards` | Mengambil daftar standar target IKU 5 per prodi | ✅ Admin / User |
-| POST | `/api/sippm/iku5-standards` | Membuat atau memperbarui (upsert) standar IKU 5 | ✅ Admin LPPM |
-| GET | `/api/sippm/iku5-standards/{id}` | Mengambil detail standar IKU 5 prodi | ✅ Admin / User |
-| PUT | `/api/sippm/iku5-standards/{id}` | Perbarui data standar IKU 5 | ✅ Admin LPPM |
-| DELETE | `/api/sippm/iku5-standards/{id}` | Hapus data standar IKU 5 | ✅ Admin LPPM |
+| GET | `/api/sippm/iku5-standards` | Mengambil daftar standar target IKU 5 per prodi | ✅ Admin LPPM / Prodi (`sippm.iku5.read` / `sippm.reviewer.read` / `sippm.proposal.finalize`) |
+| POST | `/api/sippm/iku5-standards` | Membuat atau memperbarui (upsert) standar IKU 5 | ✅ Admin LPPM (`sippm.iku5.create`) |
+| GET | `/api/sippm/iku5-standards/{id}` | Mengambil detail standar IKU 5 prodi | ✅ Admin LPPM / Prodi (`sippm.iku5.read` / `sippm.reviewer.read` / `sippm.proposal.finalize`) |
+| PUT | `/api/sippm/iku5-standards/{id}` | Perbarui data standar IKU 5 | ✅ Admin LPPM (`sippm.iku5.update`) |
+| DELETE | `/api/sippm/iku5-standards/{id}` | Hapus data standar IKU 5 | ✅ Admin LPPM (`sippm.iku5.delete`) |
 
 ---
 

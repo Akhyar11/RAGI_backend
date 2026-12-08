@@ -59,7 +59,7 @@ class LaporanAkhirController extends Controller
     public function upload(Request $request, int $kontrakId): JsonResponse
     {
         abort_unless(
-            Gate::any(['sippm.kontrak.update', 'sippm.kontrak.read', 'sippm.proposal.read']),
+            Gate::any(['sippm.kontrak.update', 'sippm.proposal.update']),
             403,
             'Anda tidak memiliki hak akses untuk mengunggah Laporan Akhir.'
         );
@@ -103,7 +103,7 @@ class LaporanAkhirController extends Controller
     public function verify(Request $request, int $kontrakId): JsonResponse
     {
         abort_unless(
-            Gate::any(['sippm.kontrak.update', 'sippm.proposal.approve']),
+            Gate::any(['sippm.kontrak.update', 'sippm.pencairan.verify']),
             403,
             'Anda tidak memiliki hak akses untuk memverifikasi Laporan Akhir.'
         );

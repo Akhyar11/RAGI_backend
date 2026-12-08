@@ -4,18 +4,18 @@
 > **Base URL**: `/api/sippm/proposal`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-11-11  
-> **Diperbarui**: 2026-12-04  
+> **Diperbarui**: 2026-12-08  
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
 | GET | `/api/sippm/proposal` | Mengambil daftar proposal riset/PkM (Admin: semua; Dosen: proposal di mana dosen menjadi ketua atau anggota) | ✅ Bearer |
-| POST | `/api/sippm/proposal` | Mengajukan/membuat proposal usulan penelitian atau pengabdian baru | ✅ Bearer |
+| POST | `/api/sippm/proposal` | Mengajukan/membuat proposal usulan penelitian atau pengabdian baru (non-Admin LPPM wajib menggunakan `ketua_pegawai_id` miliknya sendiri) | ✅ Bearer |
 | GET | `/api/sippm/proposal/{id}` | Mengambil detail lengkap proposal kegiatan | ✅ Bearer |
 | POST/PUT | `/api/sippm/proposal/{id}` | Memperbarui data draft proposal kegiatan (termasuk multipart file) | ✅ Bearer |
 | DELETE | `/api/sippm/proposal/{id}` | Menghapus draf proposal kegiatan (soft delete) | ✅ Bearer |
-| POST | `/api/sippm/proposal/{id}/submit` | Mengajukan proposal resmi ke LPPM | ✅ Bearer |
+| POST | `/api/sippm/proposal/{id}/submit` | Mengajukan proposal resmi ke LPPM (wajib permission `sippm.proposal.submit`, hanya ketua pengusul/Admin Prodi/Admin LPPM) | ✅ Bearer |
 | POST | `/api/sippm/proposal/{id}/assign-reviewer` | Menugaskan reviewer dosen/evaluator | ✅ Bearer |
 | GET | `/api/sippm/proposal/{id}/logbook` | Mengambil riwayat catatan logbook kegiatan | ✅ Bearer |
 | POST | `/api/sippm/proposal/{id}/logbook` | Menambahkan catatan logbook kegiatan lapangan | ✅ Bearer |

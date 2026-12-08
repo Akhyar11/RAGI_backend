@@ -23,11 +23,19 @@ class RubrikIndikatorService
             });
         }
 
-        if (isset($filters['is_active']) && $filters['is_active'] !== '') {
-            $query->where('is_active', filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN));
+        $activeParam = $filters['is_active'] ?? $filters['status'] ?? null;
+        if ($activeParam !== null && $activeParam !== '' && $activeParam !== 'all') {
+            $lower = strtolower((string) $activeParam);
+            if (in_array($lower, ['active', 'aktif', 'true', '1'], true)) {
+                $query->where('is_active', true);
+            } elseif (in_array($lower, ['inactive', 'nonaktif', 'false', '0'], true)) {
+                $query->where('is_active', false);
+            } else {
+                $query->where('is_active', filter_var($activeParam, FILTER_VALIDATE_BOOLEAN));
+            }
         }
 
-        $sortBy = in_array($filters['sort_by'] ?? '', ['id', 'tipe_reviewer', 'nama_indikator', 'bobot', 'skor_minimal_default', 'created_at'])
+        $sortBy = in_array($filters['sort_by'] ?? '', ['id', 'tipe_reviewer', 'nama_indikator', 'bobot', 'skor_minimal_default', 'is_active', 'created_at'], true)
             ? $filters['sort_by']
             : 'id';
 

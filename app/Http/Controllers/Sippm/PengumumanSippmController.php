@@ -47,6 +47,12 @@ class PengumumanSippmController extends Controller
      */
     public function getActive(): JsonResponse
     {
+        abort_unless(
+            Gate::any(['sippm.pengumuman.read', 'sippm.proposal.read', 'sippm.dashboard.read']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat pengumuman aktif.'
+        );
+
         $active = $this->pengumumanService->getActiveAnnouncement();
 
         return response()->json([
@@ -61,6 +67,12 @@ class PengumumanSippmController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        abort_unless(
+            Gate::any(['sippm.pengumuman.read', 'sippm.proposal.read']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat daftar pengumuman.'
+        );
+
         $list = $this->pengumumanService->getAnnouncementsList($request->all());
 
         return response()->json([
@@ -113,6 +125,12 @@ class PengumumanSippmController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        abort_unless(
+            Gate::any(['sippm.pengumuman.create', 'sippm.pengumuman.manage', 'sippm.proposal.finalize']),
+            403,
+            'Anda tidak memiliki hak akses untuk membuat pengumuman hibah.'
+        );
+
         $validator = Validator::make($request->all(), [
             'periode_id' => 'nullable|exists:sippm_periode_hibah,id',
             'jenis_pengumuman' => 'nullable|in:penerimaan,hasil_lolos',
@@ -157,6 +175,12 @@ class PengumumanSippmController extends Controller
      */
     public function uploadSigned(Request $request, $id): JsonResponse
     {
+        abort_unless(
+            Gate::any(['sippm.pengumuman.update', 'sippm.pengumuman.create', 'sippm.pengumuman.manage', 'sippm.proposal.finalize']),
+            403,
+            'Anda tidak memiliki hak akses untuk mengunggah dokumen pengumuman.'
+        );
+
         $pengumuman = PengumumanHibah::findOrFail($id);
 
         $validator = Validator::make($request->all(), [
@@ -185,6 +209,12 @@ class PengumumanSippmController extends Controller
      */
     public function uploadTemplate(Request $request, $id): JsonResponse
     {
+        abort_unless(
+            Gate::any(['sippm.pengumuman.update', 'sippm.pengumuman.create', 'sippm.pengumuman.manage', 'sippm.proposal.finalize']),
+            403,
+            'Anda tidak memiliki hak akses untuk mengunggah template pengumuman.'
+        );
+
         $pengumuman = PengumumanHibah::findOrFail($id);
 
         $validator = Validator::make($request->all(), [
@@ -218,6 +248,12 @@ class PengumumanSippmController extends Controller
      */
     public function publish($id): JsonResponse
     {
+        abort_unless(
+            Gate::any(['sippm.pengumuman.publish', 'sippm.pengumuman.update', 'sippm.pengumuman.manage', 'sippm.proposal.finalize']),
+            403,
+            'Anda tidak memiliki hak akses untuk menerbitkan pengumuman.'
+        );
+
         $pengumuman = PengumumanHibah::findOrFail($id);
 
         if ($pengumuman->jenis_pengumuman !== 'hasil_lolos' && ! $pengumuman->file_signed_pdf_path && $pengumuman->status !== 'pending_scan') {
@@ -277,6 +313,12 @@ class PengumumanSippmController extends Controller
      */
     public function renderDraftHtml($id)
     {
+        abort_unless(
+            Gate::any(['sippm.pengumuman.read', 'sippm.pengumuman.manage', 'sippm.proposal.read']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat draf pengumuman.'
+        );
+
         $p = PengumumanHibah::findOrFail($id);
 
         $tglFormatted = \Carbon\Carbon::parse($p->tgl_surat)->locale('id')->isoFormat('D MMMM YYYY');

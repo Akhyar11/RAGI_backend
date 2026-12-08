@@ -4,12 +4,13 @@
 > **Base URL**: `/api/sippm`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-11-11  
-> **Diperbarui**: 2026-12-07  
+> **Diperbarui**: 2026-12-08  
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
+| GET | `/api/sippm/dashboard/analytics` | Mengambil ringkasan & data grafik analitik dashboard SIPPM sesuai scope RBAC user | ✅ Bearer |
 | GET | `/api/sippm/skema` | Mengambil seluruh master skema kegiatan penelitian & pengabdian | ✅ Bearer |
 | POST | `/api/sippm/skema` | Menambahkan master skema kegiatan baru | ✅ Bearer |
 | PUT | `/api/sippm/skema/{id}` | Memperbarui master skema kegiatan | ✅ Bearer |
@@ -370,8 +371,10 @@
 | Parameter | Type | Required | Default | Deskripsi |
 |---|---|---|---|---|
 | `search` | string | ❌ | — | Cari nama gelombang atau tahun anggaran |
-| `is_active` | boolean | ❌ | — | Filter periode aktif |
-| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan |
+| `tahun_anggaran` | string | ❌ | — | Filter berdasarkan tahun anggaran |
+| `is_active` | boolean | ❌ | — | Filter periode aktif (`true`/`false`) |
+| `status` | string | ❌ | — | Filter alias status (`active`/`closed`) |
+| `sort_by` | string | ❌ | `tahun_anggaran` | Kolom pengurutan (`created_at`, `id`, `tahun_anggaran`, `nama_gelombang`, `tgl_buka_proposal`, `tgl_tutup_proposal`, `tgl_tutup_monev`, `tgl_tutup_laporan`, `is_active`) |
 | `sort_order` | string | ❌ | `desc` | Arah urutan (`asc` / `desc`) |
 | `per_page` | integer | ❌ | `15` | Jumlah item per halaman |
 | `page` | integer | ❌ | `1` | Nomor halaman |
@@ -673,5 +676,97 @@
 {
   "status": "error",
   "message": "Periode hibah tidak dapat dihapus karena telah memiliki pendaftaran proposal."
+}
+```
+
+---
+
+## 9. GET /api/sippm/dashboard/analytics
+
+> Mengambil metrik ringkasan dan data serial grafik analitik dashboard SIPPM yang ter-scope otomatis berdasarkan peran RBAC user (`global` untuk Admin LPPM/Superadmin, `prodi` untuk Admin Prodi/Kaprodi, dan `personal` untuk Dosen/Tendik).
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `tahun` | string | ❌ | `all` | Filter tahun (`2026`, dst.) atau `all` untuk seluruh periode |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Data analitik dashboard SIPPM berhasil diambil.",
+  "data": {
+    "scope": "global",
+    "selected_year": "all",
+    "available_years": ["2026", "2025"],
+    "active_periode": {
+      "id": 1,
+      "tahun_anggaran": "2026",
+      "nama_gelombang": "Gelombang 1 2026",
+      "tgl_buka_proposal": "2026-01-01",
+      "tgl_tutup_proposal": "2026-03-31"
+    },
+    "active_pengumuman": null,
+    "summary": {
+      "total_proposal": 12,
+      "proposal_penelitian": 8,
+      "proposal_pengabdian": 4,
+      "proposal_lolos_berjalan": 6,
+      "proposal_review_revisi": 4,
+      "total_anggaran_disetujui": 150000000,
+      "total_dana_cair": 105000000,
+      "total_kontrak_aktif": 6,
+      "kontrak_spk_approved": 5,
+      "total_publikasi": 24,
+      "publikasi_terverifikasi": 18,
+      "publikasi_bereputasi": 7,
+      "publikasi_sinta": 14,
+      "total_hki_buku": 5,
+      "hki_terverifikasi": 4
+    },
+    "proposal_by_status": [],
+    "proposal_by_tahun": [],
+    "proposal_by_prodi": [],
+    "publikasi_by_indexing": [],
+    "publikasi_by_jenis": [],
+    "hki_by_jenis": [],
+    "pencairan_by_termin": {
+      "termin_1_cair": 5,
+      "termin_1_pending": 1,
+      "termin_2_cair": 2,
+      "termin_2_pending": 4,
+      "nominal_cair": 105000000,
+      "nominal_pending": 45000000
+    },
+    "recent_proposals": [],
+    "recent_publikasi": []
+  }
+}
+```
+
+### Response Error
+
+**401 Unauthorized**
+```json
+{
+  "status": "error",
+  "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+  "status": "error",
+  "message": "This action is unauthorized."
 }
 ```

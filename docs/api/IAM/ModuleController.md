@@ -4,14 +4,15 @@
 > **Base URL**: `/api/admin/modules` & `/api/modules/my-modules`  
 > **Autentikasi**: Bearer Token (Passport)  
 > **Dibuat**: 2026-07-30  
-> **Diperbarui**: 2026-10-23  
+> **Diperbarui**: 2026-12-08  
 
-Controller ini menangani manajemen *Master Modul* sistem (`core_modules`) serta penyediaan daftar modul aktif yang berizin diakses oleh pengguna yang sedang terautentikasi (`my-modules`) untuk keperluan Modul Switcher (App Launcher).
+Controller ini menangani manajemen *Master Modul* sistem (`core_modules`), penyediaan metadata warna tema modul (`/api/modules/themes`), serta penyediaan daftar modul aktif yang berizin diakses oleh pengguna yang sedang terautentikasi (`my-modules`) untuk keperluan Modul Switcher (App Launcher).
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
+| GET | `/api/modules/themes` | Daftar metadata tema warna (`primary_color`) seluruh modul aktif untuk inisialisasi tema layout | 🌐 Publik |
 | GET | `/api/modules/my-modules` | Daftar modul aktif yang dapat diakses oleh user login (dinamis RBAC) | ✅ User login |
 | GET | `/api/admin/modules` | Daftar semua modul sistem untuk manajemen | ✅ User login |
 | POST | `/api/admin/modules` | Buat modul baru | ✅ Admin |
@@ -317,5 +318,39 @@ Controller ini menangani manajemen *Master Modul* sistem (`core_modules`) serta 
 {
     "status": "error",
     "message": "Cannot deactivate the core SSO module."
+}
+```
+
+---
+
+## GET /api/modules/themes
+
+> Mengembalikan daftar ringan modul aktif beserta `primary_color` masing-masing modul tanpa data sensitif, digunakan oleh Frontend (SSR & Client Store) untuk menerapkan warna tema modul sejak render pertama.
+
+### Response Sukses (200 OK)
+
+```json
+{
+    "status": "success",
+    "message": "Data tema modul aktif berhasil diambil.",
+    "data": [
+        {
+            "id": 10,
+            "name": "SIPPM",
+            "code": "sippm",
+            "primary_color": "#059669",
+            "is_active": true
+        }
+    ]
+}
+```
+
+### Response Error
+
+**500 Internal Server Error**:
+```json
+{
+    "status": "error",
+    "message": "Gagal mengambil data tema modul."
 }
 ```

@@ -61,6 +61,22 @@ class ModuleController extends Controller
     }
 
     /**
+     * Get lightweight active module theme metadata (non-sensitive UI colors).
+     */
+    public function publicThemes(): JsonResponse
+    {
+        $modules = Module::where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'code', 'primary_color', 'is_active']);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Data tema modul aktif berhasil diambil.',
+            'data' => $modules,
+        ]);
+    }
+
+    /**
      * Get all modules.
      */
     public function index(Request $request): JsonResponse

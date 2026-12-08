@@ -186,9 +186,20 @@ class KontrakMonevController extends Controller
 
     public function submitLaporan(Request $request, $kontrakId)
     {
-        Gate::authorize('sippm.kontrak.update');
+        abort_unless(
+            Gate::any(['sippm.kontrak.update', 'sippm.proposal.update']),
+            403,
+            'Anda tidak memiliki hak akses untuk mengunggah laporan kegiatan.'
+        );
 
-        $kontrak = KontrakKegiatan::findOrFail($kontrakId);
+        $kontrak = KontrakKegiatan::with('proposal')->findOrFail($kontrakId);
+        if ($kontrak->proposal) {
+            abort_unless(
+                app(\App\Services\Sippm\ProposalService::class)->canAccessProposal($request->user(), $kontrak->proposal),
+                403,
+                'Anda tidak memiliki hak akses terhadap kontrak ini.'
+            );
+        }
 
         $validated = $request->validate([
             'jenis_laporan' => 'required|in:kemajuan,akhir',
@@ -214,7 +225,7 @@ class KontrakMonevController extends Controller
     public function uploadSpkTtdBasah(Request $request, $kontrakId)
     {
         abort_unless(
-            Gate::any(['sippm.kontrak.update', 'sippm.kontrak.read', 'sippm.proposal.read']),
+            Gate::any(['sippm.kontrak.update', 'sippm.proposal.update']),
             403,
             'Anda tidak memiliki hak akses untuk mengunggah scan kontrak.'
         );
@@ -289,7 +300,7 @@ class KontrakMonevController extends Controller
     public function indexPencairan(Request $request)
     {
         abort_unless(
-            Gate::any(['sippm.kontrak.read', 'sippm.proposal.read', 'sippm.pencairan.verify']),
+            Gate::any(['sippm.pencairan.read', 'sippm.kontrak.read', 'sippm.proposal.read', 'sippm.pencairan.verify']),
             403,
             'Anda tidak memiliki hak akses untuk melihat pencairan dana.'
         );
@@ -314,7 +325,7 @@ class KontrakMonevController extends Controller
     public function kirimBundlePencairan(Request $request)
     {
         abort_unless(
-            Gate::any(['sippm.kontrak.update', 'sippm.pencairan.verify', 'sippm.proposal.approve']),
+            Gate::any(['sippm.kontrak.update', 'sippm.pencairan.verify', 'sippm.proposal.finalize']),
             403,
             'Anda tidak memiliki hak akses untuk mengajukan pencairan dana ke SIKEU.'
         );

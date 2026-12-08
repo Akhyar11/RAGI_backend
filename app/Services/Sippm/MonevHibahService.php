@@ -159,9 +159,26 @@ class MonevHibahService
             $query->whereHas('proposal', fn ($pq) => $pq->where('periode_id', $periodeId));
         }
 
+        if (! empty($filters['program_studi_id'])) {
+            $prodiId = (int) $filters['program_studi_id'];
+            $query->whereHas('proposal', fn ($pq) => $pq->where('program_studi_id', $prodiId));
+        }
+
         if (! empty($filters['jenis_kegiatan'])) {
             $jenis = (string) $filters['jenis_kegiatan'];
             $query->whereHas('proposal', fn ($pq) => $pq->where('jenis_kegiatan', $jenis));
+        }
+
+        if (! empty($filters['status_monev']) && $filters['status_monev'] !== 'all') {
+            $query->where('status_monev', (string) $filters['status_monev']);
+        }
+
+        if (! empty($filters['capaian_tahapan']) && $filters['capaian_tahapan'] !== 'all') {
+            $query->where('capaian_tahapan', (string) $filters['capaian_tahapan']);
+        }
+
+        if (isset($filters['kesesuaian_waktu']) && $filters['kesesuaian_waktu'] !== '' && $filters['kesesuaian_waktu'] !== 'all') {
+            $query->where('kesesuaian_waktu', filter_var($filters['kesesuaian_waktu'], FILTER_VALIDATE_BOOLEAN));
         }
 
         if (! empty($filters['search'])) {
@@ -176,7 +193,7 @@ class MonevHibahService
             });
         }
 
-        $allowedSort = ['id', 'created_at', 'tanggal_monev', 'persentase_capaian', 'tanggal_pelaksanaan'];
+        $allowedSort = ['id', 'created_at', 'tanggal_monev', 'persentase_capaian', 'tanggal_pelaksanaan', 'status_monev'];
         $rawSort = $filters['sort_by'] ?? $filters['order_by'] ?? 'id';
         $sortBy = in_array($rawSort, $allowedSort, true) ? $rawSort : 'id';
         $rawDir = $filters['sort_order'] ?? $filters['order_dir'] ?? 'desc';

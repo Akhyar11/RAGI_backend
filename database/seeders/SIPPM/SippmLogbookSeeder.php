@@ -22,20 +22,21 @@ class SippmLogbookSeeder extends Seeder
             $periode = PeriodeHibah::firstOrCreate(
                 ['tahun_anggaran' => (string) date('Y')],
                 [
-                    'nama_periode' => 'Hibah Internal Tahun ' . date('Y'),
-                    'tgl_buka' => now()->startOfYear(),
-                    'tgl_tutup' => now()->endOfYear(),
-                    'is_aktif' => true,
+                    'nama_gelombang' => 'Hibah Internal Tahun ' . date('Y'),
+                    'tgl_buka_proposal' => now()->startOfYear()->toDateString(),
+                    'tgl_tutup_proposal' => now()->endOfYear()->toDateString(),
+                    'is_active' => true,
                 ]
             );
 
             $skema = SkemaKegiatan::firstOrCreate(
-                ['kode_skema' => 'PDP-01'],
+                ['kode' => 'PDP-01'],
                 [
-                    'nama_skema' => 'Penelitian Dosen Pemula (PDP)',
-                    'jenis' => 'penelitian',
-                    'biaya_maksimal' => 20000000,
-                    'is_aktif' => true,
+                    'nama' => 'Penelitian Dosen Pemula (PDP)',
+                    'tipe' => 'penelitian',
+                    'sumber_dana' => 'internal',
+                    'maksimal_anggaran' => 20000000,
+                    'is_active' => true,
                 ]
             );
 

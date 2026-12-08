@@ -57,8 +57,20 @@ class ProposalKegiatanController extends Controller
 
     public function store(StoreProposalKegiatanRequest $request): JsonResponse
     {
+        $validated = $request->validated();
+
+        if (! $this->proposalService->isLppmAdmin($request->user())) {
+            $ownPegawaiId = $this->proposalService->resolveUserPegawaiId($request->user());
+            if (! $ownPegawaiId) {
+                abort(403, 'Akun Anda belum tertaut dengan data pegawai SIMPEG.');
+            }
+            if ((int) ($validated['ketua_pegawai_id'] ?? 0) !== $ownPegawaiId) {
+                abort(403, 'Anda hanya dapat mengajukan proposal atas nama Anda sendiri sebagai ketua pengusul.');
+            }
+        }
+
         $proposal = $this->proposalService->createProposal(
-            $request->validated(),
+            $validated,
             $request->file('file_proposal'),
             $request->file('anggota_ktm_files', []),
             $request->file('mitra_surat_permintaan_files', []),
@@ -130,7 +142,7 @@ class ProposalKegiatanController extends Controller
     public function submit(Request $request, int $id): JsonResponse
     {
         abort_unless(
-            Gate::any(['sippm.proposal.submit', 'sippm.proposal.update']),
+            Gate::any(['sippm.proposal.submit']),
             403,
             'Anda tidak memiliki hak akses untuk mengajukan proposal.'
         );
@@ -138,6 +150,13 @@ class ProposalKegiatanController extends Controller
         $proposal = ProposalKegiatan::findOrFail($id);
         if (! $this->proposalService->canAccessProposal($request->user(), $proposal)) {
             abort(403, 'Anda tidak memiliki hak untuk mengajukan proposal ini.');
+        }
+
+        if (! $this->proposalService->isLppmAdmin($request->user())) {
+            $ownPegawaiId = $this->proposalService->resolveUserPegawaiId($request->user());
+            if ((int) $proposal->ketua_pegawai_id !== $ownPegawaiId && ! $this->proposalService->isProdiReviewerAdmin($request->user())) {
+                abort(403, 'Hanya ketua pengusul yang dapat mengirimkan proposal ke LPPM.');
+            }
         }
 
         $submitted = $this->proposalService->submitProposal($proposal);
