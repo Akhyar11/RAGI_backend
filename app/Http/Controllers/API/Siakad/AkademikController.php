@@ -56,9 +56,84 @@ class AkademikController extends Controller
         ]);
     }
 
-    public function dashboardSummary()
+    public function dashboardSummary(Request $request)
     {
+        $user = $request->user();
         $taAktif = TahunAkademik::where('is_active', true)->first();
+
+        $isAdminOperator = $user && (
+            $user->isSuperAdmin()
+            || $user->isAdmin()
+            || $user->hasPermission('siakad.master.manage')
+            || $user->hasPermission('siakad.dosen.manage')
+        );
+
+        $dosen = $user ? Dosen::with('programStudi')->where('user_id', $user->id)->first() : null;
+
+        if ($dosen && !$isAdminOperator) {
+            $kelasQuery = Kelas::with([
+                'mataKuliah:id,kode_mk,nama,total_sks',
+                'programStudi:id,nama',
+            ])
+                ->withCount([
+                    'krsDetails as krs_details_count' => fn ($q) => $q->whereHas(
+                        'krs',
+                        fn ($krs) => $krs->whereIn('status', ['disetujui', 'diajukan'])->whereNull('deleted_at')
+                    ),
+                ])
+                ->when($taAktif, fn ($q) => $q->where('tahun_akademik_id', $taAktif->id))
+                ->whereHas('dosenPengampu', fn ($q) => $q->where('dosen_id', $dosen->id))
+                ->orderBy('nama_kelas');
+
+            $kelasDiampu = $kelasQuery->get();
+            $kelasIds = $kelasDiampu->pluck('id')->all();
+
+            $totalMahasiswaKelas = empty($kelasIds)
+                ? 0
+                : \App\Models\Siakad\KrsDetail::whereIn('kelas_id', $kelasIds)
+                    ->whereHas('krs', fn ($krs) => $krs->whereIn('status', ['disetujui', 'diajukan'])->whereNull('deleted_at'))
+                    ->join('siakad_krs', 'siakad_krs.id', '=', 'siakad_krs_detail.krs_id')
+                    ->distinct('siakad_krs.mahasiswa_id')
+                    ->count('siakad_krs.mahasiswa_id');
+
+            $totalMahasiswaWali = Mahasiswa::where('dosen_wali_id', $dosen->id)
+                ->where('status', MahasiswaStatus::AKTIF)
+                ->count();
+
+            $totalPertemuanTerlaksana = empty($kelasIds)
+                ? 0
+                : \App\Models\Siakad\Pertemuan::whereIn('kelas_id', $kelasIds)
+                    ->whereIn('status_pertemuan', ['berlangsung', 'selesai'])
+                    ->count();
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Ringkasan dashboard dosen berhasil dimuat',
+                'data' => [
+                    'mode' => 'dosen',
+                    'tahun_akademik_aktif' => $taAktif,
+                    'dosen' => [
+                        'id' => $dosen->id,
+                        'nidn' => $dosen->nidn,
+                        'nama_lengkap' => $dosen->nama_gelar ?? $dosen->nama_lengkap,
+                        'program_studi' => $dosen->programStudi?->nama,
+                    ],
+                    'total_kelas_diampu' => $kelasDiampu->count(),
+                    'total_mahasiswa_kelas' => $totalMahasiswaKelas,
+                    'total_mahasiswa_wali' => $totalMahasiswaWali,
+                    'total_pertemuan_terlaksana' => $totalPertemuanTerlaksana,
+                    'kelas_diampu' => $kelasDiampu->values(),
+                ],
+            ]);
+        }
+
+        if (!$isAdminOperator && !$dosen) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki hak akses untuk melihat ringkasan dashboard akademik.',
+            ], 403);
+        }
+
         $totalMhsAktif = Mahasiswa::where('status', MahasiswaStatus::AKTIF)->count();
         $totalDosen = Dosen::where('is_active', true)->count();
         $totalKelas = Kelas::when($taAktif, fn($q) => $q->where('tahun_akademik_id', $taAktif->id))->count();
@@ -69,6 +144,7 @@ class AkademikController extends Controller
             'status' => 'success',
             'message' => 'Ringkasan dashboard akademik berhasil dimuat',
             'data' => [
+                'mode' => 'admin',
                 'tahun_akademik_aktif' => $taAktif,
                 'total_mahasiswa_aktif' => $totalMhsAktif,
                 'total_dosen' => $totalDosen,

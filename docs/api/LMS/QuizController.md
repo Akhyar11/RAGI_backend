@@ -4,7 +4,37 @@
 > **Base URL**: `/api/v1/lms`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-10-05  
-> **Diperbarui**: 2026-11-25 (pengelolaan quiz/tryout dikhususkan untuk Super Admin via Gate `lms.manage-perkuliahan`; dosen/pengelola hanya bisa membaca & mengerjakan)
+> **Diperbarui**: 2026-12-09 (penambahan endpoint `POST /quiz/{quizId}/soal/bulk-attach` untuk lampirkan soal via checklist)
+
+---
+
+### [POST] /api/v1/lms/quiz/{quizId}/soal/bulk-attach
+
+Melampirkan banyak soal sekaligus dari Bank Soal (`siakad_bank_soal`) ke quiz/tryout (mode checklist). Soal yang sudah terpasang otomatis dilewati (idempoten).
+
+#### Request Body
+```json
+{
+    "bank_soal_ids": [1, 2, 3],
+    "poin": 10
+}
+```
+
+#### Response Sukses (`201 Created`)
+```json
+{
+    "status": "success",
+    "message": "3 soal berhasil dilampirkan ke tryout.",
+    "data": {
+        "attached": 3,
+        "skipped": 0,
+        "quiz_soal_ids": [11, 12, 13]
+    }
+}
+```
+
+#### Response Error
+- `401 Unauthorized` / `403 Forbidden` / `404 Not Found` / `422 Unprocessable Entity` (attempt sudah masuk atau `bank_soal_ids` tidak valid).
 
 ## Kebijakan Otorisasi Terbaru
 

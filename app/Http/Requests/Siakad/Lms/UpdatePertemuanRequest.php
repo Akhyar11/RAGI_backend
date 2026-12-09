@@ -13,6 +13,25 @@ class UpdatePertemuanRequest extends FormRequest
         return (bool) $this->user()?->hasPermission('siakad.kelas.manage');
     }
 
+    protected function prepareForValidation(): void
+    {
+        $normalized = [];
+        foreach (['jam_mulai', 'jam_selesai'] as $field) {
+            if ($this->has($field)) {
+                $val = $this->input($field);
+                if ($val === '' || $val === null) {
+                    $normalized[$field] = null;
+                } elseif (is_string($val) && preg_match('/^\d{2}:\d{2}:\d{2}$/', trim($val))) {
+                    $normalized[$field] = substr(trim($val), 0, 5);
+                }
+            }
+        }
+
+        if ($normalized !== []) {
+            $this->merge($normalized);
+        }
+    }
+
     public function rules(): array
     {
         return [

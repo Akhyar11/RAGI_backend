@@ -4,6 +4,7 @@
 > **Base URL**: `/api/v1/sikeu`  
 > **Autentikasi**: Bearer Token (Sanctum / JWT)  
 > **Dibuat**: 2026-08-18  
+> **Diperbarui**: 2026-12-09 (penegakan RBAC: mengembalikan `403 Forbidden` bagi user tanpa izin `sikeu.dashboard.read`, `sikeu.akuntansi.read`, `sikeu.laporan.read`, `sikeu.kaskecil.read`, atau role Admin)
 
 ## Daftar Endpoint
 
@@ -77,6 +78,14 @@
 ```
 
 ---
+
+### Response Error (`403 Forbidden`)
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses untuk melihat ringkasan dashboard keuangan."
+}
+```
 
 ### Response Khusus Petugas Kas Kecil (Scoping Role PJ Kas Kecil)
 Bila request berasal dari user dengan role `petugas_kas_kecil` (non-admin), backend secara otomatis menyaring data agar hanya menyajikan saldo petty cash dan transaksi unit kas kecil yang dipegang:

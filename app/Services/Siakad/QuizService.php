@@ -136,7 +136,7 @@ class QuizService
         $pertemuan = Pertemuan::findOrFail($pertemuanId);
         app(LmsService::class)->assertDosenPengampuKelas((int) $pertemuan->kelas_id, $userId);
 
-        return Quiz::create([
+        $quiz = Quiz::create([
             'pertemuan_id' => $pertemuanId,
             'kelas_id' => null,
             'tipe' => 'kuis',
@@ -156,6 +156,12 @@ class QuizService
             'is_archived' => false,
             'dibuat_oleh' => $userId,
         ]);
+
+        if ($quiz->is_published) {
+            app(LmsNotificationService::class)->pushQuizBaruDipublish($quiz);
+        }
+
+        return $quiz;
     }
 
     /**
@@ -222,7 +228,12 @@ class QuizService
                 }
             }
 
-            return $quiz->load(['kolaborators.dosen', 'kelas.mataKuliah']);
+            $quizLoaded = $quiz->load(['kolaborators.dosen', 'kelas.mataKuliah']);
+            if ($quizLoaded->is_published) {
+                app(LmsNotificationService::class)->pushQuizBaruDipublish($quizLoaded);
+            }
+
+            return $quizLoaded;
         });
     }
 
@@ -248,7 +259,7 @@ class QuizService
 
         $mahasiswa = $this->resolveMahasiswa($userId);
 
-        return $list->filter(function (Quiz $quiz) use ($mahasiswa) {
+        $filtered = $list->filter(function (Quiz $quiz) use ($mahasiswa) {
             $kelasId = (int) $quiz->kelas_id;
             $viaKrs = app(LmsService::class)->isMahasiswaEnrolledInKelas($mahasiswa->id, $kelasId);
             if ($viaKrs) {
@@ -259,6 +270,8 @@ class QuizService
                 ->where('mahasiswa_id', $mahasiswa->id)
                 ->exists();
         })->values();
+
+        return $this->attachMahasiswaAttemptSummary($filtered, (int) $mahasiswa->id);
     }
 
     /**
@@ -372,7 +385,61 @@ class QuizService
         $sortField = in_array($sortBy, $allowedSorts, true) ? $sortBy : 'id';
         $direction = strtolower($sortOrder) === 'asc' ? 'asc' : 'desc';
 
-        return $query->orderBy($sortField, $direction)->paginate($perPage);
+        $paginator = $query->orderBy($sortField, $direction)->paginate($perPage);
+
+        if (!$forManage && isset($mahasiswa)) {
+            $this->attachMahasiswaAttemptSummary($paginator->getCollection(), (int) $mahasiswa->id);
+        }
+
+        return $paginator;
+    }
+
+    /**
+     * Sisipkan ringkasan attempt milik mahasiswa pada daftar quiz/tryout.
+     */
+    private function attachMahasiswaAttemptSummary(\Illuminate\Support\Collection $quizzes, int $mahasiswaId): \Illuminate\Support\Collection
+    {
+        $quizIds = $quizzes->pluck('id')->map(fn ($id) => (int) $id)->all();
+        if ($quizIds === []) {
+            return $quizzes;
+        }
+
+        $attemptsByQuiz = QuizAttempt::whereIn('quiz_id', $quizIds)
+            ->where('mahasiswa_id', $mahasiswaId)
+            ->orderByDesc('attempt_ke')
+            ->orderByDesc('id')
+            ->get([
+                'id',
+                'quiz_id',
+                'attempt_ke',
+                'status',
+                'dimulai_at',
+                'disubmit_at',
+                'nilai_akhir',
+                'butuh_penilaian_manual',
+            ])
+            ->groupBy('quiz_id');
+
+        foreach ($quizzes as $quiz) {
+            $attempts = $attemptsByQuiz->get((int) $quiz->id, collect());
+            $latest = $attempts->first();
+            $maxAttempt = max(1, (int) ($quiz->max_attempt ?? 1));
+            $usedCount = $attempts->count();
+
+            $quiz->setAttribute('my_attempt_count', $usedCount);
+            $quiz->setAttribute('sisa_attempt', max(0, $maxAttempt - $usedCount));
+            $quiz->setAttribute('my_latest_attempt', $latest ? [
+                'id' => (int) $latest->id,
+                'attempt_ke' => (int) $latest->attempt_ke,
+                'status' => $latest->status,
+                'dimulai_at' => optional($latest->dimulai_at)->toISOString(),
+                'disubmit_at' => optional($latest->disubmit_at)->toISOString(),
+                'nilai_akhir' => $latest->nilai_akhir !== null ? (float) $latest->nilai_akhir : null,
+                'butuh_penilaian_manual' => (bool) $latest->butuh_penilaian_manual,
+            ] : null);
+        }
+
+        return $quizzes;
     }
 
     public function addTryoutPeserta(int $quizId, int $mahasiswaId, int $olehUserId): TryoutPeserta
@@ -386,10 +453,16 @@ class QuizService
             ]);
         }
 
-        return TryoutPeserta::firstOrCreate(
+        $peserta = TryoutPeserta::firstOrCreate(
             ['quiz_id' => $quizId, 'mahasiswa_id' => $mahasiswaId],
             ['ditambah_oleh' => $olehUserId]
         );
+
+        if ($quiz->is_published) {
+            app(LmsNotificationService::class)->pushQuizBaruDipublish($quiz);
+        }
+
+        return $peserta;
     }
 
     /**
@@ -460,6 +533,10 @@ class QuizService
                 } else {
                     $skipped++;
                 }
+            }
+
+            if ($added > 0 && $quiz->is_published) {
+                app(LmsNotificationService::class)->pushQuizBaruDipublish($quiz);
             }
 
             return [
@@ -536,6 +613,10 @@ class QuizService
                 }
             }
 
+            if ($added > 0 && $quiz->is_published) {
+                app(LmsNotificationService::class)->pushQuizBaruDipublish($quiz);
+            }
+
             return ['added' => $added, 'skipped' => $skipped, 'source_quiz_id' => (int) $source->id];
         });
     }
@@ -546,9 +627,15 @@ class QuizService
         if ($actorUserId = $userId ?? auth()->id()) {
             $this->assertCanManageQuiz($quiz, (int) $actorUserId);
         }
+        $wasPublished = (bool) $quiz->is_published;
         $quiz->update($data);
+        $fresh = $quiz->fresh(['komponenPenilaian']);
 
-        return $quiz->fresh(['komponenPenilaian']);
+        if (!$wasPublished && $fresh && $fresh->is_published) {
+            app(LmsNotificationService::class)->pushQuizBaruDipublish($fresh);
+        }
+
+        return $fresh;
     }
 
     public function deleteQuiz(int $quizId, ?int $userId = null): bool
@@ -589,6 +676,68 @@ class QuizService
                 'urutan' => $urutan ?? ((QuizSoal::where('quiz_id', $quizId)->max('urutan') ?? 0) + 1),
                 'poin' => $poin ?? 1,
             ]);
+        });
+    }
+
+    /**
+     * Lampirkan banyak soal sekaligus dari Bank Soal ke quiz/tryout (checklist).
+     *
+     * @param  array<int, int>  $bankSoalIds
+     * @return array{attached: int, skipped: int, quiz_soal_ids: array<int, int>}
+     */
+    public function bulkAttachSoal(int $quizId, array $bankSoalIds, float $poin = 1, ?int $userId = null): array
+    {
+        return DB::transaction(function () use ($quizId, $bankSoalIds, $poin, $userId) {
+            $quiz = Quiz::findOrFail($quizId);
+            if ($actorUserId = $userId ?? auth()->id()) {
+                $this->assertCanManageQuiz($quiz, (int) $actorUserId);
+            }
+            $this->assertStrukturFleksibel($quiz);
+
+            $ids = array_values(array_unique(array_filter(array_map('intval', $bankSoalIds))));
+            if ($ids === []) {
+                throw ValidationException::withMessages([
+                    'bank_soal_ids' => ['Pilih minimal satu soal dari Bank Soal.'],
+                ]);
+            }
+
+            $validIds = BankSoal::whereIn('id', $ids)->pluck('id')->map(fn ($id) => (int) $id)->all();
+            if (count($validIds) !== count($ids)) {
+                throw ValidationException::withMessages([
+                    'bank_soal_ids' => ['Salah satu soal tidak ditemukan di Bank Soal.'],
+                ]);
+            }
+
+            $existingIds = QuizSoal::where('quiz_id', $quizId)
+                ->whereIn('bank_soal_id', $ids)
+                ->pluck('bank_soal_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+            $nextUrutan = (int) (QuizSoal::where('quiz_id', $quizId)->max('urutan') ?? 0);
+            $createdIds = [];
+            $skipped = 0;
+
+            foreach ($ids as $bankSoalId) {
+                if (in_array($bankSoalId, $existingIds, true)) {
+                    $skipped++;
+                    continue;
+                }
+                $nextUrutan++;
+                $row = QuizSoal::create([
+                    'quiz_id' => $quizId,
+                    'bank_soal_id' => $bankSoalId,
+                    'urutan' => $nextUrutan,
+                    'poin' => max(0.01, $poin),
+                ]);
+                $createdIds[] = (int) $row->id;
+            }
+
+            return [
+                'attached' => count($createdIds),
+                'skipped' => $skipped,
+                'quiz_soal_ids' => $createdIds,
+            ];
         });
     }
 
@@ -922,6 +1071,7 @@ class QuizService
                 'tipe_soal' => $bank?->tipe_soal,
                 'pertanyaan' => $bank?->pertanyaan,
                 'gambar_path' => $bank?->gambar_path,
+                'kunci_jawaban' => $bank?->kunci_jawaban,
                 'opsi' => $bank?->opsi->map(fn ($o) => [
                     'id' => $o->id,
                     'teks' => $o->teks,
@@ -930,6 +1080,7 @@ class QuizService
                     'is_benar' => (bool) $o->is_benar,
                 ])->values()->all() ?? [],
                 'jawaban' => $row ? [
+                    'id' => $row->id,
                     'bank_opsi_id' => $row->bank_opsi_id,
                     'jawaban_teks' => $row->jawaban_teks,
                     'is_benar' => $row->is_benar,
@@ -1174,12 +1325,35 @@ class QuizService
             ];
         })->values();
 
+        $deadlineAt = null;
+        if ($quiz->durasi_menit && $attempt->dimulai_at) {
+            $deadlineAt = $attempt->dimulai_at->copy()->addMinutes((int) $quiz->durasi_menit);
+        }
+        if ($quiz->ditutup_at) {
+            $ditutupAt = \Carbon\Carbon::parse($quiz->ditutup_at);
+            $deadlineAt = $deadlineAt ? ($ditutupAt->lt($deadlineAt) ? $ditutupAt : $deadlineAt) : $ditutupAt;
+        }
+        $sisaDetik = $deadlineAt ? max(0, (int) now()->diffInSeconds($deadlineAt, false)) : null;
+
+        $savedAnswers = QuizAttemptJawaban::where('attempt_id', $attempt->id)
+            ->get(['quiz_soal_id', 'bank_opsi_id', 'jawaban_teks'])
+            ->map(fn ($j) => [
+                'quiz_soal_id' => (int) $j->quiz_soal_id,
+                'bank_opsi_id' => $j->bank_opsi_id !== null ? (int) $j->bank_opsi_id : null,
+                'jawaban_teks' => $j->jawaban_teks,
+            ])
+            ->values();
+
         return [
             'attempt_id' => $attempt->id,
             'page' => $page,
             'batch_size' => $batchSize,
             'total_soal' => $total,
             'total_pages' => (int) ceil($total / $batchSize),
+            'dimulai_at' => optional($attempt->dimulai_at)->toISOString(),
+            'berakhir_at' => optional($deadlineAt)->toISOString(),
+            'sisa_detik' => $sisaDetik,
+            'saved_answers' => $savedAnswers,
             'data' => $data,
         ];
     }

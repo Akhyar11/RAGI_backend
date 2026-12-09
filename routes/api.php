@@ -1392,6 +1392,14 @@ Route::prefix('v1')->group(function () {
             Route::get('/lms/tryout', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'lmsTryout']);
             Route::get('/lms/forum', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'lmsForum']);
 
+            // Notifikasi & Push Notification Perangkat (Mahasiswa)
+            Route::get('/notifikasi', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'index']);
+            Route::get('/notifikasi/unread-count', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'unreadCount']);
+            Route::post('/notifikasi/read-all', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'markAllRead']);
+            Route::post('/notifikasi/{id}/read', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'markRead'])->whereNumber('id');
+            Route::post('/push-token', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'registerPushToken']);
+            Route::delete('/push-token', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'unregisterPushToken']);
+
             // SIAKAD Mobile (Profil & KTM Digital, Jadwal, KRS, KHS, & Transkrip)
             Route::get('/siakad/profil', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'siakadProfil']);
             Route::get('/siakad/jadwal', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'siakadJadwal']);
@@ -1516,6 +1524,14 @@ Route::prefix('v1')->group(function () {
                 Route::get('/referral', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'getSpmbReferral']);
                 Route::post('/referral', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'generateSpmbReferral']);
             });
+
+            // 10. Notifikasi & Push Notification Perangkat (Staff & Dosen)
+            Route::get('/notifikasi', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'index']);
+            Route::get('/notifikasi/unread-count', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'unreadCount']);
+            Route::post('/notifikasi/read-all', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'markAllRead']);
+            Route::post('/notifikasi/{id}/read', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'markRead'])->whereNumber('id');
+            Route::post('/push-token', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'registerPushToken']);
+            Route::delete('/push-token', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'unregisterPushToken']);
         });
     });
 
