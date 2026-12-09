@@ -92,7 +92,10 @@ class AttendanceRecapService
                     $terlambat = $attendance->late_formatted;
                     $totalTerlambat++;
                     $statusBadge = 'terlambat';
-                } elseif ($attendance->status === 'hadir') {
+                } elseif (
+                    in_array($attendance->status, ['hadir', 'approved'], true)
+                    || $attendance->status_kehadiran === 'hadir'
+                ) {
                     $totalHadir++;
                     $statusBadge = 'hadir';
                 }
@@ -113,8 +116,8 @@ class AttendanceRecapService
                         'dinas' => $totalDinas++,
                         default => $totalAlpa++,
                     };
-                } elseif ($attendance->notes) {
-                    $keterangan = $attendance->notes;
+                } elseif ($attendance->notes || $attendance->catatan) {
+                    $keterangan = $attendance->notes ?: $attendance->catatan;
                 }
             } else {
                 $leave = $approvedLeaves[$dateStr] ?? null;

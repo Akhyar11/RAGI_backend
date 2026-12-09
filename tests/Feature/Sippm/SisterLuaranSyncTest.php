@@ -494,4 +494,278 @@ HTML;
         $this->assertSame('sinta_2', $legacyPub->fresh()->indexing);
         $this->assertSame('jurnal_nasional_terakreditasi', $legacyPub->fresh()->jenis_publikasi);
     }
+
+    public function test_parses_sinta_v3_list_item_and_embedded_issn_and_scopus_badge(): void
+    {
+        $sintaV3Html = <<<'HTML'
+<div class="list-item row mb-4">
+  <div class="col-lg-10">
+    <div class="affil-name"><a href="/journals/profile/999">Jurnal Kesehatan Rekam Medis Indonesia</a></div>
+    <div class="affil-loc"><a href="/affiliations/profile/77">Politeknik Indonusa Surakarta</a></div>
+    <div class="affil-abbrev">P-ISSN : 2088-7766 | E-ISSN : 2620-3344</div>
+    <span class="num-stat">S1 Accredited</span>
+    <span class="badge">Scopus Indexed</span>
+  </div>
+</div>
+HTML;
+
+        Http::fake([
+            'https://sister-api.kemdiktisaintek.go.id/ws.php/1.0/authorize' => Http::response([
+                'token' => 'jwt-v3',
+                'role' => 'Admin PT',
+            ], 200),
+            'https://sister-api.kemdiktisaintek.go.id/ws.php/1.0/publikasi?id_sdm=sdm-sister-ratna-001' => Http::response([
+                [
+                    'id' => 'pub-embedded-issn',
+                    'judul' => 'Audit Mutu Rekam Medis Digital',
+                    'jenis_publikasi' => 'Jurnal ilmiah',
+                    'tanggal' => '2025-10-12',
+                ],
+            ], 200),
+            'https://sister-api.kemdiktisaintek.go.id/ws.php/1.0/publikasi/pub-embedded-issn' => Http::response([
+                'id' => 'pub-embedded-issn',
+                'judul' => 'Audit Mutu Rekam Medis Digital',
+                // ISSN hanya terselip di nama jurnal
+                'nama_jurnal' => 'Jurnal Kesehatan Rekam Medis Indonesia (e-ISSN: 2620-3344)',
+                'tanggal' => '2025-10-12',
+            ], 200),
+            'https://sinta.kemdiktisaintek.go.id/journals?q=2620-3344' => Http::response($sintaV3Html, 200),
+        ]);
+
+        $this->actingAs($this->admin, 'api')
+            ->postJson('/api/sippm/luaran/sister/sync', [
+                'type' => 'publikasi',
+                'mode' => 'single',
+                'pegawai_id' => $this->dosenSister->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.created', 1);
+
+        $this->assertDatabaseHas('sippm_publikasi_ilmiah', [
+            'sister_id' => 'pub-embedded-issn',
+            'jenis_publikasi' => 'jurnal_internasional_bereputasi',
+            'indexing' => 'sinta_1',
+            'publisher' => 'Politeknik Indonusa Surakarta',
+        ]);
+    }
+
+    public function test_transient_sinta_error_is_not_negative_cached_and_crossref_resolves_when_openalex_misses(): void
+    {
+        $sintaRank3Html = <<<'HTML'
+<div class="list-item mb-4">
+  <div class="affil-name"><a href="/journals/profile/555">Jurnal Sistem Informasi Kesehatan</a></div>
+  <div class="affil-abbrev">P-ISSN : 2442-1111 | E-ISSN : 2580-2222</div>
+  <span class="num-stat">S3 Accredited</span>
+</div>
+HTML;
+
+        $phase = 1;
+
+        Http::fake(function ($request) use (&$phase, $sintaRank3Html) {
+            $url = $request->url();
+
+            if (str_ends_with($url, '/authorize')) {
+                return Http::response([
+                    'token' => "jwt-transient-{$phase}",
+                    'role' => 'Admin PT',
+                ], 200);
+            }
+
+            if (str_contains($url, '/publikasi?id_sdm=')) {
+                return Http::response([
+                    [
+                        'id' => 'pub-transient-retry',
+                        'judul' => 'Evaluasi Sistem Informasi Klinik',
+                        'jenis_publikasi' => 'Jurnal nasional terakreditasi',
+                        'tanggal' => '2025-07-01',
+                    ],
+                ], 200);
+            }
+
+            if (str_contains($url, '/publikasi/pub-transient-retry')) {
+                return Http::response([
+                    'id' => 'pub-transient-retry',
+                    'judul' => 'Evaluasi Sistem Informasi Klinik',
+                    'nama_jurnal' => 'Jurnal Sistem Informasi Kesehatan',
+                    'doi' => '10.5555/jsik.2025.10',
+                    'tanggal' => '2025-07-01',
+                ], 200);
+            }
+
+            if (str_contains($url, 'api.openalex.org')) {
+                return Http::response([], 404);
+            }
+
+            if ($phase === 1) {
+                return Http::response('Service Unavailable', 503);
+            }
+
+            if (str_contains($url, 'api.crossref.org/works/10.5555')) {
+                return Http::response([
+                    'message' => [
+                        'DOI' => '10.5555/jsik.2025.10',
+                        'type' => 'journal-article',
+                        'ISSN' => ['2442-1111', '2580-2222'],
+                        'container-title' => ['Jurnal Sistem Informasi Kesehatan'],
+                        'publisher' => 'LPPM Nusantara',
+                        'is-referenced-by-count' => 12,
+                    ],
+                ], 200);
+            }
+
+            if (str_contains($url, 'sinta.kemdiktisaintek.go.id/journals?q=2442-1111')) {
+                return Http::response($sintaRank3Html, 200);
+            }
+
+            return Http::response('Temporary error', 500);
+        });
+
+        $this->actingAs($this->admin, 'api')
+            ->postJson('/api/sippm/luaran/sister/sync', [
+                'type' => 'publikasi',
+                'mode' => 'single',
+                'pegawai_id' => $this->dosenSister->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.created', 1);
+
+        $this->assertDatabaseHas('sippm_publikasi_ilmiah', [
+            'sister_id' => 'pub-transient-retry',
+            'indexing' => 'lainnya',
+        ]);
+
+        // Sesi 2: Portal SINTA (untuk ISSN) & Crossref pulih tanpa menunggu 24 jam
+        $phase = 2;
+
+        // Gunakan fresh instance resolver lewat container baru agar in-memory cache sesi 1 bersih
+        app()->forgetInstance(\App\Services\Sippm\JournalIndexResolverService::class);
+        app()->forgetInstance(\App\Services\Sippm\SisterLuaranSyncService::class);
+
+        $this->actingAs($this->admin, 'api')
+            ->postJson('/api/sippm/luaran/sister/sync', [
+                'type' => 'publikasi',
+                'mode' => 'single',
+                'pegawai_id' => $this->dosenSister->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.updated', 1);
+
+        $this->assertDatabaseHas('sippm_publikasi_ilmiah', [
+            'sister_id' => 'pub-transient-retry',
+            'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
+            'indexing' => 'sinta_3',
+            'publisher' => 'LPPM Nusantara',
+            'citation_count' => 12,
+        ]);
+    }
+
+    public function test_openalex_source_search_resolves_journal_without_doi_or_issn_and_preserves_existing_index(): void
+    {
+        $sintaRank2Html = <<<'HTML'
+<div class="list-item mb-4">
+  <div class="affil-name"><a href="/journals/profile/888">Jurnal Teknologi Informasi Medis</a></div>
+  <div class="affil-abbrev">P-ISSN : 2302-4444 | E-ISSN : 2715-5555</div>
+  <span class="num-stat">S2 Accredited</span>
+</div>
+HTML;
+
+        $phase = 1;
+
+        Http::fake(function ($request) use (&$phase, $sintaRank2Html) {
+            $url = $request->url();
+
+            if (str_ends_with($url, '/authorize')) {
+                return Http::response([
+                    'token' => "jwt-oa-search-{$phase}",
+                    'role' => 'Admin PT',
+                ], 200);
+            }
+
+            if (str_contains($url, '/publikasi?id_sdm=')) {
+                return Http::response([
+                    [
+                        'id' => 'pub-no-doi-no-issn',
+                        'judul' => 'Integrasi Data Pasien Rawat Inap',
+                        'jenis_publikasi' => 'Jurnal ilmiah',
+                        'tanggal' => '2025-05-01',
+                    ],
+                ], 200);
+            }
+
+            if (str_contains($url, '/publikasi/pub-no-doi-no-issn')) {
+                return Http::response([
+                    'id' => 'pub-no-doi-no-issn',
+                    'judul' => 'Integrasi Data Pasien Rawat Inap',
+                    'nama_jurnal' => 'Jurnal Teknologi Informasi Medis',
+                    'tanggal' => '2025-05-01',
+                ], 200);
+            }
+
+            if ($phase === 2) {
+                return Http::response('Error', 500);
+            }
+
+            if (str_contains($url, 'api.openalex.org/sources')) {
+                return Http::response([
+                    'results' => [
+                        [
+                            'id' => 'https://openalex.org/S123',
+                            'display_name' => 'Jurnal Teknologi Informasi Medis',
+                            'type' => 'journal',
+                            'host_organization_name' => 'APTIKOM',
+                            'issn' => ['2302-4444', '2715-5555'],
+                            'issn_l' => '2302-4444',
+                        ],
+                    ],
+                ], 200);
+            }
+
+            if (str_contains($url, 'sinta.kemdiktisaintek.go.id/journals?q=2302-4444')) {
+                return Http::response($sintaRank2Html, 200);
+            }
+
+            if (str_contains($url, 'sinta.kemdik')) {
+                return Http::response('<html><body></body></html>', 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $this->actingAs($this->admin, 'api')
+            ->postJson('/api/sippm/luaran/sister/sync', [
+                'type' => 'publikasi',
+                'mode' => 'single',
+                'pegawai_id' => $this->dosenSister->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.created', 1);
+
+        $this->assertDatabaseHas('sippm_publikasi_ilmiah', [
+            'sister_id' => 'pub-no-doi-no-issn',
+            'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
+            'indexing' => 'sinta_2',
+            'publisher' => 'APTIKOM',
+        ]);
+
+        // Jika sinkronisasi berikutnya mengalami gangguan eksternal, indexing 'sinta_2' yang sudah ada TIDAK boleh turun ke 'lainnya'
+        Cache::flush();
+        $phase = 2;
+        app()->forgetInstance(\App\Services\Sippm\JournalIndexResolverService::class);
+        app()->forgetInstance(\App\Services\Sippm\SisterLuaranSyncService::class);
+
+        $this->actingAs($this->admin, 'api')
+            ->postJson('/api/sippm/luaran/sister/sync', [
+                'type' => 'publikasi',
+                'mode' => 'single',
+                'pegawai_id' => $this->dosenSister->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.unchanged', 1);
+
+        $this->assertDatabaseHas('sippm_publikasi_ilmiah', [
+            'sister_id' => 'pub-no-doi-no-issn',
+            'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
+            'indexing' => 'sinta_2',
+        ]);
+    }
 }

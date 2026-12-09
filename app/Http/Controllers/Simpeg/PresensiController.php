@@ -20,6 +20,7 @@ use App\Services\AttendanceRecapService;
 use App\Services\AttendanceService;
 use App\Services\AuditLogService;
 use App\Services\FingerprintSyncService;
+use App\Services\Simpeg\IzinJamKerjaCoverageService;
 use App\Services\Simpeg\PresensiBundleService;
 use App\Services\Storage\FileStorageService;
 use Carbon\Carbon;
@@ -271,6 +272,12 @@ class PresensiController extends Controller
                     $presensiMap[$rec->pegawai_id][$d] = $rec;
                 }
 
+                $izinCoverage = app(IzinJamKerjaCoverageService::class);
+                $izinMap = $izinCoverage->getApprovedMapForRange(
+                    $startDate->toDateString(),
+                    $endDate->toDateString()
+                );
+
                 $matrixRows = [];
                 foreach ($paginatedPegawai as $pegawai) {
                     $attendanceMap = [];
@@ -298,11 +305,16 @@ class PresensiController extends Controller
                             $st = strtolower($rec->status_kehadiran ?? 'hadir');
                             $jamMasuk = $rec->jam_masuk ? substr($rec->jam_masuk, 0, 8) : null;
                             $jamKeluar = $rec->jam_keluar ? substr($rec->jam_keluar, 0, 8) : null;
+                            $dayIzins = $izinMap[$pegawai->id][$dateStr] ?? collect();
+                            $inExcusedByIzin = false;
+                            $outExcusedByIzin = false;
+                            $matchedInIzin = null;
+                            $matchedOutIzin = null;
 
                             $minutesLate = 0;
                             $minutesEarly = 0;
 
-                            if (in_array($st, ['izin', 'sakit', 'dinas'])) {
+                            if (in_array($st, ['izin', 'sakit', 'dinas']) && !$jamMasuk && !$jamKeluar) {
                                 $inStatus = 'permission';
                                 $outStatus = 'permission';
                                 $totalIzin++;
@@ -320,11 +332,23 @@ class PresensiController extends Controller
                                     if ($jamMasuk <= '08:15:00') {
                                         $inStatus = 'on_time';
                                     } else {
-                                        $inStatus = 'late';
-                                        $totalTerlambat++;
-                                        $parts = explode(':', $jamMasuk);
-                                        $mIn = ((int)($parts[0] ?? 0)) * 60 + ((int)($parts[1] ?? 0));
-                                        $minutesLate = max(0, $mIn - (8 * 60));
+                                        $matchedInIzin = $izinCoverage->findMatchingArrivalIzin(
+                                            $dayIzins,
+                                            $dateStr,
+                                            Carbon::parse("{$dateStr} {$jamMasuk}")
+                                        );
+                                        if ($matchedInIzin) {
+                                            // Izin datang terlambat yang telah disetujui -> tampil hijau (tepat waktu / hadir sah)
+                                            $inStatus = 'on_time';
+                                            $inExcusedByIzin = true;
+                                            $minutesLate = 0;
+                                        } else {
+                                            $inStatus = 'late';
+                                            $totalTerlambat++;
+                                            $parts = explode(':', $jamMasuk);
+                                            $mIn = ((int)($parts[0] ?? 0)) * 60 + ((int)($parts[1] ?? 0));
+                                            $minutesLate = max(0, $mIn - (8 * 60));
+                                        }
                                     }
                                 } else {
                                     $inStatus = $isPastOrToday ? ($isHoliday ? 'holiday' : 'absent') : 'upcoming';
@@ -336,11 +360,23 @@ class PresensiController extends Controller
                                     if ($jamKeluar >= '16:00:00') {
                                         $outStatus = 'on_time';
                                     } else {
-                                        $outStatus = 'early';
-                                        $totalPulangCepat++;
-                                        $parts = explode(':', $jamKeluar);
-                                        $mOut = ((int)($parts[0] ?? 0)) * 60 + ((int)($parts[1] ?? 0));
-                                        $minutesEarly = max(0, (16 * 60) - $mOut);
+                                        $matchedOutIzin = $izinCoverage->findMatchingEarlyLeaveIzin(
+                                            $dayIzins,
+                                            $dateStr,
+                                            Carbon::parse("{$dateStr} {$jamKeluar}")
+                                        );
+                                        if ($matchedOutIzin) {
+                                            // Izin pulang cepat yang telah disetujui -> tampil hijau (tepat waktu / pulang sah)
+                                            $outStatus = 'on_time';
+                                            $outExcusedByIzin = true;
+                                            $minutesEarly = 0;
+                                        } else {
+                                            $outStatus = 'early';
+                                            $totalPulangCepat++;
+                                            $parts = explode(':', $jamKeluar);
+                                            $mOut = ((int)($parts[0] ?? 0)) * 60 + ((int)($parts[1] ?? 0));
+                                            $minutesEarly = max(0, (16 * 60) - $mOut);
+                                        }
                                     }
                                 } else {
                                     $outStatus = $isPastOrToday ? ($isHoliday ? 'holiday' : 'absent') : 'upcoming';
@@ -359,13 +395,17 @@ class PresensiController extends Controller
                                 'id' => $rec->id,
                                 'date' => $dateStr,
                                 'is_holiday' => $isHoliday,
-                                'status_kehadiran' => $st,
+                                'status_kehadiran' => $inExcusedByIzin ? 'hadir' : $st,
                                 'in_status' => $inStatus,
                                 'in_time' => $jamMasuk,
                                 'in_minutes_late' => $minutesLate,
+                                'in_excused_by_izin' => $inExcusedByIzin,
+                                'in_izin_label' => $matchedInIzin?->jenisIzin?->nama,
                                 'out_status' => $outStatus,
                                 'out_time' => $jamKeluar,
                                 'out_minutes_early' => $minutesEarly,
+                                'out_excused_by_izin' => $outExcusedByIzin,
+                                'out_izin_label' => $matchedOutIzin?->jenisIzin?->nama,
                                 'catatan' => $rec->catatan,
                                 'is_corrected' => $isCorrected,
                                 'source' => $rec->source,

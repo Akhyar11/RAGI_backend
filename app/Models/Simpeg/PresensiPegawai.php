@@ -30,6 +30,7 @@ class PresensiPegawai extends Model
         'source',
         'device_id',
         'device_ip',
+        'late_minutes',
         'early_leave_minutes',
     ];
 

@@ -4,8 +4,10 @@ namespace App\Services;
 
 use App\Models\Attendance;
 use App\Models\OfficeLocation;
+use App\Models\Simpeg\IzinJamKerja;
 use App\Models\Simpeg\Pegawai;
 use App\Models\SystemSetting;
+use App\Services\Simpeg\IzinJamKerjaCoverageService;
 use Carbon\Carbon;
 use Illuminate\Validation\ValidationException;
 
@@ -14,8 +16,14 @@ class AttendanceService
     public function __construct(
         protected GeofenceService $geofenceService,
         protected PythonFaceService $faceService,
-        protected PresensiSettingService $presensiSettingService
+        protected PresensiSettingService $presensiSettingService,
+        protected ?IzinJamKerjaCoverageService $izinCoverage = null
     ) {}
+
+    protected function izinCoverage(): IzinJamKerjaCoverageService
+    {
+        return $this->izinCoverage ?? app(IzinJamKerjaCoverageService::class);
+    }
 
     /**
      * Memproses Clock In dengan validasi menyeluruh di sisi server.
@@ -35,7 +43,7 @@ class AttendanceService
             ->whereDate('tanggal', $today)
             ->first();
 
-        if ($existing && in_array($existing->status, ['hadir', 'terlambat', 'menunggu_approval']) && $existing->clock_in) {
+        if ($existing && in_array($existing->status, ['hadir', 'terlambat', 'approved', 'menunggu_approval']) && $existing->clock_in) {
             // Karyawan sudah melakukan presensi masuk hari ini.
             // Bila belum melakukan presensi pulang, alihkan otomatis scan ini sebagai presensi pulang (clock-out).
             if ($existing->clock_out === null) {
@@ -162,6 +170,17 @@ class AttendanceService
                 ? (int) $employee->shiftTemplate->max_late_clock_in_minutes
                 : (int) SystemSetting::get('max_late_clock_in_minutes', 240));
 
+        $approvedIzins = $this->izinCoverage()->getApprovedForDate($employee->id, $today);
+        $effectiveScheduledStart = ($schedule && !$schedule->is_day_off && $schedule->start_time)
+            ? Carbon::parse("{$today} {$schedule->start_time}")
+            : Carbon::parse("{$today} 08:00:00");
+        $arrivalAllowedUntil = $this->izinCoverage()->getLatestArrivalDeadline(
+            $approvedIzins,
+            $today,
+            $effectiveScheduledStart
+        );
+        $isCoveredByArrivalIzin = $arrivalAllowedUntil !== null && $now->lessThanOrEqualTo($arrivalAllowedUntil);
+
         // Aturan E: Batas Pembukaan Presensi Masuk (Tidak boleh scan terlalu pagi sebelum shift dibuka)
         // Aturan E2: Batas Penutupan Presensi Masuk (Jika melewati batas cutoff masuk, alihkan otomatis ke Presensi Pulang)
         // Aturan E3: Jika jam shift telah berakhir, alihkan otomatis sebagai Presensi Pulang
@@ -171,7 +190,7 @@ class AttendanceService
 
             if ($schedule->end_time) {
                 $scheduledEnd = $schedule->getScheduledEndForDate($today);
-                if ($now->greaterThanOrEqualTo($scheduledEnd)) {
+                if (!$isCoveredByArrivalIzin && $now->greaterThanOrEqualTo($scheduledEnd)) {
                     // Jam kerja shift telah berakhir (misal scan jam 17:00 pada shift 08:00 - 16:00).
                     // Alihkan secara otomatis ke proses presensi pulang (clock-out).
                     return $this->processClockOut($employee, $data);
@@ -180,8 +199,11 @@ class AttendanceService
 
             if ($maxLateClockInMinutes > 0) {
                 $latestClockIn = $scheduledStart->copy()->addMinutes($maxLateClockInMinutes);
-                if ($now->greaterThan($latestClockIn)) {
-                    // Batas akhir presensi masuk (cutoff) telah terlampaui (misal lewat jam 12:00 pada shift jam 08:00).
+                $effectiveLatestClockIn = ($arrivalAllowedUntil && $arrivalAllowedUntil->greaterThan($latestClockIn))
+                    ? $arrivalAllowedUntil
+                    : $latestClockIn;
+                if ($now->greaterThan($effectiveLatestClockIn)) {
+                    // Batas akhir presensi masuk (cutoff) telah terlampaui dan tidak tertutup izin datang terlambat.
                     // Alihkan secara otomatis ke proses presensi pulang (clock-out) tanpa mencatat presensi masuk.
                     return $this->processClockOut($employee, $data);
                 }
@@ -194,7 +216,10 @@ class AttendanceService
             $fallbackEnd = Carbon::parse("{$today} 17:00:00");
             $fallbackStart = Carbon::parse("{$today} 08:00:00");
             $latestClockIn = $fallbackStart->copy()->addMinutes($maxLateClockInMinutes);
-            if ($now->greaterThan($latestClockIn) || $now->greaterThanOrEqualTo($fallbackEnd)) {
+            $effectiveLatestClockIn = ($arrivalAllowedUntil && $arrivalAllowedUntil->greaterThan($latestClockIn))
+                ? $arrivalAllowedUntil
+                : $latestClockIn;
+            if (!$isCoveredByArrivalIzin && ($now->greaterThan($effectiveLatestClockIn) || $now->greaterThanOrEqualTo($fallbackEnd))) {
                 return $this->processClockOut($employee, $data);
             }
 
@@ -208,6 +233,9 @@ class AttendanceService
         $status = 'hadir';
         $requiresApproval = false;
         $lateMinutes = 0;
+        $matchedArrivalIzin = empty($rejectionReasons)
+            ? $this->izinCoverage()->findMatchingArrivalIzin($approvedIzins, $today, $now, $effectiveScheduledStart)
+            : null;
 
         if (!empty($rejectionReasons)) {
             $status = 'ditolak';
@@ -222,10 +250,15 @@ class AttendanceService
             $lateThreshold = $scheduledStart->copy()->addMinutes($lateToleranceMinutes);
 
             if ($now->greaterThan($lateThreshold)) {
-                $status = 'terlambat';
-                $lateMinutes = (int) $scheduledStart->diffInMinutes($now, false);
-                if ($lateMinutes < 0) {
+                if ($matchedArrivalIzin) {
+                    $status = 'hadir';
                     $lateMinutes = 0;
+                } else {
+                    $status = 'terlambat';
+                    $lateMinutes = (int) $scheduledStart->diffInMinutes($now, false);
+                    if ($lateMinutes < 0) {
+                        $lateMinutes = 0;
+                    }
                 }
             }
         }
@@ -261,6 +294,7 @@ class AttendanceService
             'clock_in_face_score' => $faceScore,
             'clock_in_is_mock_location' => $isMock,
             'status' => $status,
+            'status_kehadiran' => $status,
             'late_minutes' => $lateMinutes,
             'rejection_reason' => $formattedRejection,
             'source' => $data['source'] ?? 'mobile_gps',
@@ -288,6 +322,13 @@ class AttendanceService
                 $attendanceData['notes'] = "Terlambat {$lateMinutes} menit (Jadwal: {$schedule->start_time}, Toleransi: {$lateToleranceMinutes} mnt, Masuk: {$now->format('H:i:s')})."
                     . ($existing && $existing->status === 'ditolak' ? ' Presensi berhasil setelah percobaan sebelumnya sempat ditolak.' : '')
                     . ($existing && $existing->status === 'alfa' ? ' Mencatat ulang hasil cut-off Alfa menjadi kehadiran terlambat.' : '');
+            } elseif ($matchedArrivalIzin) {
+                $jenisNama = $matchedArrivalIzin->jenisIzin?->nama ?? 'Izin Datang Terlambat';
+                $batasJam = substr((string) ($matchedArrivalIzin->jam_selesai ?: $matchedArrivalIzin->jam_mulai), 0, 5);
+                $attendanceData['is_approved_by_admin'] = true;
+                $attendanceData['approved_by'] = $matchedArrivalIzin->approved_by;
+                $attendanceData['approved_at'] = $matchedArrivalIzin->approved_at ?? $now;
+                $attendanceData['notes'] = "Hadir ({$jenisNama} disetujui s/d {$batasJam}, masuk {$now->format('H:i:s')}).";
             } else {
                 $attendanceData['notes'] = $requiresApproval
                     ? 'Presensi masuk pada hari libur terjadwal (butuh persetujuan HR).'
@@ -434,7 +475,7 @@ class AttendanceService
 
         $attendance = Attendance::where('pegawai_id', $employee->id)
             ->whereDate('tanggal', $today)
-            ->whereIn('status', ['hadir', 'terlambat', 'menunggu_approval'])
+            ->whereIn('status', ['hadir', 'terlambat', 'approved', 'menunggu_approval'])
             ->whereNotNull('clock_in')
             ->first();
 
@@ -445,7 +486,7 @@ class AttendanceService
         $yesterdayStr = $now->copy()->subDay()->toDateString();
         $candidate = Attendance::where('pegawai_id', $employee->id)
             ->whereDate('tanggal', $yesterdayStr)
-            ->whereIn('status', ['hadir', 'terlambat', 'menunggu_approval'])
+            ->whereIn('status', ['hadir', 'terlambat', 'approved', 'menunggu_approval'])
             ->whereNotNull('clock_in')
             ->whereNull('clock_out')
             ->first();
@@ -648,6 +689,12 @@ class AttendanceService
         $nationalHoliday = \App\Models\NationalHoliday::isHoliday($today);
         $isHolidayForEmployee = $nationalHoliday && $appliesNationalHoliday;
 
+        $approvedIzins = $this->izinCoverage()->getApprovedForDate($employee->id, $dutyDateStr);
+        $matchedEarlyLeaveIzin = $this->izinCoverage()->findMatchingEarlyLeaveIzin($approvedIzins, $dutyDateStr, $now);
+        $izinEarliestClockOut = $matchedEarlyLeaveIzin
+            ? $this->izinCoverage()->resolveEarlyLeaveAllowedFrom($matchedEarlyLeaveIzin, $dutyDateStr)
+            : null;
+
         $earlyLeaveMinutes = 0;
         if ($schedule && !$schedule->is_day_off && $schedule->end_time && !$isHolidayForEmployee) {
             // getScheduledEndForDate otomatis +1 hari untuk shift lintas hari.
@@ -661,19 +708,26 @@ class AttendanceService
                 : $earlyLeaveToleranceMinutes;
 
             $earliestClockOut = $scheduledEnd->copy()->subMinutes($earlyTolerance);
+            $effectiveEarliestClockOut = ($izinEarliestClockOut && $izinEarliestClockOut->lessThan($earliestClockOut))
+                ? $izinEarliestClockOut
+                : $earliestClockOut;
 
             $latestClockOut = ($maxLateClockOutMinutes > 0)
                 ? $scheduledEnd->copy()->addMinutes($maxLateClockOutMinutes)
                 : null;
 
-            if ($now->lessThan($earliestClockOut)) {
-                $rejectionReasons[] = "Presensi pulang belum dibuka. Presensi pulang untuk shift ini ({$schedule->start_time} - {$schedule->end_time}) baru dapat dilakukan mulai pukul {$earliestClockOut->format('H:i')}.";
+            if ($now->lessThan($effectiveEarliestClockOut)) {
+                $rejectionReasons[] = "Presensi pulang belum dibuka. Presensi pulang untuk shift ini ({$schedule->start_time} - {$schedule->end_time}) baru dapat dilakukan mulai pukul {$effectiveEarliestClockOut->format('H:i')}.";
             } elseif ($latestClockOut && $now->greaterThan($latestClockOut)) {
                 $rejectionReasons[] = "Presensi pulang telah ditutup. Batas maksimal presensi pulang untuk shift ini ({$schedule->start_time} - {$schedule->end_time}) adalah {$maxLateClockOutMinutes} menit setelah jam pulang (terakhir pukul {$latestClockOut->format('H:i')}). Hubungi HR untuk pencatatan manual.";
             } elseif ($now->lessThan($scheduledEnd)) {
-                $earlyLeaveMinutes = (int) $now->diffInMinutes($scheduledEnd, false);
-                if ($earlyLeaveMinutes < 0) {
+                if ($matchedEarlyLeaveIzin) {
                     $earlyLeaveMinutes = 0;
+                } else {
+                    $earlyLeaveMinutes = (int) $now->diffInMinutes($scheduledEnd, false);
+                    if ($earlyLeaveMinutes < 0) {
+                        $earlyLeaveMinutes = 0;
+                    }
                 }
             }
         } elseif (!$schedule && !$isHolidayForEmployee) {
@@ -684,12 +738,15 @@ class AttendanceService
             $earliestClockOut = ($maxEarlyClockOutMinutes > 0)
                 ? $fallbackEnd->copy()->subMinutes($maxEarlyClockOutMinutes)
                 : Carbon::parse("{$today} 12:00:00");
+            $effectiveEarliestClockOut = ($izinEarliestClockOut && $izinEarliestClockOut->lessThan($earliestClockOut))
+                ? $izinEarliestClockOut
+                : $earliestClockOut;
             $latestClockOut = ($maxLateClockOutMinutes > 0)
                 ? $fallbackEnd->copy()->addMinutes($maxLateClockOutMinutes)
                 : null;
 
-            if ($now->lessThan($earliestClockOut)) {
-                $rejectionReasons[] = "Presensi pulang belum dibuka. Jam kerja reguler berakhir pukul 17:00 (presensi pulang baru dapat dilakukan mulai pukul {$earliestClockOut->format('H:i')}).";
+            if ($now->lessThan($effectiveEarliestClockOut)) {
+                $rejectionReasons[] = "Presensi pulang belum dibuka. Jam kerja reguler berakhir pukul 17:00 (presensi pulang baru dapat dilakukan mulai pukul {$effectiveEarliestClockOut->format('H:i')}).";
             } elseif ($latestClockOut && $now->greaterThan($latestClockOut)) {
                 $rejectionReasons[] = "Presensi pulang telah ditutup. Batas maksimal presensi pulang reguler adalah pukul {$latestClockOut->format('H:i')}. Hubungi HR untuk pencatatan manual.";
             }
@@ -752,6 +809,20 @@ class AttendanceService
             $clockOutData['notes'] = !empty($attendance->notes)
                 ? $attendance->notes . ' | ' . $customNote
                 : $customNote;
+        }
+
+        if ($matchedEarlyLeaveIzin) {
+            $jenisNama = $matchedEarlyLeaveIzin->jenisIzin?->nama ?? 'Izin Pulang Cepat';
+            $earlyNote = "Pulang sesuai {$jenisNama} disetujui ({$now->format('H:i:s')}).";
+            $baseNote = $clockOutData['notes'] ?? $attendance->notes;
+            $clockOutData['notes'] = !empty($baseNote)
+                ? $baseNote . ' | ' . $earlyNote
+                : $earlyNote;
+            if (!$attendance->is_approved_by_admin) {
+                $clockOutData['is_approved_by_admin'] = true;
+                $clockOutData['approved_by'] = $matchedEarlyLeaveIzin->approved_by;
+                $clockOutData['approved_at'] = $matchedEarlyLeaveIzin->approved_at ?? $now;
+            }
         }
 
         if ($isMissingClockIn) {

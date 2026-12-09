@@ -863,9 +863,13 @@ Mengambil data rekap matriks presensi bulanan (siklus tanggal 26 s/d 25) per peg
             "in_status": "absent",
             "in_time": null,
             "in_minutes_late": 0,
+            "in_excused_by_izin": false,
+            "in_izin_label": null,
             "out_status": "absent",
             "out_time": null,
             "out_minutes_early": 0,
+            "out_excused_by_izin": false,
+            "out_izin_label": null,
             "catatan": null
           }
         },

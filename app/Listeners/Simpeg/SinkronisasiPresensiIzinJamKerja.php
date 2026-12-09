@@ -4,26 +4,32 @@ namespace App\Listeners\Simpeg;
 
 use App\Events\Simpeg\IzinJamKerjaDisetujui;
 use App\Models\Simpeg\PresensiPegawai;
+use App\Services\Simpeg\IzinJamKerjaCoverageService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 
 class SinkronisasiPresensiIzinJamKerja
 {
+    public function __construct(
+        protected ?IzinJamKerjaCoverageService $izinCoverage = null
+    ) {}
+
     /**
      * Handle the event.
      */
     public function handle(IzinJamKerjaDisetujui $event): void
     {
-        $izin = $event->izinJamKerja;
+        $izin = $event->izinJamKerja->loadMissing('jenisIzin');
+        $coverage = $this->izinCoverage ?? app(IzinJamKerjaCoverageService::class);
         $dateStr = Carbon::parse($izin->tanggal)->format('Y-m-d');
         $namaIzin = $izin->jenisIzin?->nama ?? 'Izin Jam Kerja';
-        $kodeIzin = $izin->jenisIzin?->kode ?? '';
+        $kind = $coverage->classifyJenis($izin);
 
         $disposisi = "[Izin Resmi: {$namaIzin} ({$izin->jam_mulai} - {$izin->jam_selesai})] Alasan: {$izin->alasan}";
 
         try {
             $presensi = PresensiPegawai::where('pegawai_id', $izin->pegawai_id)
-                ->where('tanggal', $dateStr)
+                ->whereDate('tanggal', $dateStr)
                 ->first();
 
             if ($presensi) {
@@ -39,9 +45,34 @@ class SinkronisasiPresensiIzinJamKerja
                     'approved_at' => now(),
                 ];
 
-                // Jika izin dispensasi keterlambatan, nol-kan menit keterlambatan
-                if ($kodeIzin === 'TERLAMBAT') {
-                    $updatePayload['late_minutes'] = 0;
+                if (!empty($presensi->jam_masuk) || !empty($presensi->jam_keluar)) {
+                    $updatePayload['status_kehadiran'] = 'hadir';
+                }
+
+                // Nol-kan keterlambatan bila izin datang terlambat / izin awal hari mencakup jam masuk aktual
+                $allowedUntil = $coverage->resolveArrivalAllowedUntil($izin, $dateStr);
+                if ($kind === IzinJamKerjaCoverageService::KIND_LATE_ARRIVAL || $allowedUntil !== null) {
+                    if (empty($presensi->jam_masuk) || $allowedUntil === null) {
+                        $updatePayload['late_minutes'] = 0;
+                    } else {
+                        $clockInAt = Carbon::parse($dateStr . ' ' . substr((string) $presensi->jam_masuk, 0, 8));
+                        if ($clockInAt->lessThanOrEqualTo($allowedUntil)) {
+                            $updatePayload['late_minutes'] = 0;
+                        }
+                    }
+                }
+
+                // Nol-kan pulang cepat bila izin pulang cepat / izin akhir hari mencakup jam pulang aktual
+                $allowedFrom = $coverage->resolveEarlyLeaveAllowedFrom($izin, $dateStr);
+                if ($kind === IzinJamKerjaCoverageService::KIND_EARLY_LEAVE || $allowedFrom !== null) {
+                    if (empty($presensi->jam_keluar) || $allowedFrom === null) {
+                        $updatePayload['early_leave_minutes'] = 0;
+                    } else {
+                        $clockOutAt = Carbon::parse($dateStr . ' ' . substr((string) $presensi->jam_keluar, 0, 8));
+                        if ($clockOutAt->greaterThanOrEqualTo($allowedFrom)) {
+                            $updatePayload['early_leave_minutes'] = 0;
+                        }
+                    }
                 }
 
                 $presensi->update($updatePayload);

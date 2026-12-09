@@ -109,12 +109,38 @@ class PayrollCalculationService
             $hariHadirValid = (int) $existingGaji->jumlah_hari_hadir_tepat_waktu;
         }
 
-        $hariTerlambat = $presensiLogs->filter(function ($log) {
+        $izinCoverage = app(IzinJamKerjaCoverageService::class);
+        $izinMap = [];
+        if ($presensiLogs->isNotEmpty()) {
+            $dates = $presensiLogs->map(fn ($l) => Carbon::parse($l->tanggal)->toDateString())->sort()->values();
+            $izinMap = $izinCoverage->getApprovedMapForRange(
+                (string) $dates->first(),
+                (string) $dates->last(),
+                (int) $pegawai->id
+            );
+        }
+
+        $hariTerlambat = $presensiLogs->filter(function ($log) use ($izinCoverage, $izinMap, $pegawai) {
+            $dateStr = Carbon::parse($log->tanggal)->toDateString();
+            $dayIzins = $izinMap[$pegawai->id][$dateStr] ?? collect();
+
+            if (!empty($log->jam_masuk)) {
+                $jamMasuk = substr((string) $log->jam_masuk, 0, 8);
+                if ($izinCoverage->findMatchingArrivalIzin($dayIzins, $dateStr, Carbon::parse("{$dateStr} {$jamMasuk}"))) {
+                    return false;
+                }
+                if ($log->status_kehadiran === 'terlambat') {
+                    return true;
+                }
+                // Jika sudah di-approve admin dengan late_minutes = 0, tidak dianggap terlambat
+                if ($log->status === 'approved' && (int) ($log->late_minutes ?? 0) === 0 && !empty($log->is_approved_by_admin)) {
+                    return false;
+                }
+                return $jamMasuk > '08:15:00';
+            }
+
             if ($log->status_kehadiran === 'terlambat') {
                 return true;
-            }
-            if (!empty($log->jam_masuk)) {
-                return substr((string) $log->jam_masuk, 0, 8) > '08:15:00';
             }
             return false;
         })->count();

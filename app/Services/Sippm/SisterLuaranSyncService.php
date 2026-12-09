@@ -188,6 +188,10 @@ class SisterLuaranSyncService
         string $progressId,
         ?int $requestedBy = null
     ): array {
+        if (! app()->runningUnitTests()) {
+            @set_time_limit(0);
+        }
+
         $this->assertValidType($type);
         $progressKey = $this->progressKey($progressId);
 
@@ -421,16 +425,32 @@ class SisterLuaranSyncService
                 return 'soft_deleted';
             }
 
+            $nextIndexing = $payload['indexing'];
+            $nextJenis = $payload['jenis_publikasi'];
+            if ($nextIndexing === 'lainnya' && ! empty($existing->indexing) && $existing->indexing !== 'lainnya') {
+                $nextIndexing = $existing->indexing;
+                if (! empty($existing->jenis_publikasi) && $existing->jenis_publikasi !== 'jurnal_non_akreditasi') {
+                    $nextJenis = $existing->jenis_publikasi;
+                }
+            }
+
+            $nextJournalName = $payload['nama_jurnal_prosiding'];
+            if (strtolower($nextJournalName) === 'publikasi sister'
+                && ! empty($existing->nama_jurnal_prosiding)
+                && strtolower($existing->nama_jurnal_prosiding) !== 'publikasi sister') {
+                $nextJournalName = $existing->nama_jurnal_prosiding;
+            }
+
             $updatable = [
                 'sister_id' => $payload['sister_id'],
                 'judul_artikel' => $payload['judul_artikel'],
-                'jenis_publikasi' => $payload['jenis_publikasi'],
-                'nama_jurnal_prosiding' => $payload['nama_jurnal_prosiding'],
-                'indexing' => $payload['indexing'],
+                'jenis_publikasi' => $nextJenis,
+                'nama_jurnal_prosiding' => $nextJournalName,
+                'indexing' => $nextIndexing,
                 'volume_issue_tahun' => $payload['volume_issue_tahun'],
-                'doi' => $payload['doi'],
-                'url_artikel' => $payload['url_artikel'],
-                'publisher' => $payload['publisher'],
+                'doi' => $payload['doi'] ?: $existing->doi,
+                'url_artikel' => $payload['url_artikel'] ?: $existing->url_artikel,
+                'publisher' => $payload['publisher'] ?: $existing->publisher,
                 'sumber_sinkronisasi' => 'sister',
             ];
 

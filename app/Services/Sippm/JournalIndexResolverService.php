@@ -10,13 +10,23 @@ use Throwable;
 
 /**
  * Menyelesaikan klasifikasi jenis_publikasi & indexing (SINTA 1-6, Scopus Q1-Q4, WoS)
- * dari metadata SISTER WS 1.0, diperkaya dengan direktori Jurnal SINTA & OpenAlex (cached).
+ * dari metadata SISTER WS 1.0, diperkaya dengan direktori Jurnal SINTA, OpenAlex, & Crossref (cached).
  */
 class JournalIndexResolverService
 {
-    private const CACHE_HIT_TTL_DAYS = 7;
-    private const CACHE_MISS_TTL_HOURS = 24;
-    private const HTTP_TIMEOUT_SECONDS = 5;
+    private const CACHE_PREFIX = 'sippm:journal-index:v2:';
+    private const CACHE_HIT_TTL_DAYS = 14;
+    private const CACHE_MISS_TTL_HOURS = 6;
+    private const HTTP_TIMEOUT_SECONDS = 8;
+    private const EXTERNAL_THROTTLE_MICROSECONDS = 120_000;
+
+    /**
+     * Cache in-memory selama satu siklus batch/command agar jurnal yang sama
+     * tidak memicu HTTP request berulang-ulang.
+     *
+     * @var array<string, mixed>
+     */
+    private array $memoryCache = [];
 
     /**
      * Memetakan metadata publikasi SISTER (plus lookup eksternal cached bila perlu).
@@ -28,7 +38,13 @@ class JournalIndexResolverService
     {
         $jenisText = strtolower(trim((string) ($src['jenis_publikasi'] ?? '')));
         $katText = strtolower(trim((string) ($src['kategori_kegiatan'] ?? '')));
-        $extraIndexText = strtolower(trim((string) ($src['indeks'] ?? $src['index'] ?? $src['akreditasi'] ?? $src['sinta'] ?? '')));
+        $extraIndexText = strtolower(trim((string) (
+            $src['indeks']
+            ?? $src['index']
+            ?? $src['akreditasi']
+            ?? $src['sinta']
+            ?? ''
+        )));
         $combined = trim($jenisText . ' ' . $katText . ' ' . $extraIndexText);
 
         $quartile = $this->parseQuartile($src['quartile'] ?? null);
@@ -97,42 +113,43 @@ class JournalIndexResolverService
 
         $issns = $this->extractIssnCandidates($src);
         $journalName = $this->extractJournalName($src);
-        $doi = $this->normalizeDoi($src['doi'] ?? null);
+        $articleTitle = $this->extractArticleTitle($src);
+        $doi = $this->normalizeDoi($src['doi'] ?? ($src['tautan'] ?? ($src['url_artikel'] ?? null)));
+        $urlText = strtolower(trim((string) ($src['tautan'] ?? $src['url_artikel'] ?? '')));
 
-        $isInternationalHint = str_contains($combined, 'internasional') || str_contains($combined, 'international');
+        $isInternationalHint = str_contains($combined, 'internasional')
+            || str_contains($combined, 'international')
+            || str_contains($urlText, 'scopus.com')
+            || str_contains($urlText, 'sciencedirect.com')
+            || str_contains($urlText, 'ieeexplore.ieee.org')
+            || str_contains($urlText, 'springer.com')
+            || str_contains($urlText, 'wiley.com');
+
         $isSintaHint = str_contains($combined, 'terakreditasi')
             || str_contains($combined, 'sinta')
             || str_contains($combined, 'garuda')
             || str_contains($combined, 'nasional')
+            || str_contains($urlText, 'sinta.kemdik')
             || strtoupper(trim((string) ($src['asal_data'] ?? ''))) === 'SINTA';
 
         // Tier 2: Lookup direktori Jurnal SINTA (by ISSN / e-ISSN / nama jurnal)
         if ($allowExternalLookup && ($issns !== [] || $journalName !== null)) {
             $sintaInfo = $this->lookupSintaJournal($issns, $journalName);
             if ($sintaInfo !== null) {
-                if (! empty($sintaInfo['sinta_rank'])) {
-                    return [
-                        'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
-                        'indexing' => 'sinta_' . $sintaInfo['sinta_rank'],
-                        'publisher' => $publisher ?? ($sintaInfo['publisher'] ?? null),
-                        'citation_count' => $citationCount,
-                    ];
-                }
-                if (! empty($sintaInfo['is_wos'])) {
-                    return [
-                        'jenis_publikasi' => 'jurnal_internasional_bereputasi',
-                        'indexing' => 'wos',
-                        'publisher' => $publisher ?? ($sintaInfo['publisher'] ?? null),
-                        'citation_count' => $citationCount,
-                    ];
+                $resolvedFromSinta = $this->buildResultFromSintaInfo(
+                    $sintaInfo,
+                    $publisher,
+                    $citationCount
+                );
+                if ($resolvedFromSinta !== null) {
+                    return $resolvedFromSinta;
                 }
             }
         }
 
-        // Tier 3: Lookup OpenAlex (by DOI atau ISSN) untuk memperkaya publisher, sitasi, & menemukan ISSN jurnal
-        $openAlexMeta = null;
-        if ($allowExternalLookup && ($doi !== null || $issns !== [])) {
-            $openAlexMeta = $this->lookupOpenAlex($doi, $issns);
+        // Tier 3: Lookup OpenAlex (by DOI, ISSN, atau nama jurnal) untuk ISSN, publisher, & sitasi
+        if ($allowExternalLookup && ($doi !== null || $issns !== [] || $journalName !== null)) {
+            $openAlexMeta = $this->lookupOpenAlex($doi, $issns, $journalName);
             if ($openAlexMeta !== null) {
                 if ($publisher === null && ! empty($openAlexMeta['publisher'])) {
                     $publisher = $openAlexMeta['publisher'];
@@ -141,21 +158,65 @@ class JournalIndexResolverService
                     $citationCount = (int) $openAlexMeta['citation_count'];
                 }
 
-                // Jika OpenAlex memberi ISSN baru yang belum dicoba di SINTA, coba lookup SINTA lagi
                 $discoveredIssns = array_values(array_diff($openAlexMeta['issns'] ?? [], $issns));
+                $discoveredJournal = $openAlexMeta['journal_name'] ?? $journalName;
                 if ($discoveredIssns !== []) {
-                    $sintaFromOpenAlex = $this->lookupSintaJournal($discoveredIssns, $journalName);
-                    if ($sintaFromOpenAlex !== null && ! empty($sintaFromOpenAlex['sinta_rank'])) {
-                        return [
-                            'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
-                            'indexing' => 'sinta_' . $sintaFromOpenAlex['sinta_rank'],
-                            'publisher' => $publisher,
-                            'citation_count' => $citationCount,
-                        ];
+                    $issns = array_values(array_unique(array_merge($issns, $discoveredIssns)));
+                    $sintaFromOpenAlex = $this->lookupSintaJournal($discoveredIssns, $discoveredJournal);
+                    if ($sintaFromOpenAlex !== null) {
+                        $resolvedFromSinta = $this->buildResultFromSintaInfo(
+                            $sintaFromOpenAlex,
+                            $publisher,
+                            $citationCount
+                        );
+                        if ($resolvedFromSinta !== null) {
+                            return $resolvedFromSinta;
+                        }
                     }
                 }
 
                 if (($openAlexMeta['type'] ?? '') === 'conference') {
+                    return [
+                        'jenis_publikasi' => $isInternationalHint ? 'prosiding_internasional' : 'prosiding_nasional',
+                        'indexing' => 'lainnya',
+                        'publisher' => $publisher,
+                        'citation_count' => $citationCount,
+                    ];
+                }
+            }
+        }
+
+        // Tier 4: Fallback Crossref (berdasarkan DOI atau judul artikel) untuk menemukan ISSN jurnal
+        if ($allowExternalLookup && ($doi !== null || $articleTitle !== null)) {
+            $crossrefMeta = $this->lookupCrossref($doi, $articleTitle, $journalName);
+            if ($crossrefMeta !== null) {
+                if ($publisher === null && ! empty($crossrefMeta['publisher'])) {
+                    $publisher = $crossrefMeta['publisher'];
+                }
+                if ($citationCount === 0 && ! empty($crossrefMeta['citation_count'])) {
+                    $citationCount = (int) $crossrefMeta['citation_count'];
+                }
+
+                $crossrefIssns = array_values(array_diff($crossrefMeta['issns'] ?? [], $issns));
+                $targetJournal = $crossrefMeta['journal_name'] ?? $journalName;
+                if ($crossrefIssns !== [] || ($targetJournal !== null && $targetJournal !== $journalName)) {
+                    $sintaFromCrossref = $this->lookupSintaJournal(
+                        $crossrefIssns !== [] ? $crossrefIssns : $issns,
+                        $targetJournal
+                    );
+                    if ($sintaFromCrossref !== null) {
+                        $resolvedFromSinta = $this->buildResultFromSintaInfo(
+                            $sintaFromCrossref,
+                            $publisher,
+                            $citationCount
+                        );
+                        if ($resolvedFromSinta !== null) {
+                            return $resolvedFromSinta;
+                        }
+                    }
+                }
+
+                if (in_array($crossrefMeta['type'] ?? '', ['proceedings-article', 'proceedings'], true)) {
                     return [
                         'jenis_publikasi' => $isInternationalHint ? 'prosiding_internasional' : 'prosiding_nasional',
                         'indexing' => 'lainnya',
@@ -177,6 +238,7 @@ class JournalIndexResolverService
 
         if (str_contains($combined, 'terakreditasi')
             || str_contains($combined, 'sinta')
+            || str_contains($urlText, 'sinta.kemdik')
             || strtoupper(trim((string) ($src['asal_data'] ?? ''))) === 'SINTA') {
             return [
                 'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
@@ -211,9 +273,11 @@ class JournalIndexResolverService
     public function resolveFromExistingModel(PublikasiIlmiah $pub, bool $allowExternalLookup = true): array
     {
         return $this->resolve([
+            'judul_artikel' => $pub->judul_artikel,
             'jenis_publikasi' => str_replace('_', ' ', (string) $pub->jenis_publikasi),
             'nama_jurnal' => $pub->nama_jurnal_prosiding,
             'doi' => $pub->doi,
+            'url_artikel' => $pub->url_artikel,
             'penerbit' => $pub->publisher,
             'citation_count' => $pub->citation_count,
         ], $allowExternalLookup);
@@ -233,6 +297,49 @@ class JournalIndexResolverService
         }
 
         return 0;
+    }
+
+    /**
+     * @param  array{sinta_rank: int|null, is_scopus: bool, is_wos: bool, publisher: ?string}  $sintaInfo
+     * @return array{jenis_publikasi: string, indexing: string, publisher: ?string, citation_count: int}|null
+     */
+    private function buildResultFromSintaInfo(array $sintaInfo, ?string $publisher, int $citationCount): ?array
+    {
+        $resolvedPublisher = $publisher ?? ($sintaInfo['publisher'] ?? null);
+
+        if (! empty($sintaInfo['sinta_rank'])) {
+            $rank = (int) $sintaInfo['sinta_rank'];
+            $isBereputasi = ! empty($sintaInfo['is_scopus']) || ! empty($sintaInfo['is_wos']);
+
+            return [
+                'jenis_publikasi' => $isBereputasi ? 'jurnal_internasional_bereputasi' : 'jurnal_nasional_terakreditasi',
+                'indexing' => "sinta_{$rank}",
+                'publisher' => $resolvedPublisher,
+                'citation_count' => $citationCount,
+            ];
+        }
+
+        if (! empty($sintaInfo['is_wos'])) {
+            return [
+                'jenis_publikasi' => 'jurnal_internasional_bereputasi',
+                'indexing' => 'wos',
+                'publisher' => $resolvedPublisher,
+                'citation_count' => $citationCount,
+            ];
+        }
+
+        if (! empty($sintaInfo['is_scopus'])) {
+            // Jurnal terindeks Scopus di portal SINTA otomatis masuk kategori bereputasi;
+            // jika belum ada angka kuartil Q1-Q4 dari sumber lain, pakai SINTA 1 sebagai klasifikasi teraman yang valid.
+            return [
+                'jenis_publikasi' => 'jurnal_internasional_bereputasi',
+                'indexing' => 'sinta_1',
+                'publisher' => $resolvedPublisher,
+                'citation_count' => $citationCount,
+            ];
+        }
+
+        return null;
     }
 
     private function containsWos(string $text): bool
@@ -270,18 +377,41 @@ class JournalIndexResolverService
     }
 
     /**
+     * Mengekstrak kandidat ISSN / E-ISSN dari field terstruktur maupun teks judul/penerbit.
+     *
      * @param  array<string, mixed>  $src
      * @return list<string>
      */
     private function extractIssnCandidates(array $src): array
     {
-        $rawCandidates = [
-            $src['e_issn'] ?? null,
-            $src['eissn'] ?? null,
-            $src['issn'] ?? null,
-            $src['p_issn'] ?? null,
-            $src['pissn'] ?? null,
-        ];
+        $rawCandidates = [];
+        foreach (['e_issn', 'eissn', 'issn', 'p_issn', 'pissn'] as $key) {
+            if (! isset($src[$key])) {
+                continue;
+            }
+            if (is_array($src[$key])) {
+                foreach ($src[$key] as $item) {
+                    $rawCandidates[] = (string) $item;
+                }
+            } else {
+                $rawCandidates[] = (string) $src[$key];
+            }
+        }
+
+        // Scan juga teks nama jurnal / penerbit / keterangan untuk ISSN bertanda hubung (XXXX-XXXX)
+        foreach (['nama_jurnal', 'nama_jurnal_prosiding', 'penerbit', 'publisher', 'keterangan', 'catatan'] as $textKey) {
+            $val = (string) ($src[$textKey] ?? '');
+            if ($val !== '' && preg_match_all('/\b(\d{4}[-\s]\d{3}[0-9X])\b/i', $val, $matches)) {
+                foreach ($matches[1] as $match) {
+                    $rawCandidates[] = $match;
+                }
+            }
+            if ($val !== '' && preg_match_all('/issn\s*[:=]?\s*(\d{7}[0-9X])\b/i', $val, $matchesPlain)) {
+                foreach ($matchesPlain[1] as $match) {
+                    $rawCandidates[] = $match;
+                }
+            }
+        }
 
         $normalized = [];
         foreach ($rawCandidates as $raw) {
@@ -300,7 +430,16 @@ class JournalIndexResolverService
      */
     private function extractJournalName(array $src): ?string
     {
-        $name = trim((string) ($src['nama_jurnal'] ?? $src['nama_jurnal_prosiding'] ?? ''));
+        $rawName = trim((string) ($src['nama_jurnal'] ?? $src['nama_jurnal_prosiding'] ?? ''));
+        if ($rawName === '') {
+            return null;
+        }
+
+        // Bersihkan sisipan ISSN atau nomor volume di akhir nama jurnal
+        $name = preg_replace('/\(\s*(?:p-?issn|e-?issn|issn)[^)]*\)/i', '', $rawName) ?? $rawName;
+        $name = preg_replace('/\b(?:p-?issn|e-?issn|issn)\s*[:=]?\s*\d{4}[-\s]?\d{3}[0-9X]\b/i', '', $name) ?? $name;
+        $name = trim((string) preg_replace('/\s+/', ' ', $name), " \t\n\r\0\x0B-,:;");
+
         if ($name === '' || mb_strlen($name) < 4) {
             return null;
         }
@@ -309,6 +448,8 @@ class JournalIndexResolverService
             'publikasi sister',
             'jurnal / prosiding kampus',
             'jurnal terakreditasi',
+            'jurnal nasional terakreditasi',
+            'jurnal internasional bereputasi',
             'academic journal',
             '-',
         ];
@@ -319,14 +460,29 @@ class JournalIndexResolverService
         return $name;
     }
 
+    /**
+     * @param  array<string, mixed>  $src
+     */
+    private function extractArticleTitle(array $src): ?string
+    {
+        $title = trim((string) ($src['judul_artikel'] ?? $src['judul'] ?? ''));
+        $title = trim((string) preg_replace('/\s+/', ' ', $title));
+
+        return mb_strlen($title) >= 12 ? $title : null;
+    }
+
     private function normalizeDoi(mixed $raw): ?string
     {
-        $clean = trim(str_replace(['https://doi.org/', 'http://doi.org/', 'http://dx.doi.org/', 'https://dx.doi.org/'], '', (string) $raw));
-        if ($clean === '' || ! str_contains($clean, '/')) {
+        $text = trim((string) $raw);
+        if ($text === '') {
             return null;
         }
 
-        return $clean;
+        if (preg_match('/(10\.\d{4,9}\/[-._;()\/:A-Za-z0-9]+)/', $text, $m)) {
+            return rtrim($m[1], '.,;)');
+        }
+
+        return null;
     }
 
     /**
@@ -340,59 +496,91 @@ class JournalIndexResolverService
         $queries = $issns;
         if ($journalName !== null) {
             $queries[] = $journalName;
+            // Jika nama jurnal memiliki subjudul/singkatan (mis. "Jurnal X: Kajian Y"), siapkan query pokoknya juga
+            $shortName = trim((string) preg_split('/[:(]/', $journalName)[0]);
+            if (mb_strlen($shortName) >= 6 && $shortName !== $journalName) {
+                $queries[] = $shortName;
+            }
         }
 
-        foreach ($queries as $query) {
+        foreach (array_values(array_unique($queries)) as $query) {
             $isIssnQuery = (bool) preg_match('/^\d{4}-\d{3}[0-9X]$/', $query);
-            $cacheKey = 'sippm:journal-index:sinta:v1:' . sha1(($isIssnQuery ? 'issn:' : 'name:') . strtolower($query));
+            $cacheKey = self::CACHE_PREFIX . 'sinta:' . sha1(($isIssnQuery ? 'issn:' : 'name:') . strtolower($query));
 
-            $cached = Cache::get($cacheKey);
-            if ($cached !== null) {
+            if (array_key_exists($cacheKey, $this->memoryCache)) {
+                $cached = $this->memoryCache[$cacheKey];
                 if (is_array($cached) && ($cached['found'] ?? false) === true) {
                     return $cached['data'];
                 }
                 continue;
             }
 
-            $html = $this->fetchSintaSearchHtml($query);
-            if ($html === null) {
-                Cache::put($cacheKey, ['found' => false], now()->addHours(self::CACHE_MISS_TTL_HOURS));
+            $cached = Cache::get($cacheKey);
+            if ($cached !== null) {
+                $this->memoryCache[$cacheKey] = $cached;
+                if (is_array($cached) && ($cached['found'] ?? false) === true) {
+                    return $cached['data'];
+                }
                 continue;
             }
 
-            $parsed = $this->parseSintaSearchHtml($html, $issns, $journalName);
+            $fetch = $this->fetchSintaSearchHtml($query);
+            if (! $fetch['ok'] || $fetch['body'] === null) {
+                // PENTING: Jangan cache miss 24 jam saat gagal jaringan / timeout / rate-limit SINTA
+                continue;
+            }
+
+            $parsed = $this->parseSintaSearchHtml($fetch['body'], $issns, $journalName);
             if ($parsed !== null) {
-                Cache::put($cacheKey, ['found' => true, 'data' => $parsed], now()->addDays(self::CACHE_HIT_TTL_DAYS));
+                $entry = ['found' => true, 'data' => $parsed];
+                $this->memoryCache[$cacheKey] = $entry;
+                Cache::put($cacheKey, $entry, now()->addDays(self::CACHE_HIT_TTL_DAYS));
 
                 return $parsed;
             }
 
-            Cache::put($cacheKey, ['found' => false], now()->addHours(self::CACHE_MISS_TTL_HOURS));
+            $missEntry = ['found' => false];
+            $this->memoryCache[$cacheKey] = $missEntry;
+            Cache::put($cacheKey, $missEntry, now()->addHours(self::CACHE_MISS_TTL_HOURS));
         }
 
         return null;
     }
 
-    private function fetchSintaSearchHtml(string $query): ?string
+    /**
+     * @return array{ok: bool, body: ?string}
+     */
+    private function fetchSintaSearchHtml(string $query): array
     {
-        $hosts = [
+        $urls = [
             'https://sinta.kemdiktisaintek.go.id/journals',
             'https://sinta.kemdikbud.go.id/journals',
+            'https://sinta.kemdiktisaintek.go.id/journals/index',
         ];
 
-        foreach ($hosts as $url) {
+        $sawHttp200 = false;
+
+        foreach ($urls as $url) {
+            $this->externalThrottle();
+
             try {
                 $response = Http::timeout(self::HTTP_TIMEOUT_SECONDS)
                     ->withHeaders([
-                        'User-Agent' => 'Mozilla/5.0 (compatible; RAGI-SIPPM/1.0)',
-                        'Accept' => 'text/html,application/xhtml+xml',
+                        'User-Agent' => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+                        'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                        'Accept-Language' => 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
                     ])
                     ->get($url, ['q' => $query]);
 
                 if ($response->successful()) {
                     $body = $response->body();
-                    if (is_string($body) && $body !== '') {
-                        return $body;
+                    if (is_string($body) && trim($body) !== '') {
+                        if ($this->looksLikeChallengePage($body)) {
+                            continue;
+                        }
+                        $sawHttp200 = true;
+
+                        return ['ok' => true, 'body' => $body];
                     }
                 }
             } catch (Throwable $e) {
@@ -400,33 +588,49 @@ class JournalIndexResolverService
             }
         }
 
-        return null;
+        return ['ok' => $sawHttp200, 'body' => null];
+    }
+
+    private function looksLikeChallengePage(string $html): bool
+    {
+        $lower = strtolower($html);
+
+        return str_contains($lower, 'cf-browser-verification')
+            || str_contains($lower, 'just a moment...')
+            || str_contains($lower, 'attention required! | cloudflare');
     }
 
     /**
-     * Mem-parsing hasil HTML SINTA Journals dan memverifikasi kecocokan ISSN / nama jurnal secara ketat.
+     * Mem-parsing hasil HTML SINTA Journals (mendukung ar-list-item maupun list-item SINTA v3)
+     * dan memverifikasi kecocokan ISSN / nama jurnal secara akurat.
      *
      * @param  list<string>  $issns
      * @return array{sinta_rank: int|null, is_scopus: bool, is_wos: bool, publisher: ?string}|null
      */
     public function parseSintaSearchHtml(string $html, array $issns, ?string $journalName): ?array
     {
-        $cards = preg_split('/<div[^>]+class="[^"]*ar-list-item[^"]*"[^>]*>/i', $html);
+        $cards = preg_split('/<div[^>]+class="[^"]*(?:\bar-list-item\b|\blist-item\b)[^"]*"[^>]*>/i', $html);
         if (! is_array($cards) || count($cards) < 2) {
             return null;
         }
 
-        // Hapus prefix sebelum kartu pertama
         array_shift($cards);
 
-        $expectedIssnDigits = array_map(
+        $expectedIssnDigits = array_values(array_filter(array_map(
             fn (string $i) => preg_replace('/[^0-9X]/', '', strtoupper($i)),
             $issns
-        );
+        )));
         $normalizedTargetName = $journalName !== null ? $this->normalizeTitle($journalName) : null;
+        $shortTargetName = $journalName !== null
+            ? $this->normalizeTitle((string) preg_split('/[:(]/', $journalName)[0])
+            : null;
 
-        foreach (array_slice($cards, 0, 10) as $cardHtml) {
-            $plainText = html_entity_decode(strip_tags(preg_replace('/<[^>]+>/', ' ', $cardHtml) ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        foreach (array_slice($cards, 0, 12) as $cardHtml) {
+            $plainText = html_entity_decode(
+                strip_tags(preg_replace('/<[^>]+>/', ' ', $cardHtml) ?? ''),
+                ENT_QUOTES | ENT_HTML5,
+                'UTF-8'
+            );
             $plainText = preg_replace('/\s+/', ' ', trim($plainText)) ?? '';
             if ($plainText === '') {
                 continue;
@@ -434,7 +638,7 @@ class JournalIndexResolverService
 
             $matched = false;
 
-            // Cocokkan ISSN / E-ISSN dari teks kartu
+            // 1. Cocokkan ISSN / E-ISSN dari teks kartu
             if ($expectedIssnDigits !== []) {
                 preg_match_all('/\b(\d{4}[-\s]?\d{3}[0-9X])\b/i', $plainText, $issnMatches);
                 foreach ($issnMatches[1] ?? [] as $foundIssn) {
@@ -446,16 +650,24 @@ class JournalIndexResolverService
                 }
             }
 
-            // Cocokkan judul jurnal pada elemen ar-title jika belum cocok lewat ISSN
+            // 2. Cocokkan judul jurnal pada elemen ar-title / affil-name / profile-name / link profil jurnal
             if (! $matched && $normalizedTargetName !== null) {
-                if (preg_match('/class="[^"]*ar-title[^"]*"[^>]*>(.*?)<\/div>/is', $cardHtml, $titleMatch)) {
-                    $cardTitle = html_entity_decode(strip_tags($titleMatch[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                    $normalizedCardTitle = $this->normalizeTitle($cardTitle);
+                $cardTitleRaw = $this->extractCardTitle($cardHtml);
+                if ($cardTitleRaw !== null) {
+                    $normalizedCardTitle = $this->normalizeTitle($cardTitleRaw);
+                    $shortCardTitle = $this->normalizeTitle((string) preg_split('/[:(]/', $cardTitleRaw)[0]);
+
                     if ($normalizedCardTitle !== '' && $normalizedCardTitle === $normalizedTargetName) {
                         $matched = true;
-                    } elseif ($normalizedCardTitle !== '' && strlen($normalizedTargetName) >= 12) {
+                    } elseif (
+                        $shortTargetName !== null
+                        && mb_strlen($shortTargetName) >= 10
+                        && $shortCardTitle === $shortTargetName
+                    ) {
+                        $matched = true;
+                    } elseif ($normalizedCardTitle !== '' && mb_strlen($normalizedTargetName) >= 10) {
                         similar_text($normalizedTargetName, $normalizedCardTitle, $percent);
-                        if ($percent >= 92.0) {
+                        if ($percent >= 88.0) {
                             $matched = true;
                         }
                     }
@@ -467,14 +679,14 @@ class JournalIndexResolverService
             }
 
             $sintaRank = null;
-            if (preg_match('/\bS([1-6])\s*(?:Accredited|Sinta|Terakreditasi)?\b/i', $plainText, $rankMatch)) {
+            if (preg_match('/\bS([1-6])\s*(?:Accredited|Sinta|Terakreditasi|Journal)?\b/i', $plainText, $rankMatch)) {
                 $sintaRank = (int) $rankMatch[1];
-            } elseif (preg_match('/\bSinta\s*([1-6])\b/i', $plainText, $rankMatch)) {
+            } elseif (preg_match('/\bSinta\s*[-:]?\s*([1-6])\b/i', $plainText, $rankMatch)) {
                 $sintaRank = (int) $rankMatch[1];
             }
 
             $isScopus = (bool) preg_match('/\bScopus\b/i', $plainText);
-            $isWos = (bool) preg_match('/\b(?:Web\s+of\s+Science|WoS)\b/i', $plainText);
+            $isWos = (bool) preg_match('/\b(?:Web\s+of\s+Science|WoS|Clarivate)\b/i', $plainText);
 
             if ($sintaRank === null && ! $isScopus && ! $isWos) {
                 continue;
@@ -484,36 +696,89 @@ class JournalIndexResolverService
                 'sinta_rank' => $sintaRank,
                 'is_scopus' => $isScopus,
                 'is_wos' => $isWos,
-                'publisher' => null,
+                'publisher' => $this->extractCardPublisher($cardHtml),
             ];
         }
 
         return null;
     }
 
+    private function extractCardTitle(string $cardHtml): ?string
+    {
+        $patterns = [
+            '/class="[^"]*(?:\bar-title\b|\baffil-name\b|\bprofile-name\b)[^"]*"[^>]*>(.*?)<\/(?:div|h[1-6]|span|a)>/is',
+            '/<a[^>]+href="[^"]*\/journals\/profile\/[^"]*"[^>]*>(.*?)<\/a>/is',
+        ];
+
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $cardHtml, $match)) {
+                $title = trim(html_entity_decode(strip_tags($match[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                if ($title !== '') {
+                    return $title;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function extractCardPublisher(string $cardHtml): ?string
+    {
+        $patterns = [
+            '/class="[^"]*(?:\bar-pub\b|\baffil-abbrev\b|\baffil-loc\b)[^"]*"[^>]*>(.*?)<\/(?:div|span|a)>/is',
+            '/<a[^>]+href="[^"]*\/affiliations\/profile\/[^"]*"[^>]*>(.*?)<\/a>/is',
+        ];
+
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $cardHtml, $match)) {
+                $pub = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($match[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?? '');
+                if ($pub !== '' && mb_strlen($pub) >= 3) {
+                    return $pub;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /**
-     * Lookup metadata sumber/artikel gratis dari OpenAlex (di-cache 7 hari).
+     * Lookup metadata sumber/artikel gratis dari OpenAlex (by DOI, ISSN, atau nama jurnal).
      *
      * @param  list<string>  $issns
-     * @return array{type: ?string, publisher: ?string, citation_count: int, issns: list<string>}|null
+     * @return array{type: ?string, publisher: ?string, citation_count: int, issns: list<string>, journal_name: ?string}|null
      */
-    private function lookupOpenAlex(?string $doi, array $issns): ?array
+    private function lookupOpenAlex(?string $doi, array $issns, ?string $journalName = null): ?array
     {
-        $lookupKey = $doi !== null ? 'doi:' . strtolower($doi) : ($issns !== [] ? 'issn:' . $issns[0] : null);
+        $lookupKey = match (true) {
+            $doi !== null => 'doi:' . strtolower($doi),
+            $issns !== [] => 'issn:' . $issns[0],
+            $journalName !== null => 'name:' . strtolower($journalName),
+            default => null,
+        };
         if ($lookupKey === null) {
             return null;
         }
 
-        $cacheKey = 'sippm:journal-index:openalex:v1:' . sha1($lookupKey);
+        $cacheKey = self::CACHE_PREFIX . 'openalex:' . sha1($lookupKey);
+        if (array_key_exists($cacheKey, $this->memoryCache)) {
+            $cached = $this->memoryCache[$cacheKey];
+
+            return ($cached['found'] ?? false) === true ? $cached['data'] : null;
+        }
+
         $cached = Cache::get($cacheKey);
         if ($cached !== null) {
+            $this->memoryCache[$cacheKey] = $cached;
+
             return ($cached['found'] ?? false) === true ? $cached['data'] : null;
         }
 
         $result = null;
+        $definitiveMiss = false;
 
         try {
             if ($doi !== null) {
+                $this->externalThrottle();
                 $res = Http::timeout(self::HTTP_TIMEOUT_SECONDS)
                     ->acceptJson()
                     ->get('https://api.openalex.org/works/https://doi.org/' . urlencode($doi));
@@ -522,23 +787,21 @@ class JournalIndexResolverService
                     $work = $res->json();
                     if (is_array($work) && ! empty($work['id'])) {
                         $source = $work['primary_location']['source'] ?? [];
-                        $rawIssns = is_array($source['issn'] ?? null) ? $source['issn'] : [];
-                        if (! empty($source['issn_l'])) {
-                            $rawIssns[] = $source['issn_l'];
-                        }
-                        $result = [
-                            'type' => $source['type'] ?? $work['type'] ?? null,
-                            'publisher' => ! empty($source['host_organization_name'])
-                                ? (string) $source['host_organization_name']
-                                : (! empty($source['publisher']) ? (string) $source['publisher'] : null),
-                            'citation_count' => (int) ($work['cited_by_count'] ?? 0),
-                            'issns' => array_values(array_unique(array_filter(array_map('strval', $rawIssns)))),
-                        ];
+                        $result = $this->extractOpenAlexSourceResult(
+                            $source,
+                            $source['type'] ?? $work['type'] ?? null,
+                            (int) ($work['cited_by_count'] ?? 0)
+                        );
+                    } else {
+                        $definitiveMiss = true;
                     }
+                } elseif ($res->status() === 404) {
+                    $definitiveMiss = true;
                 }
             }
 
             if ($result === null && $issns !== []) {
+                $this->externalThrottle();
                 $res = Http::timeout(self::HTTP_TIMEOUT_SECONDS)
                     ->acceptJson()
                     ->get('https://api.openalex.org/sources/issn:' . urlencode($issns[0]));
@@ -546,18 +809,37 @@ class JournalIndexResolverService
                 if ($res->successful()) {
                     $source = $res->json();
                     if (is_array($source) && ! empty($source['id'])) {
-                        $rawIssns = is_array($source['issn'] ?? null) ? $source['issn'] : [];
-                        if (! empty($source['issn_l'])) {
-                            $rawIssns[] = $source['issn_l'];
+                        $result = $this->extractOpenAlexSourceResult($source, $source['type'] ?? null, 0);
+                    } else {
+                        $definitiveMiss = true;
+                    }
+                } elseif ($res->status() === 404) {
+                    $definitiveMiss = true;
+                }
+            }
+
+            if ($result === null && $journalName !== null) {
+                $this->externalThrottle();
+                $res = Http::timeout(self::HTTP_TIMEOUT_SECONDS)
+                    ->acceptJson()
+                    ->get('https://api.openalex.org/sources', [
+                        'search' => $journalName,
+                        'per-page' => 5,
+                    ]);
+
+                if ($res->successful()) {
+                    $sources = $res->json('results');
+                    if (is_array($sources)) {
+                        $matchedSource = $this->matchBestOpenAlexSource($sources, $journalName);
+                        if ($matchedSource !== null) {
+                            $result = $this->extractOpenAlexSourceResult(
+                                $matchedSource,
+                                $matchedSource['type'] ?? null,
+                                0
+                            );
+                        } else {
+                            $definitiveMiss = true;
                         }
-                        $result = [
-                            'type' => $source['type'] ?? null,
-                            'publisher' => ! empty($source['host_organization_name'])
-                                ? (string) $source['host_organization_name']
-                                : (! empty($source['publisher']) ? (string) $source['publisher'] : null),
-                            'citation_count' => 0,
-                            'issns' => array_values(array_unique(array_filter(array_map('strval', $rawIssns)))),
-                        ];
                     }
                 }
             }
@@ -566,14 +848,233 @@ class JournalIndexResolverService
         }
 
         if ($result !== null) {
-            Cache::put($cacheKey, ['found' => true, 'data' => $result], now()->addDays(self::CACHE_HIT_TTL_DAYS));
+            $entry = ['found' => true, 'data' => $result];
+            $this->memoryCache[$cacheKey] = $entry;
+            Cache::put($cacheKey, $entry, now()->addDays(self::CACHE_HIT_TTL_DAYS));
 
             return $result;
         }
 
-        Cache::put($cacheKey, ['found' => false], now()->addHours(self::CACHE_MISS_TTL_HOURS));
+        if ($definitiveMiss) {
+            $missEntry = ['found' => false];
+            $this->memoryCache[$cacheKey] = $missEntry;
+            Cache::put($cacheKey, $missEntry, now()->addHours(self::CACHE_MISS_TTL_HOURS));
+        }
 
         return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $source
+     * @return array{type: ?string, publisher: ?string, citation_count: int, issns: list<string>, journal_name: ?string}
+     */
+    private function extractOpenAlexSourceResult(array $source, ?string $type, int $citationCount): array
+    {
+        $rawIssns = is_array($source['issn'] ?? null) ? $source['issn'] : [];
+        if (! empty($source['issn_l'])) {
+            $rawIssns[] = $source['issn_l'];
+        }
+
+        return [
+            'type' => $type,
+            'publisher' => ! empty($source['host_organization_name'])
+                ? (string) $source['host_organization_name']
+                : (! empty($source['publisher']) ? (string) $source['publisher'] : null),
+            'citation_count' => $citationCount,
+            'issns' => array_values(array_unique(array_filter(array_map('strval', $rawIssns)))),
+            'journal_name' => ! empty($source['display_name']) ? (string) $source['display_name'] : null,
+        ];
+    }
+
+    /**
+     * @param  array<int, mixed>  $sources
+     * @return array<string, mixed>|null
+     */
+    private function matchBestOpenAlexSource(array $sources, string $targetJournalName): ?array
+    {
+        $normalizedTarget = $this->normalizeTitle($targetJournalName);
+        if ($normalizedTarget === '') {
+            return null;
+        }
+
+        foreach ($sources as $source) {
+            if (! is_array($source)) {
+                continue;
+            }
+            $displayName = trim((string) ($source['display_name'] ?? ''));
+            if ($displayName === '') {
+                continue;
+            }
+            $normalizedCandidate = $this->normalizeTitle($displayName);
+            if ($normalizedCandidate === $normalizedTarget) {
+                return $source;
+            }
+            if (mb_strlen($normalizedTarget) >= 10) {
+                similar_text($normalizedTarget, $normalizedCandidate, $percent);
+                if ($percent >= 90.0) {
+                    return $source;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Lookup Crossref untuk menemukan ISSN resmi jurnal berdasarkan DOI atau judul artikel.
+     *
+     * @return array{type: ?string, publisher: ?string, citation_count: int, issns: list<string>, journal_name: ?string}|null
+     */
+    private function lookupCrossref(?string $doi, ?string $articleTitle, ?string $journalName): ?array
+    {
+        $lookupKey = $doi !== null
+            ? 'doi:' . strtolower($doi)
+            : ($articleTitle !== null ? 'title:' . sha1(strtolower($articleTitle)) : null);
+
+        if ($lookupKey === null) {
+            return null;
+        }
+
+        $cacheKey = self::CACHE_PREFIX . 'crossref:' . sha1($lookupKey);
+        if (array_key_exists($cacheKey, $this->memoryCache)) {
+            $cached = $this->memoryCache[$cacheKey];
+
+            return ($cached['found'] ?? false) === true ? $cached['data'] : null;
+        }
+
+        $cached = Cache::get($cacheKey);
+        if ($cached !== null) {
+            $this->memoryCache[$cacheKey] = $cached;
+
+            return ($cached['found'] ?? false) === true ? $cached['data'] : null;
+        }
+
+        $result = null;
+        $definitiveMiss = false;
+
+        try {
+            if ($doi !== null) {
+                $this->externalThrottle();
+                $res = Http::timeout(self::HTTP_TIMEOUT_SECONDS)
+                    ->acceptJson()
+                    ->get('https://api.crossref.org/works/' . urlencode($doi));
+
+                if ($res->successful()) {
+                    $msg = $res->json('message');
+                    if (is_array($msg) && ! empty($msg['DOI'])) {
+                        $result = $this->extractCrossrefWorkResult($msg);
+                    } else {
+                        $definitiveMiss = true;
+                    }
+                } elseif ($res->status() === 404) {
+                    $definitiveMiss = true;
+                }
+            } elseif ($articleTitle !== null) {
+                $this->externalThrottle();
+                $queryParams = [
+                    'query.title' => $articleTitle,
+                    'rows' => 3,
+                ];
+                if ($journalName !== null) {
+                    $queryParams['query.container-title'] = $journalName;
+                }
+
+                $res = Http::timeout(self::HTTP_TIMEOUT_SECONDS)
+                    ->acceptJson()
+                    ->get('https://api.crossref.org/works', $queryParams);
+
+                if ($res->successful()) {
+                    $items = $res->json('message.items');
+                    if (is_array($items)) {
+                        $matchedItem = $this->matchBestCrossrefItem($items, $articleTitle);
+                        if ($matchedItem !== null) {
+                            $result = $this->extractCrossrefWorkResult($matchedItem);
+                        } else {
+                            $definitiveMiss = true;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            Log::debug('Crossref lookup gagal: ' . $e->getMessage());
+        }
+
+        if ($result !== null) {
+            $entry = ['found' => true, 'data' => $result];
+            $this->memoryCache[$cacheKey] = $entry;
+            Cache::put($cacheKey, $entry, now()->addDays(self::CACHE_HIT_TTL_DAYS));
+
+            return $result;
+        }
+
+        if ($definitiveMiss) {
+            $missEntry = ['found' => false];
+            $this->memoryCache[$cacheKey] = $missEntry;
+            Cache::put($cacheKey, $missEntry, now()->addHours(self::CACHE_MISS_TTL_HOURS));
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     * @return array{type: ?string, publisher: ?string, citation_count: int, issns: list<string>, journal_name: ?string}
+     */
+    private function extractCrossrefWorkResult(array $item): array
+    {
+        $rawIssns = is_array($item['ISSN'] ?? null) ? $item['ISSN'] : [];
+        $container = is_array($item['container-title'] ?? null)
+            ? ($item['container-title'][0] ?? null)
+            : ($item['container-title'] ?? null);
+
+        return [
+            'type' => isset($item['type']) ? (string) $item['type'] : null,
+            'publisher' => ! empty($item['publisher']) ? (string) $item['publisher'] : null,
+            'citation_count' => (int) ($item['is-referenced-by-count'] ?? 0),
+            'issns' => array_values(array_unique(array_filter(array_map('strval', $rawIssns)))),
+            'journal_name' => is_string($container) && trim($container) !== '' ? trim($container) : null,
+        ];
+    }
+
+    /**
+     * @param  array<int, mixed>  $items
+     * @return array<string, mixed>|null
+     */
+    private function matchBestCrossrefItem(array $items, string $targetTitle): ?array
+    {
+        $normalizedTarget = $this->normalizeTitle($targetTitle);
+        if ($normalizedTarget === '') {
+            return null;
+        }
+
+        foreach ($items as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $rawTitle = is_array($item['title'] ?? null)
+                ? ($item['title'][0] ?? '')
+                : ($item['title'] ?? '');
+            $normalizedCandidate = $this->normalizeTitle((string) $rawTitle);
+            if ($normalizedCandidate === '') {
+                continue;
+            }
+            if ($normalizedCandidate === $normalizedTarget) {
+                return $item;
+            }
+            similar_text($normalizedTarget, $normalizedCandidate, $percent);
+            if ($percent >= 90.0) {
+                return $item;
+            }
+        }
+
+        return null;
+    }
+
+    private function externalThrottle(): void
+    {
+        if (! app()->runningUnitTests()) {
+            usleep(self::EXTERNAL_THROTTLE_MICROSECONDS);
+        }
     }
 
     private function normalizeTitle(string $title): string

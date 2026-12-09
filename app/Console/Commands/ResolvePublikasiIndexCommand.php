@@ -17,9 +17,17 @@ class ResolvePublikasiIndexCommand extends Command
 
     public function handle(JournalIndexResolverService $resolver): int
     {
+        if (! app()->runningUnitTests()) {
+            @set_time_limit(0);
+        }
+
         $query = PublikasiIlmiah::query()->orderBy('id');
         if (! $this->option('all')) {
-            $query->where('indexing', 'lainnya');
+            $query->where(function ($q) {
+                $q->where('indexing', 'lainnya')
+                  ->orWhereNull('indexing')
+                  ->orWhere('indexing', '');
+            });
         }
 
         $limit = max(0, (int) $this->option('limit'));
@@ -46,6 +54,12 @@ class ResolvePublikasiIndexCommand extends Command
                 $dirty = false;
                 if ($resolved['indexing'] !== 'lainnya' && $resolved['indexing'] !== $pub->indexing) {
                     $pub->indexing = $resolved['indexing'];
+                    $pub->jenis_publikasi = $resolved['jenis_publikasi'];
+                    $dirty = true;
+                } elseif (
+                    $pub->jenis_publikasi === 'jurnal_non_akreditasi'
+                    && $resolved['jenis_publikasi'] !== 'jurnal_non_akreditasi'
+                ) {
                     $pub->jenis_publikasi = $resolved['jenis_publikasi'];
                     $dirty = true;
                 }
