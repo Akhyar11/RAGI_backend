@@ -487,6 +487,10 @@ Route::middleware('auth:api')->prefix('simpeg')->group(function () {
     Route::post('nomor-surat/request', [App\Http\Controllers\Simpeg\SimpegNomorSuratController::class, 'submitRequest']);
     Route::post('nomor-surat/{id}/upload-scan', [App\Http\Controllers\Simpeg\SimpegNomorSuratController::class, 'uploadScan']);
     Route::get('nomor-surat/{id}/download-scan', [App\Http\Controllers\Simpeg\SimpegNomorSuratController::class, 'downloadScan']);
+    Route::get('nomor-surat/surat-masuk', [App\Http\Controllers\Simpeg\SimpegNomorSuratController::class, 'suratMasuk']);
+    Route::get('nomor-surat/surat-masuk/{id}', [App\Http\Controllers\Simpeg\SimpegNomorSuratController::class, 'showSuratMasuk']);
+    Route::get('nomor-surat/surat-masuk/{id}/download-file', [App\Http\Controllers\Simpeg\SimpegNomorSuratController::class, 'downloadSuratMasuk']);
+    Route::post('nomor-surat/surat-masuk/{id}/tindak-lanjut', [App\Http\Controllers\Simpeg\SimpegNomorSuratController::class, 'tindakLanjutSuratMasuk']);
 
     // Surat Peringatan (SP) Keterlambatan Presensi Pegawai
     Route::get('surat-peringatan/my', [App\Http\Controllers\Simpeg\SuratPeringatanController::class, 'mySuratPeringatan']);
@@ -1306,6 +1310,12 @@ Route::middleware('auth:api')->prefix('arsip')->group(function () {
     Route::post('nomor-surat/{id}/upload-dokumen', [App\Http\Controllers\Arsip\NomorSuratController::class, 'uploadDokumen']);
     Route::post('nomor-surat/{id}/batalkan', [App\Http\Controllers\Arsip\NomorSuratController::class, 'batalkan']);
     Route::apiResource('nomor-surat', App\Http\Controllers\Arsip\NomorSuratController::class);
+
+    // Surat Masuk Eksternal & Disposisi Pegawai
+    Route::get('surat-masuk/pegawai-options', [App\Http\Controllers\Arsip\SuratMasukController::class, 'pegawaiOptions']);
+    Route::post('surat-masuk/{id}/disposisi', [App\Http\Controllers\Arsip\SuratMasukController::class, 'disposisi']);
+    Route::get('surat-masuk/{id}/download-file', [App\Http\Controllers\Arsip\SuratMasukController::class, 'downloadFile']);
+    Route::apiResource('surat-masuk', App\Http\Controllers\Arsip\SuratMasukController::class);
 });
 
 

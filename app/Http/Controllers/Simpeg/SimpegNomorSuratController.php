@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Simpeg;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Simpeg\TindakLanjutSuratMasukRequest;
 use App\Models\Arsip\NomorSurat;
+use App\Models\Arsip\SuratMasuk;
 use App\Models\Simpeg\Pegawai;
 use App\Services\Arsip\NomorSuratService;
 use App\Services\Arsip\RequestNomorSuratService;
+use App\Services\Arsip\SuratMasukService;
 use App\Services\Storage\FileStorageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,7 +19,8 @@ class SimpegNomorSuratController extends Controller
     public function __construct(
         protected NomorSuratService $nomorSuratService,
         protected RequestNomorSuratService $requestNomorSuratService,
-        protected FileStorageService $fileStorage
+        protected FileStorageService $fileStorage,
+        protected SuratMasukService $suratMasukService
     ) {}
 
     /**
@@ -195,8 +199,9 @@ class SimpegNomorSuratController extends Controller
             });
         }
 
-        $sortField = in_array($request->sort_by, ['id', 'nomor_urut', 'tanggal_surat', 'created_at'], true) ? $request->sort_by : 'created_at';
-        $isAsc = $request->sort_order === 'asc';
+        $sortField = in_array($request->sort_by, ['id', 'nomor_urut', 'nomor_surat', 'perihal', 'tanggal_surat', 'created_at'], true) ? $request->sort_by : 'created_at';
+        $sortDirection = strtolower((string) ($request->input('sort_order') ?: $request->input('sort_dir', 'desc')));
+        $isAsc = $sortDirection === 'asc';
 
         $combined = $combined->sortBy(function ($item) use ($sortField) {
             return $item[$sortField] ?? '';
@@ -421,5 +426,224 @@ class SimpegNomorSuratController extends Controller
             'message' => 'Permohonan nomor surat berhasil diajukan ke Tim Arsip.',
             'data' => $created,
         ], 201);
+    }
+
+    /**
+     * Daftar Surat Masuk (disposisi tugas dari Admin Arsip) untuk pegawai login.
+     */
+    public function suratMasuk(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user->hasPermission('simpeg.nomor_surat.read')
+            && ! $user->hasPermission('arsip.surat_masuk.read')
+            && ! $user->hasPermission('arsip.nomor_surat.read')
+            && ! $user->hasPermission('simpeg.pegawai.read')
+            && ! $user->isAdmin()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki hak akses untuk melihat disposisi surat masuk.',
+            ], 403);
+        }
+
+        $pegawai = Pegawai::where('user_id', $user->id)->first();
+        $perPage = min(100, max(1, $request->integer('per_page', 15)));
+        $canManageAll = $user->isAdmin()
+            || $user->hasPermission('simpeg.nomor_surat.update')
+            || $user->hasPermission('simpeg.nomor_surat.delete')
+            || $user->hasPermission('arsip.surat_masuk.read');
+
+        if (! $pegawai && ! $canManageAll) {
+            $empty = SuratMasuk::whereRaw('1 = 0')->paginate($perPage);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Data surat masuk pegawai kosong.',
+                'data' => $empty->items(),
+                'meta' => [
+                    'current_page' => $empty->currentPage(),
+                    'per_page' => $empty->perPage(),
+                    'total' => $empty->total(),
+                    'last_page' => $empty->lastPage(),
+                    'from' => $empty->firstItem(),
+                    'to' => $empty->lastItem(),
+                ],
+            ]);
+        }
+
+        $filters = $request->only([
+            'search',
+            'status_disposisi',
+            'sifat_surat',
+            'tanggal_dari',
+            'tanggal_sampai',
+            'has_file',
+            'sort_by',
+            'sort_order',
+        ]);
+        if (! isset($filters['sort_order']) && $request->filled('sort_dir')) {
+            $filters['sort_order'] = $request->input('sort_dir');
+        }
+
+        $onlyPegawaiId = null;
+        if (! $canManageAll) {
+            $onlyPegawaiId = $pegawai->id;
+        } elseif ($request->filled('pegawai_id')) {
+            $onlyPegawaiId = (int) $request->input('pegawai_id');
+        } else {
+            $filters['only_disposisied'] = true;
+        }
+
+        $paginated = $this->suratMasukService->getPaginated($filters, $perPage, $onlyPegawaiId);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Daftar surat masuk disposisi berhasil dimuat.',
+            'data' => $paginated->items(),
+            'meta' => [
+                'current_page' => $paginated->currentPage(),
+                'per_page' => $paginated->perPage(),
+                'total' => $paginated->total(),
+                'last_page' => $paginated->lastPage(),
+                'from' => $paginated->firstItem(),
+                'to' => $paginated->lastItem(),
+            ],
+        ]);
+    }
+
+    /**
+     * Detail Surat Masuk disposisi untuk pegawai yang ditunjuk.
+     */
+    public function showSuratMasuk(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        $surat = SuratMasuk::with([
+            'disposisiPegawai:id,nama_lengkap,nip,nidn,user_id,unit_kerja_id,jabatan_fungsional_id',
+            'disposisiPegawai.user:id,email',
+            'disposisiPegawai.unitKerja:id,nama',
+            'disposisiPegawai.jabatanFungsional:id,nama',
+            'disposisiBy:id,name,email',
+            'pembuat:id,name,email',
+        ])->findOrFail($id);
+
+        $pegawai = Pegawai::where('user_id', $user->id)->first();
+        $canManageAll = $user->isAdmin()
+            || $user->hasPermission('arsip.surat_masuk.read')
+            || $user->hasPermission('simpeg.pegawai.manage');
+        $isOwner = $pegawai && (int) $surat->disposisi_pegawai_id === (int) $pegawai->id;
+
+        if (! $canManageAll && ! $isOwner) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki hak akses untuk melihat surat masuk ini.',
+            ], 403);
+        }
+
+        if ($isOwner && $pegawai) {
+            $surat = $this->suratMasukService->markReadByPegawai($surat, $pegawai->id);
+            $surat->load([
+                'disposisiPegawai:id,nama_lengkap,nip,nidn,user_id,unit_kerja_id,jabatan_fungsional_id',
+                'disposisiPegawai.user:id,email',
+                'disposisiPegawai.unitKerja:id,nama',
+                'disposisiPegawai.jabatanFungsional:id,nama',
+                'disposisiBy:id,name,email',
+                'pembuat:id,name,email',
+            ]);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Detail surat masuk disposisi berhasil dimuat.',
+            'data' => $surat,
+        ]);
+    }
+
+    /**
+     * Mengambil tautan unduh bertanda tangan berkas scan surat masuk oleh pegawai penerima disposisi.
+     */
+    public function downloadSuratMasuk(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        $surat = SuratMasuk::findOrFail($id);
+        $pegawai = Pegawai::where('user_id', $user->id)->first();
+
+        $canManageAll = $user->isAdmin()
+            || $user->hasPermission('arsip.surat_masuk.read')
+            || $user->hasPermission('simpeg.pegawai.manage');
+        $isOwner = $pegawai && (int) $surat->disposisi_pegawai_id === (int) $pegawai->id;
+
+        if (! $canManageAll && ! $isOwner) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Akses Ditolak: Dokumen surat masuk ini hanya dapat diakses oleh pegawai penerima disposisi.',
+            ], 403);
+        }
+
+        if (empty($surat->file_surat_path)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Berkas scan surat masuk belum diunggah.',
+            ], 404);
+        }
+
+        try {
+            \App\Services\AuditLogService::record(
+                module: 'SIMPEG',
+                action: 'download_file_surat_masuk',
+                tableName: 'core_arsip_surat_masuk',
+                recordId: $surat->id,
+                oldValues: null,
+                newValues: ['downloaded_at' => now()->toIso8601String()]
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log download surat masuk SIMPEG: ' . $e->getMessage());
+        }
+
+        $signedUrl = $this->fileStorage->signedUrl($surat->file_surat_path);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Tautan unduh dokumen surat masuk berhasil dibuat.',
+            'data' => [
+                'nomor_agenda' => $surat->nomor_agenda,
+                'download_url' => $signedUrl,
+                'expires_in_minutes' => 15,
+            ],
+        ]);
+    }
+
+    /**
+     * Pegawai penerima disposisi memperbarui status tindak lanjut surat masuk.
+     */
+    public function tindakLanjutSuratMasuk(TindakLanjutSuratMasukRequest $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        $surat = SuratMasuk::findOrFail($id);
+        $pegawai = Pegawai::where('user_id', $user->id)->first();
+
+        $canManageAll = $user->isAdmin()
+            || $user->hasPermission('arsip.surat_masuk.update')
+            || $user->hasPermission('simpeg.pegawai.manage');
+        $isOwner = $pegawai && (int) $surat->disposisi_pegawai_id === (int) $pegawai->id;
+
+        if (! $canManageAll && ! $isOwner) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki hak akses untuk menindaklanjuti surat masuk ini.',
+            ], 403);
+        }
+
+        $validated = $request->validated();
+        $updated = $this->suratMasukService->submitTindakLanjut(
+            $id,
+            $validated['status_disposisi'],
+            $validated['catatan_tindak_lanjut'] ?? null,
+            $user->id
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Status tindak lanjut disposisi berhasil diperbarui.',
+            'data' => $updated,
+        ]);
     }
 }

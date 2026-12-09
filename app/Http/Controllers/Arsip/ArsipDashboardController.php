@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Arsip\KopSurat;
 use App\Models\Arsip\NomorSurat;
 use App\Models\Arsip\RequestNomorSurat;
+use App\Models\Arsip\SuratMasuk;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,6 +36,9 @@ class ArsipDashboardController extends Controller
         $requestPending = RequestNomorSurat::where('status', 'menunggu_verifikasi')->count();
         $requestDisetujui = RequestNomorSurat::where('status', 'disetujui')->count();
 
+        $suratMasukTotal = SuratMasuk::count();
+        $suratMasukBelumDisposisi = SuratMasuk::where('status_disposisi', SuratMasuk::STATUS_BELUM_DISPOSISI)->count();
+
         $totalKopSurat = KopSurat::count();
         $kopBaruAktif = KopSurat::where('versi', 'baru')->where('is_active', true)->exists();
         $kopLamaAktif = KopSurat::where('versi', 'lama')->where('is_active', true)->exists();
@@ -45,6 +49,11 @@ class ArsipDashboardController extends Controller
             ->get();
 
         $recentRequests = RequestNomorSurat::with('user:id,name,email')
+            ->orderBy('id', 'desc')
+            ->limit(5)
+            ->get();
+
+        $recentSuratMasuk = SuratMasuk::with('disposisiPegawai:id,nama_lengkap,nip,nidn')
             ->orderBy('id', 'desc')
             ->limit(5)
             ->get();
@@ -60,6 +69,8 @@ class ArsipDashboardController extends Controller
                 'nomor_surat_direservasi' => $nomorDireservasi,
                 'request_pending' => $requestPending,
                 'request_disetujui' => $requestDisetujui,
+                'surat_masuk_total' => $suratMasukTotal,
+                'surat_masuk_belum_disposisi' => $suratMasukBelumDisposisi,
                 'total_kop_surat' => $totalKopSurat,
                 'kop_status' => [
                     'baru_aktif' => $kopBaruAktif,
@@ -67,6 +78,7 @@ class ArsipDashboardController extends Controller
                 ],
                 'recent_nomor' => $recentNomor,
                 'recent_requests' => $recentRequests,
+                'recent_surat_masuk' => $recentSuratMasuk,
             ],
         ]);
     }

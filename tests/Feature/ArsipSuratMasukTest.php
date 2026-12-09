@@ -1,0 +1,261 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Arsip\SuratMasuk;
+use App\Models\Permission;
+use App\Models\Role;
+use App\Models\Simpeg\Pegawai;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class ArsipSuratMasukTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected User $adminArsip;
+    protected User $dosenUser1;
+    protected User $dosenUser2;
+    protected Pegawai $pegawai1;
+    protected Pegawai $pegawai2;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(\Database\Seeders\IAM\RoleSeeder::class);
+        $this->seed(\Database\Seeders\IAM\PermissionSeeder::class);
+
+        $adminArsipRole = Role::where('slug', 'admin_arsip')->firstOrFail();
+        $dosenRole = Role::where('slug', 'dosen')->firstOrFail();
+
+        // Pastikan permission simpeg.nomor_surat.read terpasang ke dosen (seperti migration 2026_10_13_150700)
+        $permSimpegNomorRead = Permission::firstOrCreate(
+            ['slug' => 'simpeg.nomor_surat.read'],
+            ['name' => 'Lihat Penomoran Surat Pegawai', 'module' => 'simpeg', 'action' => 'read']
+        );
+        $dosenRole->permissions()->syncWithoutDetaching([$permSimpegNomorRead->id]);
+
+        $this->adminArsip = User::factory()->create([
+            'email' => 'admin.arsip.sm@test.com',
+            'username' => 'admin_arsip_sm',
+        ]);
+        $this->adminArsip->roles()->attach($adminArsipRole);
+
+        $this->dosenUser1 = User::factory()->create([
+            'name' => 'Dr. Andi Dosen',
+            'email' => 'andi.dosen@test.com',
+            'username' => 'andi_dosen',
+        ]);
+        $this->dosenUser1->roles()->attach($dosenRole);
+
+        $this->dosenUser2 = User::factory()->create([
+            'name' => 'Dr. Bella Dosen',
+            'email' => 'bella.dosen@test.com',
+            'username' => 'bella_dosen',
+        ]);
+        $this->dosenUser2->roles()->attach($dosenRole);
+
+        $this->pegawai1 = Pegawai::create([
+            'user_id' => $this->dosenUser1->id,
+            'nip' => '198801012015041001',
+            'nidn' => '0601018801',
+            'nama_lengkap' => 'Dr. Andi Dosen, M.Kom.',
+            'jenis_pegawai' => 'dosen',
+            'status' => 'aktif',
+            'is_active' => true,
+        ]);
+
+        $this->pegawai2 = Pegawai::create([
+            'user_id' => $this->dosenUser2->id,
+            'nip' => '199002022018012002',
+            'nidn' => '0602029002',
+            'nama_lengkap' => 'Dr. Bella Dosen, M.T.',
+            'jenis_pegawai' => 'dosen',
+            'status' => 'aktif',
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_admin_arsip_can_create_surat_masuk_and_fetch_pegawai_options(): void
+    {
+        Storage::fake('public');
+
+        $optionsResponse = $this->actingAs($this->adminArsip, 'api')
+            ->getJson('/api/arsip/surat-masuk/pegawai-options?search=Andi');
+
+        $optionsResponse->assertStatus(200)
+            ->assertJsonPath('status', 'success')
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $this->pegawai1->id);
+
+        $file = UploadedFile::fake()->create('undangan-lldikti.pdf', 200, 'application/pdf');
+
+        $createResponse = $this->actingAs($this->adminArsip, 'api')
+            ->post('/api/arsip/surat-masuk', [
+                'nomor_surat_asal' => '123/LL6/UND/2026',
+                'asal_surat' => 'LLDIKTI Wilayah VI',
+                'tanggal_surat' => '2026-12-08',
+                'tanggal_terima' => '2026-12-09',
+                'perihal' => 'Undangan Sosialisasi Akreditasi',
+                'sifat_surat' => 'penting',
+                'isi_ringkas' => 'Undangan kegiatan di Semarang.',
+                'file_surat' => $file,
+            ], ['Accept' => 'application/json']);
+
+        $createResponse->assertStatus(201)
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('data.status_disposisi', 'belum_disposisi')
+            ->assertJsonPath('data.has_file', true);
+
+        $this->assertDatabaseHas('core_arsip_surat_masuk', [
+            'nomor_surat_asal' => '123/LL6/UND/2026',
+            'asal_surat' => 'LLDIKTI Wilayah VI',
+            'status_disposisi' => 'belum_disposisi',
+            'disposisi_pegawai_id' => null,
+        ]);
+    }
+
+    public function test_admin_arsip_can_assign_disposisi_and_pegawai_sees_it_on_simpeg_tab(): void
+    {
+        $surat = SuratMasuk::create([
+            'nomor_agenda' => 'SM/ARSIP/2026/0001',
+            'nomor_surat_asal' => '456/KEMENDIKBUD/2026',
+            'asal_surat' => 'Kemendikbudristek',
+            'tanggal_surat' => '2026-12-08',
+            'tanggal_terima' => '2026-12-09',
+            'perihal' => 'Penugasan Asesor BKD',
+            'sifat_surat' => 'segera',
+            'status_disposisi' => 'belum_disposisi',
+            'created_by' => $this->adminArsip->id,
+        ]);
+
+        // 1. Admin Arsip menunjuk pegawai 1 untuk disposisi
+        $disposisiResponse = $this->actingAs($this->adminArsip, 'api')
+            ->postJson("/api/arsip/surat-masuk/{$surat->id}/disposisi", [
+                'disposisi_pegawai_id' => $this->pegawai1->id,
+                'disposisi_catatan' => 'Mohon segera ditindaklanjuti sesuai jadwal terlampir.',
+            ]);
+
+        $disposisiResponse->assertStatus(200)
+            ->assertJsonPath('data.disposisi_pegawai_id', $this->pegawai1->id)
+            ->assertJsonPath('data.status_disposisi', 'didisposisikan');
+
+        // 2. Pegawai 1 melihat disposisi di halaman SIMPEG Penomoran Surat (tab Surat Masuk)
+        $pegawai1List = $this->actingAs($this->dosenUser1, 'api')
+            ->getJson('/api/simpeg/nomor-surat/surat-masuk');
+
+        $pegawai1List->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $surat->id)
+            ->assertJsonPath('data.0.disposisi_catatan', 'Mohon segera ditindaklanjuti sesuai jadwal terlampir.');
+
+        // 3. Pegawai 2 tidak melihat disposisi milik Pegawai 1 dan ditolak saat akses detail/tindak lanjut
+        $pegawai2List = $this->actingAs($this->dosenUser2, 'api')
+            ->getJson('/api/simpeg/nomor-surat/surat-masuk');
+
+        $pegawai2List->assertStatus(200)
+            ->assertJsonCount(0, 'data');
+
+        $this->actingAs($this->dosenUser2, 'api')
+            ->getJson("/api/simpeg/nomor-surat/surat-masuk/{$surat->id}")
+            ->assertStatus(403);
+
+        // 4. Pegawai 1 membuka detail (menandai dibaca) & memperbarui tindak lanjut
+        $this->actingAs($this->dosenUser1, 'api')
+            ->getJson("/api/simpeg/nomor-surat/surat-masuk/{$surat->id}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.id', $surat->id);
+
+        $this->assertNotNull($surat->fresh()->pegawai_dibaca_at);
+
+        $tindakLanjut = $this->actingAs($this->dosenUser1, 'api')
+            ->postJson("/api/simpeg/nomor-surat/surat-masuk/{$surat->id}/tindak-lanjut", [
+                'status_disposisi' => 'selesai',
+                'catatan_tindak_lanjut' => 'Kegiatan telah dilaksanakan dan laporan selesai.',
+            ]);
+
+        $tindakLanjut->assertStatus(200)
+            ->assertJsonPath('data.status_disposisi', 'selesai')
+            ->assertJsonPath('data.catatan_tindak_lanjut', 'Kegiatan telah dilaksanakan dan laporan selesai.');
+    }
+
+    public function test_unauthorized_user_cannot_manage_arsip_surat_masuk(): void
+    {
+        $this->actingAs($this->dosenUser1, 'api')
+            ->postJson('/api/arsip/surat-masuk', [
+                'nomor_surat_asal' => '999/TEST/2026',
+                'asal_surat' => 'Eksternal',
+                'tanggal_surat' => '2026-12-09',
+                'tanggal_terima' => '2026-12-09',
+                'perihal' => 'Uji Akses Ditolak',
+            ])
+            ->assertStatus(403);
+    }
+
+    public function test_admin_arsip_can_update_and_soft_delete_surat_masuk(): void
+    {
+        $surat = SuratMasuk::create([
+            'nomor_agenda' => 'SM/ARSIP/2026/0002',
+            'nomor_surat_asal' => '777/PEMKOT/2026',
+            'asal_surat' => 'Pemkot Surakarta',
+            'tanggal_surat' => '2026-12-09',
+            'tanggal_terima' => '2026-12-09',
+            'perihal' => 'Perihal Awal',
+            'sifat_surat' => 'biasa',
+            'status_disposisi' => 'belum_disposisi',
+            'created_by' => $this->adminArsip->id,
+        ]);
+
+        $this->actingAs($this->adminArsip, 'api')
+            ->putJson("/api/arsip/surat-masuk/{$surat->id}", [
+                'perihal' => 'Perihal Revisi Undangan',
+                'sifat_surat' => 'penting',
+                'disposisi_pegawai_id' => $this->pegawai2->id,
+                'disposisi_catatan' => 'Harap diwakili',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.perihal', 'Perihal Revisi Undangan')
+            ->assertJsonPath('data.status_disposisi', 'didisposisikan');
+
+        $this->actingAs($this->adminArsip, 'api')
+            ->deleteJson("/api/arsip/surat-masuk/{$surat->id}")
+            ->assertStatus(200);
+
+        $this->assertSoftDeleted('core_arsip_surat_masuk', ['id' => $surat->id]);
+    }
+
+    public function test_bulk_nomor_surat_accepts_status_pegawai_and_optional_penerima(): void
+    {
+        \App\Models\Arsip\KlasifikasiSurat::firstOrCreate(
+            ['kode' => 'REK'],
+            ['nama' => 'Rektorat', 'kategori' => 'unit', 'is_active' => true]
+        );
+        \App\Models\Arsip\KlasifikasiSurat::firstOrCreate(
+            ['kode' => 'DII'],
+            ['nama' => 'Surat Keputusan / Tugas', 'kategori' => 'klasifikasi', 'is_active' => true]
+        );
+
+        $bulkResponse = $this->actingAs($this->adminArsip, 'api')
+            ->postJson('/api/arsip/nomor-surat', [
+                'mode' => 'bulk',
+                'tanggal_surat' => now()->toDateString(),
+                'kode_unit' => 'REK',
+                'kode_klasifikasi' => 'DII',
+                'perihal' => 'Uji Terbit Sekaligus Direservasi',
+                'status' => 'direservasi',
+                'jumlah_nomor' => 3,
+                'pegawai_id' => $this->pegawai1->id,
+            ]);
+
+        $bulkResponse->assertStatus(201)
+            ->assertJsonPath('status', 'success')
+            ->assertJsonCount(3, 'data')
+            ->assertJsonPath('data.0.status', 'direservasi')
+            ->assertJsonPath('data.0.pegawai_id', $this->pegawai1->id)
+            ->assertJsonPath('data.0.tujuan', null);
+    }
+}

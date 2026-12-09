@@ -4,7 +4,7 @@
 > **Base URL**: `/api/arsip/dashboard`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-10-02  
-> **Diperbarui**: 2026-10-05  
+> **Diperbarui**: 2026-12-09  
 
 ## Daftar Endpoint
 
@@ -43,6 +43,8 @@
         "nomor_surat_direservasi": 3,
         "request_pending": 1,
         "request_disetujui": 4,
+        "surat_masuk_total": 6,
+        "surat_masuk_belum_disposisi": 2,
         "total_kop_surat": 2,
         "kop_status": {
             "baru_aktif": true,
@@ -73,6 +75,16 @@
                     "name": "Staff Akademik",
                     "email": "staff@campus.ac.id"
                 }
+            }
+        ],
+        "recent_surat_masuk": [
+            {
+                "id": 1,
+                "nomor_agenda": "SM/ARSIP/2026/0001",
+                "nomor_surat_asal": "0412/LL6/KL.01/2026",
+                "asal_surat": "LLDIKTI Wilayah VI Jawa Tengah",
+                "perihal": "Undangan Rapat Koordinasi",
+                "status_disposisi": "didisposisikan"
             }
         ]
     }

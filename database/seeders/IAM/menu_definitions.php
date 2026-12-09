@@ -765,7 +765,8 @@ return [
         'order_index' => 2,
         'children' => [
             ['name' => 'Daftar Nomor Surat', 'url' => '/arsip/nomor-surat', 'icon' => 'FaFileSignature', 'module' => 'arsip', 'permission_slug' => 'arsip.nomor_surat.read', 'order_index' => 1],
-            ['name' => 'Permohonan Masuk', 'url' => '/arsip/request-nomor', 'icon' => 'FaClipboardCheck', 'module' => 'arsip', 'permission_slug' => 'arsip.request.read', 'order_index' => 2],
+            ['name' => 'Surat Keluar', 'url' => '/arsip/request-nomor', 'icon' => 'FaClipboardCheck', 'module' => 'arsip', 'permission_slug' => 'arsip.request.read', 'order_index' => 2],
+            ['name' => 'Surat Masuk', 'url' => '/arsip/surat-masuk', 'icon' => 'FaInbox', 'module' => 'arsip', 'permission_slug' => 'arsip.surat_masuk.read', 'order_index' => 3],
         ]
     ],
     [

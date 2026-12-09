@@ -4,7 +4,7 @@
 > **Base URL**: `/api/simpeg/nomor-surat`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-10-13  
-> **Diperbarui**: 2026-10-13  
+> **Diperbarui**: 2026-12-09  
 
 Controller ini mengelola layanan penomoran surat resmi kampus bagi pegawai (dosen & tendik) di modul SIMPEG. Pegawai dapat melihat daftar nomor surat resmi yang telah diterbitkan oleh Admin ARSIP atas nama mereka, mengunggah scan berkas surat fisik yang telah ditandatangani, mengunduh berkas scan surat, serta mengajukan permohonan nomor surat resmi baru (satuan atau bulk) langsung dari modul SIMPEG.
 
@@ -25,6 +25,10 @@ Controller ini mengelola layanan penomoran surat resmi kampus bagi pegawai (dose
 | POST | `/api/simpeg/nomor-surat/request` | Pengajuan permohonan nomor surat baru (satuan/bulk) | ✅ `simpeg.nomor_surat.create` |
 | POST | `/api/simpeg/nomor-surat/{id}/upload-scan` | Unggah scan berkas surat resmi oleh pegawai | ✅ `simpeg.nomor_surat.upload` / Pemilik |
 | GET | `/api/simpeg/nomor-surat/{id}/download-scan` | Unduh berkas scan surat resmi | ✅ `simpeg.nomor_surat.read` / Pemilik |
+| GET | `/api/simpeg/nomor-surat/surat-masuk` | Daftar surat masuk eksternal (disposisi dari Arsip untuk pegawai) | ✅ `simpeg.nomor_surat.read` |
+| GET | `/api/simpeg/nomor-surat/surat-masuk/{id}` | Detail disposisi surat masuk & otomatis tandai dibaca | ✅ Pemilik Disposisi / Admin |
+| GET | `/api/simpeg/nomor-surat/surat-masuk/{id}/download-file` | Unduh berkas scan surat masuk via Signed URL | ✅ Pemilik Disposisi / Admin |
+| POST | `/api/simpeg/nomor-surat/surat-masuk/{id}/tindak-lanjut` | Perbarui status & catatan tindak lanjut disposisi pegawai | ✅ Pemilik Disposisi / Admin |
 
 ---
 
@@ -293,5 +297,164 @@ Mengunduh berkas scan surat resmi yang telah diarsipkan via tautan Signed URL se
 {
   "status": "error",
   "message": "Akses Ditolak: Dokumen ini hanya dapat diakses oleh pihak bersangkutan atau staf SDM/Arsip."
+}
+```
+
+---
+
+## 5. GET /api/simpeg/nomor-surat/surat-masuk
+
+Mengambil daftar surat masuk eksternal dari Admin Arsip yang didisposisikan ke profil pegawai login (`disposisi_pegawai_id`).
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `search` | string | ❌ | — | Cari nomor agenda, nomor surat asal, asal surat, perihal, atau catatan disposisi |
+| `status_disposisi` | string | ❌ | — | Filter `didisposisikan`, `diproses`, atau `selesai` |
+| `sifat_surat` | string | ❌ | — | Filter `biasa`, `penting`, `segera`, atau `rahasia` |
+| `has_file` | boolean/string | ❌ | — | Filter kelengkapan berkas (`1`/`true` atau `0`/`false`) |
+| `sort_by` | string | ❌ | `tanggal_terima` | Kolom pengurutan (`nomor_agenda`, `asal_surat`, `perihal`, `tanggal_terima`, `sifat_surat`, `status_disposisi`, `disposisi_at`) |
+| `sort_order` | string | ❌ | `desc` | Arah urutan (`asc` / `desc`) |
+| `per_page` | integer | ❌ | `15` | Jumlah data per halaman (maks. 100) |
+| `page` | integer | ❌ | `1` | Nomor halaman |
+
+### Respon Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Daftar surat masuk disposisi berhasil dimuat.",
+  "data": [
+    {
+      "id": 1,
+      "nomor_agenda": "SM/ARSIP/2026/0001",
+      "nomor_surat_asal": "0412/LL6/KL.01/2026",
+      "asal_surat": "LLDIKTI Wilayah VI",
+      "tanggal_surat": "2026-12-08",
+      "tanggal_terima": "2026-12-09",
+      "perihal": "Undangan Sosialisasi Akreditasi",
+      "sifat_surat": "penting",
+      "disposisi_catatan": "Mohon hadir sebagai perwakilan kampus.",
+      "status_disposisi": "didisposisikan",
+      "has_file": true
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "per_page": 15,
+    "total": 1,
+    "last_page": 1,
+    "from": 1,
+    "to": 1
+  }
+}
+```
+
+### Respon Error (403 Forbidden)
+
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses untuk melihat disposisi surat masuk."
+}
+```
+
+---
+
+## 6. GET /api/simpeg/nomor-surat/surat-masuk/{id}
+
+Menampilkan detail surat masuk disposisi milik pegawai login dan otomatis mencatat `pegawai_dibaca_at`.
+
+### Respon Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Detail surat masuk disposisi berhasil dimuat.",
+  "data": {
+    "id": 1,
+    "nomor_agenda": "SM/ARSIP/2026/0001",
+    "status_disposisi": "didisposisikan"
+  }
+}
+```
+
+### Respon Error (403 Forbidden)
+
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses untuk melihat surat masuk ini."
+}
+```
+
+---
+
+## 7. GET /api/simpeg/nomor-surat/surat-masuk/{id}/download-file
+
+Menghasilkan Signed URL (berlaku 15 menit) untuk berkas scan surat masuk eksternal.
+
+### Respon Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Tautan unduh dokumen surat masuk berhasil dibuat.",
+  "data": {
+    "nomor_agenda": "SM/ARSIP/2026/0001",
+    "download_url": "http://127.0.0.1:8000/api/files/view?path=...",
+    "expires_in_minutes": 15
+  }
+}
+```
+
+---
+
+## 8. POST /api/simpeg/nomor-surat/surat-masuk/{id}/tindak-lanjut
+
+Memperbarui status tindak lanjut (`diproses` atau `selesai`) dan catatan hasil oleh pegawai yang menerima disposisi.
+
+### Request Body
+
+```json
+{
+  "status_disposisi": "selesai",
+  "catatan_tindak_lanjut": "Undangan telah dihadiri dan laporan sudah diserahkan."
+}
+```
+
+### Respon Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Status tindak lanjut disposisi berhasil diperbarui.",
+  "data": {
+    "id": 1,
+    "status_disposisi": "selesai",
+    "catatan_tindak_lanjut": "Undangan telah dihadiri dan laporan sudah diserahkan."
+  }
+}
+```
+
+### Respon Error (422 Unprocessable Entity)
+
+```json
+{
+  "status": "error",
+  "message": "Status tindak lanjut hanya boleh diproses atau selesai.",
+  "errors": {
+    "status_disposisi": [
+      "Status tindak lanjut hanya boleh diproses atau selesai."
+    ]
+  }
 }
 ```

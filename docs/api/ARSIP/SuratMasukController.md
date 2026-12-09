@@ -1,0 +1,460 @@
+# SuratMasukController
+
+> **Modul**: ARSIP  
+> **Base URL**: `/api/arsip/surat-masuk`  
+> **Autentikasi**: Bearer Token (Sanctum)  
+> **Dibuat**: 2026-12-09  
+> **Diperbarui**: 2026-12-09  
+
+Controller ini mengelola pencatatan surat eksternal yang masuk ke kampus Politeknik Indonusa Surakarta beserta mekanisme penunjukan disposisi/tugas kepada 1 pegawai/dosen SIMPEG dan penyimpanan berkas scan dokumen surat pada disk privat.
+
+## Daftar Endpoint
+
+| Method | Endpoint | Fungsi | Auth / Permission |
+|---|---|---|---|
+| GET | `/api/arsip/surat-masuk` | Daftar surat masuk eksternal (filter, sort, pagination) | ✅ `arsip.surat_masuk.read` |
+| GET | `/api/arsip/surat-masuk/pegawai-options` | Opsi pegawai SIMPEG untuk penunjukan disposisi & penerbitan nomor surat | ✅ `arsip.surat_masuk.read` / `arsip.nomor_surat.create` |
+| POST | `/api/arsip/surat-masuk` | Tambah surat masuk eksternal baru | ✅ `arsip.surat_masuk.create` |
+| GET | `/api/arsip/surat-masuk/{id}` | Detail surat masuk & riwayat disposisi | ✅ `arsip.surat_masuk.read` |
+| PUT | `/api/arsip/surat-masuk/{id}` | Ubah data surat masuk (mendukung `_method=PUT` multipart) | ✅ `arsip.surat_masuk.update` |
+| POST | `/api/arsip/surat-masuk/{id}/disposisi` | Tunjuk 1 pegawai penerima disposisi / tugas | ✅ `arsip.surat_masuk.update` |
+| GET | `/api/arsip/surat-masuk/{id}/download-file` | Ambil Signed URL unduh berkas scan surat masuk | ✅ `arsip.surat_masuk.read` |
+| DELETE | `/api/arsip/surat-masuk/{id}` | Hapus data surat masuk (soft delete) | ✅ `arsip.surat_masuk.delete` |
+
+---
+
+## 1. GET /api/arsip/surat-masuk
+
+> Mengambil daftar surat masuk eksternal dengan filter, sorting, dan pagination.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `search` | string | ❌ | — | Cari berdasarkan nomor agenda, nomor surat asal, asal surat, perihal, isi ringkas, catatan disposisi, atau nama/NIP/NIDN pegawai disposisi |
+| `status_disposisi` | string | ❌ | — | Filter status disposisi: `belum_disposisi`, `didisposisikan`, `diproses`, `selesai` |
+| `sifat_surat` | string | ❌ | — | Filter sifat surat: `biasa`, `penting`, `segera`, `rahasia` |
+| `disposisi_pegawai_id` | integer | ❌ | — | Filter ID pegawai penerima disposisi |
+| `has_file` | boolean/string | ❌ | — | Filter kelengkapan berkas (`1`/`true` atau `0`/`false`) |
+| `tanggal_dari` | date | ❌ | — | Filter `tanggal_terima` minimal (`YYYY-MM-DD`) |
+| `tanggal_sampai` | date | ❌ | — | Filter `tanggal_terima` maksimal (`YYYY-MM-DD`) |
+| `sort_by` | string | ❌ | `tanggal_terima` | Kolom pengurutan: `id`, `nomor_agenda`, `nomor_surat_asal`, `asal_surat`, `perihal`, `tanggal_surat`, `tanggal_terima`, `sifat_surat`, `status_disposisi`, `disposisi_at`, `created_at` |
+| `sort_order` | string | ❌ | `desc` | Arah urutan: `asc` / `desc` (alias `sort_dir`) |
+| `per_page` | integer | ❌ | `15` | Jumlah data per halaman (`1`–`100`) |
+| `page` | integer | ❌ | `1` | Nomor halaman |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Daftar surat masuk berhasil dimuat.",
+  "data": [
+    {
+      "id": 1,
+      "nomor_agenda": "SM/ARSIP/2026/0001",
+      "nomor_surat_asal": "0412/LL6/KL.01/2026",
+      "asal_surat": "LLDIKTI Wilayah VI Jawa Tengah",
+      "tanggal_surat": "2026-12-08",
+      "tanggal_terima": "2026-12-09",
+      "perihal": "Undangan Rapat Koordinasi Mutu Perguruan Tinggi",
+      "sifat_surat": "penting",
+      "isi_ringkas": "Mohon menugaskan 1 perwakilan dosen.",
+      "file_surat_path": "arsip/surat-masuk/2026/12/sample.pdf",
+      "file_surat_url": "http://127.0.0.1:8000/api/files/view?path=arsip%2Fsurat-masuk%2F2026%2F12%2Fsample.pdf&signature=...",
+      "has_file": true,
+      "disposisi_pegawai_id": 12,
+      "disposisi_catatan": "Mohon menghadiri acara dan melaporkan hasilnya.",
+      "status_disposisi": "didisposisikan",
+      "disposisi_at": "2026-12-09T05:30:00.000000Z",
+      "disposisi_pegawai": {
+        "id": 12,
+        "nama_lengkap": "Dr. Budi Santoso",
+        "nip": "198501012010011001",
+        "nidn": "0601018501"
+      }
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "per_page": 15,
+    "total": 1,
+    "last_page": 1,
+    "from": 1,
+    "to": 1
+  },
+  "filters": {
+    "search": null,
+    "status_disposisi": null,
+    "sifat_surat": null,
+    "disposisi_pegawai_id": null,
+    "sort_by": "tanggal_terima",
+    "sort_order": "desc"
+  }
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**
+```json
+{
+  "status": "error",
+  "message": "Unauthenticated."
+}
+```
+
+* **403 Forbidden**
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses untuk melihat daftar surat masuk."
+}
+```
+
+---
+
+## 2. GET /api/arsip/surat-masuk/pegawai-options
+
+> Mengambil daftar opsi pegawai aktif dari `simpeg_pegawai` untuk dropdown penunjukan disposisi oleh Admin Arsip.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `search` | string | ❌ | — | Cari berdasarkan nama lengkap, NIP, NIDN, atau NUPTK |
+| `limit` | integer | ❌ | `25` | Maksimal jumlah data (1–50) |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Daftar pegawai berhasil dimuat.",
+  "data": [
+    {
+      "id": 12,
+      "nama_lengkap": "Dr. Budi Santoso",
+      "nip": "198501012010011001",
+      "nidn": "0601018501",
+      "nuptk": "1234567890123456",
+      "unit_kerja": "D3 Teknologi Informasi",
+      "jabatan": "Lektor"
+    }
+  ]
+}
+```
+
+### Response Error
+
+* **403 Forbidden**
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses untuk mengambil daftar pegawai."
+}
+```
+
+---
+
+## 3. POST /api/arsip/surat-masuk
+
+> Mencatat surat masuk eksternal baru (`nomor_agenda` dibuat otomatis dengan format `SM/ARSIP/{YYYY}/{NNNN}`). Dapat langsung disertai penunjukan 1 pegawai disposisi ataupun tanpa disposisi terlebih dahulu.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+| `Content-Type` | `multipart/form-data` / `application/json` | ✅ |
+
+### Request Body
+
+| Field | Type | Required | Deskripsi |
+|---|---|---|---|
+| `nomor_surat_asal` | string (max 150) | ✅ | Nomor surat resmi dari instansi pengirim |
+| `asal_surat` | string (max 200) | ✅ | Nama instansi / pengirim eksternal |
+| `tanggal_surat` | date | ✅ | Tanggal yang tertera pada surat eksternal |
+| `tanggal_terima` | date | ✅ | Tanggal surat diterima di kampus |
+| `perihal` | string (max 255) | ✅ | Perihal / ringkasan pokok surat |
+| `sifat_surat` | string | ❌ | Default `biasa` (`biasa`, `penting`, `segera`, `rahasia`) |
+| `isi_ringkas` | string | ❌ | Uraian singkat isi surat |
+| `disposisi_pegawai_id` | integer | ❌ | ID pegawai dari `simpeg_pegawai` jika langsung didisposisikan |
+| `disposisi_catatan` | string | ❌ | Instruksi/tugas disposisi untuk pegawai |
+| `file_surat` | file | ❌ | Berkas scan surat (`pdf,jpg,jpeg,png`, maks 10 MB) |
+
+### Response Sukses (201 Created)
+
+```json
+{
+  "status": "success",
+  "message": "Surat masuk eksternal berhasil dicatat ke dalam agenda arsip.",
+  "data": {
+    "id": 1,
+    "nomor_agenda": "SM/ARSIP/2026/0001",
+    "nomor_surat_asal": "0412/LL6/KL.01/2026",
+    "asal_surat": "LLDIKTI Wilayah VI Jawa Tengah",
+    "status_disposisi": "belum_disposisi"
+  }
+}
+```
+
+### Response Error
+
+* **403 Forbidden**
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses untuk menambah surat masuk."
+}
+```
+
+* **422 Unprocessable Entity**
+```json
+{
+  "status": "error",
+  "message": "The given data was invalid.",
+  "errors": {
+    "nomor_surat_asal": ["Nomor surat asli dari pengirim wajib diisi."]
+  }
+}
+```
+
+---
+
+## 4. GET /api/arsip/surat-masuk/{id}
+
+> Mengambil detail surat masuk beserta data pegawai penerima disposisi dan status tindak lanjut.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Detail surat masuk berhasil dimuat.",
+  "data": {
+    "id": 1,
+    "nomor_agenda": "SM/ARSIP/2026/0001",
+    "nomor_surat_asal": "0412/LL6/KL.01/2026",
+    "asal_surat": "LLDIKTI Wilayah VI Jawa Tengah",
+    "status_disposisi": "didisposisikan"
+  }
+}
+```
+
+### Response Error
+
+* **404 Not Found**
+```json
+{
+  "status": "error",
+  "message": "Data surat masuk tidak ditemukan."
+}
+```
+
+---
+
+## 5. PUT /api/arsip/surat-masuk/{id}
+
+> Memperbarui metadata surat masuk, berkas scan, atau pegawai disposisi. Untuk unggah file ulang, kirim request `POST` dengan parameter `_method=PUT`.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Request Body
+
+```json
+{
+  "nomor_surat_asal": "0412/LL6/KL.01/2026",
+  "asal_surat": "LLDIKTI Wilayah VI Jawa Tengah",
+  "perihal": "Revisi Undangan Rapat Koordinasi",
+  "sifat_surat": "penting"
+}
+```
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Data surat masuk berhasil diperbarui.",
+  "data": {
+    "id": 1,
+    "nomor_agenda": "SM/ARSIP/2026/0001"
+  }
+}
+```
+
+### Response Error
+
+* **403 Forbidden**
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses untuk mengubah data surat masuk."
+}
+```
+
+* **404 Not Found**
+```json
+{
+  "status": "error",
+  "message": "Data surat masuk tidak ditemukan."
+}
+```
+
+---
+
+## 6. POST /api/arsip/surat-masuk/{id}/disposisi
+
+> Menunjuk atau memperbarui 1 pegawai/dosen sebagai penerima disposisi dan catatan penugasan dari Admin Arsip. Data otomatis tampil pada tab **Surat Masuk** di halaman Penomoran Surat Pegawai (SIMPEG) pegawai tersebut.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+| `Content-Type` | `application/json` | ✅ |
+
+### Request Body
+
+```json
+{
+  "disposisi_pegawai_id": 12,
+  "disposisi_catatan": "Mohon menghadiri undangan sebagai perwakilan kampus dan kirim notulen."
+}
+```
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Disposisi surat masuk berhasil dikirim ke pegawai bersangkutan.",
+  "data": {
+    "id": 1,
+    "nomor_agenda": "SM/ARSIP/2026/0001",
+    "disposisi_pegawai_id": 12,
+    "status_disposisi": "didisposisikan",
+    "disposisi_catatan": "Mohon menghadiri undangan sebagai perwakilan kampus dan kirim notulen."
+  }
+}
+```
+
+### Response Error
+
+* **422 Unprocessable Entity**
+```json
+{
+  "status": "error",
+  "message": "Silakan pilih 1 pegawai/dosen penerima disposisi.",
+  "errors": {
+    "disposisi_pegawai_id": ["Silakan pilih 1 pegawai/dosen penerima disposisi."]
+  }
+}
+```
+
+---
+
+## 7. GET /api/arsip/surat-masuk/{id}/download-file
+
+> Membuat Signed URL sementara (15 menit) untuk mengunduh/melihat berkas scan surat masuk yang tersimpan di disk privat.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Tautan unduh berkas surat masuk berhasil dibuat.",
+  "data": {
+    "nomor_agenda": "SM/ARSIP/2026/0001",
+    "download_url": "http://127.0.0.1:8000/api/files/view?path=arsip%2Fsurat-masuk%2F2026%2F12%2Fsample.pdf&signature=...",
+    "expires_in_minutes": 15
+  }
+}
+```
+
+### Response Error
+
+* **404 Not Found**
+```json
+{
+  "status": "error",
+  "message": "Berkas scan surat masuk belum diunggah."
+}
+```
+
+---
+
+## 8. DELETE /api/arsip/surat-masuk/{id}
+
+> Menghapus data surat masuk secara lunak (*soft delete*).
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Data surat masuk berhasil dihapus.",
+  "data": null
+}
+```
+
+### Response Error
+
+* **403 Forbidden**
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses untuk menghapus data surat masuk."
+}
+```
+
+* **404 Not Found**
+```json
+{
+  "status": "error",
+  "message": "Data surat masuk tidak ditemukan."
+}
+```

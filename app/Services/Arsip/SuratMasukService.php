@@ -1,0 +1,381 @@
+<?php
+
+namespace App\Services\Arsip;
+
+use App\Models\Arsip\SuratMasuk;
+use App\Services\AuditLogService;
+use App\Services\Storage\FileStorageService;
+use Carbon\Carbon;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+class SuratMasukService
+{
+    public function __construct(
+        protected FileStorageService $fileStorage
+    ) {}
+
+    /**
+     * Mengambil daftar surat masuk dengan filter, sorting, dan pagination.
+     */
+    public function getPaginated(array $filters = [], int $perPage = 15, ?int $onlyPegawaiId = null): LengthAwarePaginator
+    {
+        $query = SuratMasuk::with([
+            'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
+            'disposisiPegawai.unitKerja:id,nama',
+            'disposisiPegawai.jabatanFungsional:id,nama',
+            'disposisiBy:id,name,email',
+            'pembuat:id,name,email',
+        ]);
+
+        if ($onlyPegawaiId !== null) {
+            $query->where('disposisi_pegawai_id', $onlyPegawaiId);
+        } elseif (! empty($filters['disposisi_pegawai_id'])) {
+            $query->where('disposisi_pegawai_id', (int) $filters['disposisi_pegawai_id']);
+        } elseif (! empty($filters['only_disposisied'])) {
+            $query->whereNotNull('disposisi_pegawai_id');
+        }
+
+        if (! empty($filters['status_disposisi'])) {
+            $query->where('status_disposisi', $filters['status_disposisi']);
+        }
+
+        if (! empty($filters['sifat_surat'])) {
+            $query->where('sifat_surat', $filters['sifat_surat']);
+        }
+
+        if (! empty($filters['tanggal_dari'])) {
+            $query->whereDate('tanggal_terima', '>=', $filters['tanggal_dari']);
+        }
+
+        if (! empty($filters['tanggal_sampai'])) {
+            $query->whereDate('tanggal_terima', '<=', $filters['tanggal_sampai']);
+        }
+
+        if (isset($filters['has_file']) && $filters['has_file'] !== '' && $filters['has_file'] !== null) {
+            $hasFile = filter_var($filters['has_file'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($hasFile === true) {
+                $query->whereNotNull('file_surat_path')->where('file_surat_path', '!=', '');
+            } elseif ($hasFile === false) {
+                $query->where(function ($q) {
+                    $q->whereNull('file_surat_path')->orWhere('file_surat_path', '');
+                });
+            }
+        }
+
+        if (! empty($filters['search'])) {
+            $search = trim((string) $filters['search']);
+            $query->where(function ($q) use ($search) {
+                $q->where('nomor_agenda', 'like', "%{$search}%")
+                    ->orWhere('nomor_surat_asal', 'like', "%{$search}%")
+                    ->orWhere('asal_surat', 'like', "%{$search}%")
+                    ->orWhere('perihal', 'like', "%{$search}%")
+                    ->orWhere('isi_ringkas', 'like', "%{$search}%")
+                    ->orWhere('disposisi_catatan', 'like', "%{$search}%")
+                    ->orWhereHas('disposisiPegawai', function ($pq) use ($search) {
+                        $pq->where('nama_lengkap', 'like', "%{$search}%")
+                            ->orWhere('nip', 'like', "%{$search}%")
+                            ->orWhere('nidn', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        $allowedSortColumns = [
+            'id',
+            'nomor_agenda',
+            'nomor_surat_asal',
+            'asal_surat',
+            'perihal',
+            'tanggal_surat',
+            'tanggal_terima',
+            'sifat_surat',
+            'status_disposisi',
+            'disposisi_at',
+            'created_at',
+        ];
+        $sortBy = in_array($filters['sort_by'] ?? '', $allowedSortColumns, true)
+            ? $filters['sort_by']
+            : 'tanggal_terima';
+        $sortOrder = strtolower((string) ($filters['sort_order'] ?? 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        return $query->orderBy($sortBy, $sortOrder)->orderBy('id', 'desc')->paginate($perPage);
+    }
+
+    /**
+     * Membuat nomor agenda unik tahunan: SM/ARSIP/{YYYY}/{NNNN}.
+     */
+    public function generateNomorAgenda(Carbon $tanggalTerima): string
+    {
+        $year = $tanggalTerima->year;
+        $prefix = "SM/ARSIP/{$year}/";
+
+        $lastAgenda = SuratMasuk::withTrashed()
+            ->where('nomor_agenda', 'like', "{$prefix}%")
+            ->orderByDesc('id')
+            ->value('nomor_agenda');
+
+        $nextNumber = 1;
+        if ($lastAgenda && preg_match('/\/(\d+)$/', $lastAgenda, $matches)) {
+            $nextNumber = ((int) $matches[1]) + 1;
+        }
+
+        do {
+            $candidate = $prefix . str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT);
+            $exists = SuratMasuk::withTrashed()->where('nomor_agenda', $candidate)->exists();
+            $nextNumber++;
+        } while ($exists);
+
+        return $candidate;
+    }
+
+    /**
+     * Menyimpan surat masuk eksternal baru dan opsional menunjuk pegawai disposisi.
+     */
+    public function create(array $data, int $userId, ?UploadedFile $fileSurat = null): SuratMasuk
+    {
+        return DB::transaction(function () use ($data, $userId, $fileSurat) {
+            $tanggalTerima = Carbon::parse($data['tanggal_terima']);
+            $nomorAgenda = $this->generateNomorAgenda($tanggalTerima);
+
+            $filePath = null;
+            if ($fileSurat) {
+                $filePath = $this->fileStorage->store($fileSurat, 'arsip/surat-masuk', private: true);
+            }
+
+            $pegawaiId = ! empty($data['disposisi_pegawai_id']) ? (int) $data['disposisi_pegawai_id'] : null;
+            $hasDisposisi = $pegawaiId !== null;
+
+            $surat = SuratMasuk::create([
+                'nomor_agenda' => $nomorAgenda,
+                'nomor_surat_asal' => trim((string) $data['nomor_surat_asal']),
+                'asal_surat' => trim((string) $data['asal_surat']),
+                'tanggal_surat' => $data['tanggal_surat'],
+                'tanggal_terima' => $tanggalTerima->toDateString(),
+                'perihal' => trim((string) $data['perihal']),
+                'sifat_surat' => $data['sifat_surat'] ?? SuratMasuk::SIFAT_BIASA,
+                'isi_ringkas' => $data['isi_ringkas'] ?? null,
+                'file_surat_path' => $filePath,
+                'disposisi_pegawai_id' => $pegawaiId,
+                'disposisi_by' => $hasDisposisi ? $userId : null,
+                'disposisi_at' => $hasDisposisi ? now() : null,
+                'disposisi_catatan' => $hasDisposisi ? ($data['disposisi_catatan'] ?? null) : null,
+                'status_disposisi' => $hasDisposisi
+                    ? SuratMasuk::STATUS_DIDISPOSISIKAN
+                    : SuratMasuk::STATUS_BELUM_DISPOSISI,
+                'created_by' => $userId,
+            ]);
+
+            $this->recordAudit('create_surat_masuk', $surat->id, [], $surat->getAttributes());
+
+            return $surat->load([
+                'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
+                'disposisiPegawai.unitKerja:id,nama',
+                'disposisiPegawai.jabatanFungsional:id,nama',
+                'disposisiBy:id,name,email',
+                'pembuat:id,name,email',
+            ]);
+        });
+    }
+
+    /**
+     * Memperbarui data surat masuk (termasuk mengganti berkas scan jika ada).
+     */
+    public function update(int $id, array $data, int $userId, ?UploadedFile $fileSurat = null): SuratMasuk
+    {
+        return DB::transaction(function () use ($id, $data, $userId, $fileSurat) {
+            $surat = SuratMasuk::findOrFail($id);
+            $oldValues = $surat->getOriginal();
+
+            $payload = [
+                'nomor_surat_asal' => array_key_exists('nomor_surat_asal', $data)
+                    ? trim((string) $data['nomor_surat_asal'])
+                    : $surat->nomor_surat_asal,
+                'asal_surat' => array_key_exists('asal_surat', $data)
+                    ? trim((string) $data['asal_surat'])
+                    : $surat->asal_surat,
+                'tanggal_surat' => $data['tanggal_surat'] ?? $surat->tanggal_surat?->format('Y-m-d'),
+                'tanggal_terima' => $data['tanggal_terima'] ?? $surat->tanggal_terima?->format('Y-m-d'),
+                'perihal' => array_key_exists('perihal', $data)
+                    ? trim((string) $data['perihal'])
+                    : $surat->perihal,
+                'sifat_surat' => $data['sifat_surat'] ?? $surat->sifat_surat,
+                'isi_ringkas' => array_key_exists('isi_ringkas', $data)
+                    ? $data['isi_ringkas']
+                    : $surat->isi_ringkas,
+            ];
+
+            if ($fileSurat) {
+                $newPath = $this->fileStorage->store($fileSurat, 'arsip/surat-masuk', private: true);
+                if (! empty($surat->file_surat_path)) {
+                    $this->fileStorage->delete($surat->file_surat_path, private: true);
+                }
+                $payload['file_surat_path'] = $newPath;
+            }
+
+            if (array_key_exists('disposisi_pegawai_id', $data)) {
+                $newPegawaiId = ! empty($data['disposisi_pegawai_id']) ? (int) $data['disposisi_pegawai_id'] : null;
+                if ($newPegawaiId === null) {
+                    $payload['disposisi_pegawai_id'] = null;
+                    $payload['disposisi_by'] = null;
+                    $payload['disposisi_at'] = null;
+                    $payload['disposisi_catatan'] = null;
+                    $payload['status_disposisi'] = SuratMasuk::STATUS_BELUM_DISPOSISI;
+                    $payload['pegawai_dibaca_at'] = null;
+                    $payload['catatan_tindak_lanjut'] = null;
+                    $payload['tindak_lanjut_at'] = null;
+                } else {
+                    $pegawaiChanged = (int) $surat->disposisi_pegawai_id !== $newPegawaiId;
+                    $payload['disposisi_pegawai_id'] = $newPegawaiId;
+                    $payload['disposisi_by'] = $userId;
+                    $payload['disposisi_at'] = $pegawaiChanged ? now() : ($surat->disposisi_at ?? now());
+                    if (array_key_exists('disposisi_catatan', $data)) {
+                        $payload['disposisi_catatan'] = $data['disposisi_catatan'];
+                    }
+                    if ($pegawaiChanged || $surat->status_disposisi === SuratMasuk::STATUS_BELUM_DISPOSISI) {
+                        $payload['status_disposisi'] = SuratMasuk::STATUS_DIDISPOSISIKAN;
+                    }
+                    if ($pegawaiChanged) {
+                        $payload['pegawai_dibaca_at'] = null;
+                        $payload['catatan_tindak_lanjut'] = null;
+                        $payload['tindak_lanjut_at'] = null;
+                    }
+                }
+            } elseif (array_key_exists('disposisi_catatan', $data) && $surat->disposisi_pegawai_id) {
+                $payload['disposisi_catatan'] = $data['disposisi_catatan'];
+            }
+
+            $surat->update($payload);
+            $newValues = $surat->getChanges();
+            $surat->refresh();
+
+            $this->recordAudit('update_surat_masuk', $surat->id, $oldValues, $newValues);
+
+            return $surat->load([
+                'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
+                'disposisiPegawai.unitKerja:id,nama',
+                'disposisiPegawai.jabatanFungsional:id,nama',
+                'disposisiBy:id,name,email',
+                'pembuat:id,name,email',
+            ]);
+        });
+    }
+
+    /**
+     * Menunjuk atau memperbarui pegawai penerima disposisi / penugasan surat masuk.
+     */
+    public function assignDisposisi(int $id, int $pegawaiId, ?string $catatan, int $actorId): SuratMasuk
+    {
+        return DB::transaction(function () use ($id, $pegawaiId, $catatan, $actorId) {
+            $surat = SuratMasuk::findOrFail($id);
+            $oldValues = $surat->getOriginal();
+
+            $pegawaiChanged = (int) $surat->disposisi_pegawai_id !== $pegawaiId;
+
+            $updateData = [
+                'disposisi_pegawai_id' => $pegawaiId,
+                'disposisi_by' => $actorId,
+                'disposisi_at' => now(),
+                'disposisi_catatan' => $catatan,
+                'status_disposisi' => SuratMasuk::STATUS_DIDISPOSISIKAN,
+            ];
+
+            if ($pegawaiChanged) {
+                $updateData['pegawai_dibaca_at'] = null;
+                $updateData['catatan_tindak_lanjut'] = null;
+                $updateData['tindak_lanjut_at'] = null;
+            }
+
+            $surat->update($updateData);
+            $newValues = $surat->getChanges();
+            $surat->refresh();
+
+            $this->recordAudit('disposisi_surat_masuk', $surat->id, $oldValues, $newValues);
+
+            return $surat->load([
+                'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
+                'disposisiPegawai.unitKerja:id,nama',
+                'disposisiPegawai.jabatanFungsional:id,nama',
+                'disposisiBy:id,name,email',
+                'pembuat:id,name,email',
+            ]);
+        });
+    }
+
+    /**
+     * Menandai disposisi sudah dibaca oleh pegawai yang ditunjuk.
+     */
+    public function markReadByPegawai(SuratMasuk $surat, int $pegawaiId): SuratMasuk
+    {
+        if ((int) $surat->disposisi_pegawai_id === $pegawaiId && $surat->pegawai_dibaca_at === null) {
+            $surat->update(['pegawai_dibaca_at' => now()]);
+            $surat->refresh();
+        }
+
+        return $surat;
+    }
+
+    /**
+     * Memperbarui status tindak lanjut oleh pegawai yang ditunjuk dari SIMPEG.
+     */
+    public function submitTindakLanjut(
+        int $id,
+        string $statusDisposisi,
+        ?string $catatanTindakLanjut,
+        int $actorId
+    ): SuratMasuk {
+        return DB::transaction(function () use ($id, $statusDisposisi, $catatanTindakLanjut, $actorId) {
+            $surat = SuratMasuk::findOrFail($id);
+            $oldValues = $surat->getOriginal();
+
+            $surat->update([
+                'status_disposisi' => $statusDisposisi,
+                'pegawai_dibaca_at' => $surat->pegawai_dibaca_at ?? now(),
+                'catatan_tindak_lanjut' => $catatanTindakLanjut,
+                'tindak_lanjut_at' => now(),
+            ]);
+            $newValues = array_merge($surat->getChanges(), ['updated_by' => $actorId]);
+            $surat->refresh();
+            $this->recordAudit('tindak_lanjut_surat_masuk', $surat->id, $oldValues, $newValues, 'SIMPEG');
+
+            return $surat->load([
+                'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
+                'disposisiPegawai.unitKerja:id,nama',
+                'disposisiPegawai.jabatanFungsional:id,nama',
+                'disposisiBy:id,name,email',
+                'pembuat:id,name,email',
+            ]);
+        });
+    }
+
+    /**
+     * Menghapus (soft delete) surat masuk.
+     */
+    public function delete(int $id, int $actorId): void
+    {
+        DB::transaction(function () use ($id, $actorId) {
+            $surat = SuratMasuk::findOrFail($id);
+            $oldValues = $surat->getOriginal();
+            $surat->delete();
+
+            $this->recordAudit('delete_surat_masuk', $id, $oldValues, ['deleted_by' => $actorId]);
+        });
+    }
+
+    private function recordAudit(string $action, int $recordId, array $oldValues, array $newValues, string $module = 'ARSIP'): void
+    {
+        try {
+            AuditLogService::record(
+                module: $module,
+                action: $action,
+                tableName: 'core_arsip_surat_masuk',
+                recordId: $recordId,
+                oldValues: $oldValues ?: null,
+                newValues: $newValues
+            );
+        } catch (\Throwable $e) {
+            Log::warning("Gagal mencatat audit log {$action} surat masuk: " . $e->getMessage());
+        }
+    }
+}

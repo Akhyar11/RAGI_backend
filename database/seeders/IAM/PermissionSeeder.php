@@ -327,6 +327,10 @@ class PermissionSeeder extends Seeder
             ['name' => 'Lihat Master Kop Surat', 'slug' => 'arsip.kop_surat.read', 'module' => 'arsip', 'action' => 'read', 'description' => 'Melihat master berkas kop surat 2 versi'],
             ['name' => 'Kelola Master Kop Surat', 'slug' => 'arsip.kop_surat.manage', 'module' => 'arsip', 'action' => 'update', 'description' => 'Mengunggah dan mengelola master kop surat'],
             ['name' => 'Kelola Master Klasifikasi Surat', 'slug' => 'arsip.master.manage', 'module' => 'arsip', 'action' => 'update', 'description' => 'Mengelola kode unit dan kode klasifikasi surat'],
+            ['name' => 'Lihat Surat Masuk', 'slug' => 'arsip.surat_masuk.read', 'module' => 'arsip', 'action' => 'read', 'description' => 'Melihat daftar dan detail surat eksternal yang masuk ke kampus'],
+            ['name' => 'Tambah Surat Masuk', 'slug' => 'arsip.surat_masuk.create', 'module' => 'arsip', 'action' => 'create', 'description' => 'Mencatat surat eksternal baru ke dalam agenda surat masuk'],
+            ['name' => 'Ubah & Disposisi Surat Masuk', 'slug' => 'arsip.surat_masuk.update', 'module' => 'arsip', 'action' => 'update', 'description' => 'Mengubah data surat masuk dan menunjuk pegawai penerima disposisi'],
+            ['name' => 'Hapus Surat Masuk', 'slug' => 'arsip.surat_masuk.delete', 'module' => 'arsip', 'action' => 'delete', 'description' => 'Menghapus data surat masuk arsip'],
 
             // ── MODUL LMS (FORUM DISKUSI) ─────────────────────────
             ['name' => 'Lihat Forum Diskusi', 'slug' => 'lms.forum.read', 'module' => 'lms', 'action' => 'read', 'description' => 'Membaca topik & pesan forum kelas'],

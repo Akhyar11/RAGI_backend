@@ -1,0 +1,30 @@
+<?php
+
+namespace App\Http\Requests\Arsip;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+class DisposisiSuratMasukRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    public function rules(): array
+    {
+        return [
+            'disposisi_pegawai_id' => ['required', 'integer', 'exists:simpeg_pegawai,id'],
+            'disposisi_catatan' => ['nullable', 'string', 'max:2000'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'disposisi_pegawai_id.required' => 'Silakan pilih 1 pegawai/dosen penerima disposisi.',
+            'disposisi_pegawai_id.exists' => 'Pegawai penerima disposisi tidak ditemukan di SIMPEG.',
+            'disposisi_catatan.max' => 'Catatan disposisi maksimal 2000 karakter.',
+        ];
+    }
+}
