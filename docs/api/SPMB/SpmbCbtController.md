@@ -29,19 +29,24 @@
 | DELETE | `/api/spmb/cbt/ujian/{id}` | Hapus periode ujian CBT | ✅ `spmb.cbt.manage` |
 | GET | `/api/spmb/cbt/ujian/{id}/soal` | Daftar soal aktif periode CBT | ✅ `spmb.cbt.read` |
 | POST | `/api/spmb/cbt/ujian/{id}/soal/sync` | Sinkronisasi soal aktif periode CBT | ✅ `spmb.cbt.manage` |
-| GET | `/api/spmb/cbt/ujian/{id}/peserta` | Daftar peserta undangan periode CBT | ✅ `spmb.cbt.read` |
-| GET | `/api/spmb/cbt/ujian/{id}/calon-peserta` | Daftar pendaftar sesuai scope periode, status attempt lintas periode, dan status undangan | ✅ `spmb.cbt.read` |
-| POST | `/api/spmb/cbt/ujian/{id}/peserta` | Undang pendaftar ke periode CBT | ✅ `spmb.cbt.manage` |
-| DELETE | `/api/spmb/cbt/ujian/{id}/peserta/{pendaftaranId}` | Hapus undangan peserta | ✅ `spmb.cbt.manage` |
+| POST | `/api/spmb/cbt/ujian/{id}/soal/{ujianSoalId}/anulir` | Anulir soal (`alasan` wajib) dan nilai ulang | ✅ `spmb.cbt.manage` |
+| GET | `/api/spmb/cbt/ujian/{id}/peserta` | Daftar peserta yang sudah memasukkan kode periode ini | ✅ `spmb.cbt.read` |
 | GET | `/api/spmb/cbt/rekap` | Rekap hasil CBT per periode + statistik kategori & rekomendasi | ✅ `spmb.cbt.read` / `spmb.laporan.read` |
 | GET | `/api/spmb/cbt/rekap/export` | Ekspor rekap hasil CBT (XLSX/CSV) + Audit Log | ✅ `spmb.cbt.read` / `spmb.laporan.read` |
 | GET | `/api/spmb/cbt/attempt/{attemptId}/evaluasi` | Detail lembar jawaban peserta untuk evaluasi | ✅ `spmb.cbt.read` |
 | PATCH | `/api/spmb/cbt/attempt/{attemptId}/evaluasi` | Simpan koreksi manual uraian & rekomendasi kelayakan | ✅ `spmb.cbt.manage` |
-| GET | `/api/spmb/cbt/saya` | Daftar ujian CBT eligible bagi calon mahasiswa terautentikasi | ✅ Calon Mhs (`PendaftaranCalonMhs` milik user) |
+| GET | `/api/spmb/cbt/saya` | Daftar ujian yang kodenya sudah dimasukkan atau pernah dikerjakan | ✅ Calon Mhs (`PendaftaranCalonMhs` milik user) |
+| POST | `/api/spmb/cbt/saya/gabung` | Gabung ujian dengan `kode_akses` (maks. 10x/menit) | ✅ Calon Mhs |
 | POST | `/api/spmb/cbt/saya/{ujianId}/mulai` | Mulai atau lanjutkan sesi ujian CBT | ✅ Calon Mhs |
 | GET | `/api/spmb/cbt/attempt/{attemptId}/soal` | Ambil soal ujian tanpa `is_benar` / `kunci_jawaban` / `pembahasan` | ✅ Pemilik Attempt |
 | PUT | `/api/spmb/cbt/attempt/{attemptId}/autosave` | Autosave jawaban sementara peserta | ✅ Pemilik Attempt |
 | POST | `/api/spmb/cbt/attempt/{attemptId}/submit` | Kumpulkan ujian & hitung nilai otomatis per kategori | ✅ Pemilik Attempt |
+
+**Anulir soal:** berlaku per periode dan tidak dapat dibatalkan. Semua peserta mendapat bobot penuh, sesi yang sudah selesai dinilai ulang, dan sesi yang berlangsung ikut aturan ini saat dikumpulkan. Nilai uraian dan rekomendasi yang diubah panitia dipertahankan. Respons: `data.dinilai_ulang`.
+
+**Satu sesi aktif:** permintaan mulai yang bersamaan dikunci per pendaftar; `(cbt_ujian_id, pendaftaran_id, attempt_ke)` unik.
+
+**Kode akses:** setiap periode mendapat `kode_akses` unik 6 karakter saat dibuat dan tidak dapat diubah. Peserta mengirim `{ "kode_akses": "AB23CD" }` ke `/saya/gabung`; kode salah atau periode belum aktif menghasilkan HTTP `422`. Tidak ada lagi penargetan gelombang/jalur/prodi maupun undangan (`gelombang_id`, `jalur_masuk_id`, `program_studi_id`, `mode_peserta` tidak lagi diterima).
 
 ---
 
@@ -162,91 +167,6 @@
 
 ---
 
-## GET /api/spmb/cbt/ujian/{id}/calon-peserta
-
-> Menampilkan daftar pendaftar SPMB yang sesuai scope gelombang, jalur masuk, dan program studi pada periode CBT. Status `has_attempt` memperhitungkan attempt dari seluruh periode CBT, sedangkan `is_invited` hanya menunjukkan undangan pada periode yang diminta.
-
-### Headers
-
-| Key | Value | Required |
-|---|---|---|
-| `Authorization` | `Bearer {token}` | ✅ |
-| `Accept` | `application/json` | ✅ |
-
-### Query Parameters
-
-| Parameter | Type | Required | Default | Deskripsi |
-|---|---|---|---|---|
-| `search` | string | ❌ | — | Cari berdasarkan nama atau nomor pendaftaran |
-| `has_attempt` | boolean | ❌ | — | `true`/`1` untuk pernah CBT, `false`/`0` untuk belum pernah CBT |
-| `is_invited` | boolean | ❌ | — | `true`/`1` untuk sudah diundang pada periode ini, `false`/`0` untuk belum diundang |
-| `status` | string | ❌ | — | Filter status pendaftaran: `draft`, `submitted`, `verified`, `lulus_administrasi`, `gagal_administrasi`, `mahasiswa_baru` |
-| `gelombang_id` | integer | ❌ | — | Filter berdasarkan gelombang pendaftaran |
-| `program_studi_id` | integer | ❌ | — | Filter berdasarkan pilihan program studi pertama atau kedua |
-| `sort_by` | string | ❌ | `nama_lengkap` | Kolom: `no_pendaftaran`, `nama_lengkap`, `status`, `created_at` |
-| `sort_order` | string | ❌ | `asc` | Arah urutan: `asc` atau `desc` |
-| `per_page` | integer | ❌ | `15` | Jumlah data per halaman, maksimum `100` |
-| `page` | integer | ❌ | `1` | Halaman yang diminta |
-
-### Response Sukses
-
-**200 OK**
-```json
-{
-    "status": "success",
-    "message": "Daftar calon peserta CBT berhasil diambil.",
-    "data": [
-        {
-            "id": 1,
-            "no_pendaftaran": "PMB-2026-0001",
-            "nama_lengkap": "Andi Calon Mahasiswa",
-            "status": "verified",
-            "status_pembayaran": "lunas",
-            "asal_sekolah": "SMAN 1 Jakarta",
-            "gelombang_penerimaan": {
-                "id": 1,
-                "nama": "Gelombang 1 CBT"
-            },
-            "jalur_masuk": {
-                "id": 1,
-                "kode": "REG-CBT",
-                "nama": "Jalur Reguler CBT"
-            },
-            "program_studi": {
-                "id": 1,
-                "kode_prodi": "TRPL-CBT",
-                "nama": "Teknologi Rekayasa Perangkat Lunak"
-            },
-            "has_attempt": true,
-            "is_invited": true
-        }
-    ],
-    "meta": {
-        "current_page": 1,
-        "per_page": 15,
-        "total": 1,
-        "last_page": 1,
-        "from": 1,
-        "to": 1
-    },
-    "filters": {
-        "search": null,
-        "has_attempt": null,
-        "gelombang_id": null,
-        "program_studi_id": null,
-        "sort_by": "nama_lengkap",
-        "sort_order": "asc"
-    }
-}
-```
-
-### Catatan
-
-- Daftar hanya memuat pendaftar dalam scope gelombang, jalur, dan prodi periode CBT.
-- Pengiriman undangan juga memvalidasi ulang scope yang sama; ID pendaftar di luar scope ditolak dengan HTTP `422`.
-
----
-
 ## Batch Soal
 
 Lihat [SpmbCbtBatchController](SpmbCbtBatchController.md).
@@ -282,6 +202,104 @@ Berlaku bila soal sudah dijawab atau menjadi soal aktif pada periode yang memili
 ```
 
 Opsi diperbarui di tempat (ID tetap). Sesi yang melewati batas waktu ditutup dan dinilai oleh `php artisan spmb:tutup-cbt-kadaluarsa`, dijadwalkan tiap 5 menit (memerlukan scheduler Laravel aktif).
+
+**Masa tenggang:** autosave dan submit masih diterima sampai `SPMB_CBT_TENGGANG_DETIK` (default 60) detik setelah `deadline_at`. `sisa_detik` tetap 0 setelah `deadline_at`, dan waktu selesai tidak dicatat melewati `deadline_at`. Setelah tenggang, autosave menghasilkan HTTP `422` dengan `errors.attempt`.
+
+---
+
+## POST /api/spmb/cbt/ujian/{id}/soal/{ujianSoalId}/anulir
+
+> Menganulir soal pada satu periode dan menilai ulang sesi yang sudah selesai. Permission `spmb.cbt.manage`. `alasan` wajib, maks. 500 karakter.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Request Body
+
+```json
+{ "alasan": "Kunci jawaban salah" }
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{ "status": "success", "message": "Soal dianulir. 1 hasil ujian dinilai ulang.", "data": { "dinilai_ulang": 1 } }
+```
+
+### Response Error
+
+**401 Unauthorized**
+```json
+{ "status": "error", "message": "Token tidak valid atau sesi telah berakhir." }
+```
+
+**403 Forbidden**
+```json
+{ "status": "error", "message": "Anda tidak memiliki izin untuk melakukan aksi ini." }
+```
+
+**404 Not Found**
+```json
+{ "status": "error", "message": "CbtUjianSoal tidak ditemukan." }
+```
+
+**422 Unprocessable Entity**
+```json
+{ "status": "error", "message": "Soal ini sudah dianulir.", "errors": { "soal": ["Soal ini sudah dianulir."] } }
+```
+
+---
+
+## POST /api/spmb/cbt/saya/gabung
+
+> Calon mahasiswa menambahkan ujian dengan kode dari panitia. `kode_akses` wajib, maks. 12 karakter, tidak peka huruf besar/kecil.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Request Body
+
+```json
+{ "kode_akses": "AB23CD" }
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{ "status": "success", "message": "Ujian \"CBT Gelombang 1\" berhasil ditambahkan.", "data": { "id": 1, "judul": "CBT Gelombang 1" } }
+```
+
+### Response Error
+
+**401 Unauthorized**
+```json
+{ "status": "error", "message": "Token tidak valid atau sesi telah berakhir." }
+```
+
+**403 Forbidden**
+```json
+{ "status": "error", "message": "Anda tidak memiliki izin untuk melakukan aksi ini." }
+```
+
+**422 Unprocessable Entity**
+```json
+{ "status": "error", "message": "Kode ujian tidak ditemukan atau ujian belum aktif.", "errors": { "kode_akses": ["Kode ujian tidak ditemukan atau ujian belum aktif."] } }
+```
+
+**429 Too Many Requests**
+```json
+{ "status": "error", "message": "Terlalu banyak percobaan. Silakan coba lagi dalam beberapa saat.", "retry_after": 60 }
+```
 
 ---
 

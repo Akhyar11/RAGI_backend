@@ -4,6 +4,7 @@ namespace App\Http\Controllers\API\Spmb;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Spmb\Cbt\AutosaveCbtJawabanRequest;
+use App\Http\Requests\Spmb\Cbt\GabungCbtUjianRequest;
 use App\Models\Spmb\CbtAttempt;
 use App\Services\Spmb\SpmbCbtRunnerService;
 use Illuminate\Http\JsonResponse;
@@ -26,6 +27,22 @@ class SpmbCbtPesertaController extends Controller
             'status' => 'success',
             'message' => 'Daftar ujian CBT peserta berhasil diambil.',
             'data' => $result,
+        ]);
+    }
+
+    public function gabungUjian(GabungCbtUjianRequest $request): JsonResponse
+    {
+        Gate::authorize('viewAny', CbtAttempt::class);
+
+        $ujian = $this->runnerService->gabungUjian(
+            (int) $request->user()->id,
+            $request->validated('kode_akses')
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Ujian \"{$ujian->judul}\" berhasil ditambahkan.",
+            'data' => ['id' => $ujian->id, 'judul' => $ujian->judul],
         ]);
     }
 

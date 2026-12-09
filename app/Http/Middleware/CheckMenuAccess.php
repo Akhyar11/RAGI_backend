@@ -43,6 +43,7 @@ class CheckMenuAccess
         'GET /spmb/referral/saya',
         // CBT self-service calon mahasiswa (kepemilikan pendaftaran & attempt dicek di service)
         'GET /spmb/cbt/saya',
+        'POST /spmb/cbt/saya/gabung',
         'POST /spmb/cbt/saya/{ujianId}/mulai',
         'GET /spmb/cbt/attempt/{attemptId}/soal',
         'PUT /spmb/cbt/attempt/{attemptId}/autosave',

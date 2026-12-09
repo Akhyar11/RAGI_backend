@@ -15,6 +15,9 @@ return [
     // Label jalur bila pendaftar belum memiliki jalur (mis. data import legacy).
     'label_jalur_default' => env('SPMB_LABEL_JALUR_DEFAULT', 'Reguler'),
 
+    // Detik setelah batas waktu CBT selama jawaban yang terlambat tiba masih diterima.
+    'cbt_tenggang_detik' => (int) env('SPMB_CBT_TENGGANG_DETIK', 60),
+
     'import' => [
         // Password awal akun calon mahasiswa hasil import Excel legacy.
         'default_password' => env('SPMB_IMPORT_DEFAULT_PASSWORD') ?: 'indonusa',

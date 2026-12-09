@@ -63,6 +63,10 @@ class SpmbCbtRunnerService
 
         $ujianCollection = CbtUjian::query()
             ->where('status', CbtUjian::STATUS_AKTIF)
+            // Hanya ujian yang kodenya sudah dimasukkan atau pernah dikerjakan.
+            ->where(fn ($q) => $q
+                ->whereHas('peserta', fn ($p) => $p->where('pendaftaran_id', $pendaftaran->id))
+                ->orWhereHas('attempts', fn ($a) => $a->where('pendaftaran_id', $pendaftaran->id)))
             ->with([
                 'gelombang:id,nama',
                 'jalurMasuk:id,kode,nama',
@@ -75,10 +79,6 @@ class SpmbCbtRunnerService
             ->orderByDesc('id')
             ->get();
 
-        $invitedMap = CbtPeserta::where('pendaftaran_id', $pendaftaran->id)
-            ->pluck('status_undangan', 'cbt_ujian_id')
-            ->all();
-
         $attemptsByUjian = CbtAttempt::where('pendaftaran_id', $pendaftaran->id)
             ->orderBy('attempt_ke')
             ->get()
@@ -86,17 +86,8 @@ class SpmbCbtRunnerService
 
         $result = [];
         foreach ($ujianCollection as $ujian) {
-            if (! $this->matchesCohortScope($ujian, $pendaftaran)) {
-                continue;
-            }
-
-            $isInvited = array_key_exists($ujian->id, $invitedMap);
-            if ($ujian->mode_peserta === CbtUjian::MODE_TERPILIH && ! $isInvited) {
-                continue;
-            }
-
             $attempts = $attemptsByUjian->get($ujian->id, collect());
-            [$eligible, $reason] = $this->evaluateEligibility($ujian, $pendaftaran, $attempts->count(), $isInvited);
+            [$eligible, $reason] = $this->evaluateEligibility($ujian, $pendaftaran, $attempts->count());
 
             $serializedAttempts = $attempts->map(function (CbtAttempt $attempt) use ($ujian) {
                 return $this->formatAttemptForStudent($attempt, (bool) $ujian->tampilkan_hasil_ke_peserta);
@@ -115,6 +106,29 @@ class SpmbCbtRunnerService
         ];
     }
 
+    /** Menambahkan ujian ke daftar peserta berdasarkan kode yang dibagikan panitia. */
+    public function gabungUjian(int $userId, string $kodeAkses): CbtUjian
+    {
+        $pendaftaran = $this->resolvePendaftaranOrFail($userId);
+
+        $ujian = CbtUjian::where('kode_akses', strtoupper(trim($kodeAkses)))
+            ->where('status', CbtUjian::STATUS_AKTIF)
+            ->first();
+
+        if (! $ujian) {
+            throw ValidationException::withMessages([
+                'kode_akses' => ['Kode ujian tidak ditemukan atau ujian belum aktif.'],
+            ]);
+        }
+
+        CbtPeserta::firstOrCreate([
+            'cbt_ujian_id' => $ujian->id,
+            'pendaftaran_id' => $pendaftaran->id,
+        ]);
+
+        return $ujian;
+    }
+
     public function mulaiAttempt(int $userId, int $ujianId): CbtAttempt
     {
         $pendaftaran = $this->resolvePendaftaranOrFail($userId);
@@ -126,37 +140,48 @@ class SpmbCbtRunnerService
             ]);
         }
 
-        if (! $this->matchesCohortScope($ujian, $pendaftaran)) {
-            throw new AuthorizationException('Anda tidak termasuk dalam gelombang/jalur/prodi target ujian CBT ini.');
-        }
-
-        $isInvited = CbtPeserta::where('cbt_ujian_id', $ujian->id)
+        $sudahGabung = CbtPeserta::where('cbt_ujian_id', $ujian->id)
+            ->where('pendaftaran_id', $pendaftaran->id)
+            ->exists();
+        $pernahMengerjakan = CbtAttempt::where('cbt_ujian_id', $ujian->id)
             ->where('pendaftaran_id', $pendaftaran->id)
             ->exists();
 
-        if ($ujian->mode_peserta === CbtUjian::MODE_TERPILIH && ! $isInvited) {
-            throw new AuthorizationException('Anda tidak terdaftar sebagai peserta undangan ujian CBT ini.');
+        if (! $sudahGabung && ! $pernahMengerjakan) {
+            throw new AuthorizationException('Masukkan kode ujian terlebih dahulu.');
         }
 
-        // Cek attempt yang masih berlangsung lebih dulu (agar bisa lanjut jika masih aktif)
+        $kedaluwarsa = CbtAttempt::where('cbt_ujian_id', $ujian->id)
+            ->where('pendaftaran_id', $pendaftaran->id)
+            ->where('status', CbtAttempt::STATUS_BERLANGSUNG)
+            ->get()
+            ->filter(fn (CbtAttempt $attempt) => $this->lewatTenggang($attempt));
+        $kedaluwarsa->each(fn (CbtAttempt $attempt) => $this->finalizeAttempt($attempt, true));
+
+        return DB::transaction(function () use ($userId, $ujian, $pendaftaran) {
+            // Harus query pertama: permintaan "mulai" yang bersamaan dari pendaftar ini antre di sini.
+            PendaftaranCalonMhs::whereKey($pendaftaran->id)->lockForUpdate()->first();
+
+            return $this->lanjutkanAtauBuatAttempt($userId, $ujian, $pendaftaran);
+        });
+    }
+
+    private function lanjutkanAtauBuatAttempt(int $userId, CbtUjian $ujian, PendaftaranCalonMhs $pendaftaran): CbtAttempt
+    {
         $activeAttempt = CbtAttempt::where('cbt_ujian_id', $ujian->id)
             ->where('pendaftaran_id', $pendaftaran->id)
             ->where('status', CbtAttempt::STATUS_BERLANGSUNG)
             ->first();
 
         if ($activeAttempt) {
-            if ($activeAttempt->deadline_at && Carbon::now()->greaterThan($activeAttempt->deadline_at)) {
-                $this->finalizeAttempt($activeAttempt, true);
-            } else {
-                return $activeAttempt;
-            }
+            return $activeAttempt;
         }
 
         $attemptCount = CbtAttempt::where('cbt_ujian_id', $ujian->id)
             ->where('pendaftaran_id', $pendaftaran->id)
             ->count();
 
-        [$eligible, $reason] = $this->evaluateEligibility($ujian, $pendaftaran, $attemptCount, $isInvited);
+        [$eligible, $reason] = $this->evaluateEligibility($ujian, $pendaftaran, $attemptCount);
         if (! $eligible) {
             throw ValidationException::withMessages([
                 'ujian' => [$reason ?: 'Anda belum memenuhi syarat untuk memulai ujian CBT ini.'],
@@ -188,29 +213,23 @@ class SpmbCbtRunnerService
             $deadline = $ujian->ditutup_at->copy();
         }
 
-        $attempt = DB::transaction(function () use ($ujian, $pendaftaran, $userId, $attemptCount, $now, $deadline, $ujianSoalIds, $isInvited) {
-            $created = CbtAttempt::create([
-                'cbt_ujian_id' => $ujian->id,
-                'pendaftaran_id' => $pendaftaran->id,
-                'user_id' => $userId,
-                'attempt_ke' => $attemptCount + 1,
-                'started_at' => $now,
-                'deadline_at' => $deadline,
-                'status' => CbtAttempt::STATUS_BERLANGSUNG,
-                'urutan_soal_ids' => $ujianSoalIds,
-            ]);
+        $created = CbtAttempt::create([
+            'cbt_ujian_id' => $ujian->id,
+            'pendaftaran_id' => $pendaftaran->id,
+            'user_id' => $userId,
+            'attempt_ke' => $attemptCount + 1,
+            'started_at' => $now,
+            'deadline_at' => $deadline,
+            'status' => CbtAttempt::STATUS_BERLANGSUNG,
+            'urutan_soal_ids' => $ujianSoalIds,
+        ]);
 
-            if ($isInvited) {
-                CbtPeserta::where('cbt_ujian_id', $ujian->id)
-                    ->where('pendaftaran_id', $pendaftaran->id)
-                    ->where('status_undangan', CbtPeserta::STATUS_DIUNDANG)
-                    ->update(['status_undangan' => CbtPeserta::STATUS_MULAI]);
-            }
+        CbtPeserta::where('cbt_ujian_id', $ujian->id)
+            ->where('pendaftaran_id', $pendaftaran->id)
+            ->where('status_undangan', CbtPeserta::STATUS_DIUNDANG)
+            ->update(['status_undangan' => CbtPeserta::STATUS_MULAI]);
 
-            return $created;
-        });
-
-        return $attempt;
+        return $created;
     }
 
     /**
@@ -224,7 +243,7 @@ class SpmbCbtRunnerService
             throw new AuthorizationException('Anda tidak berhak mengakses sesi ujian CBT milik peserta lain.');
         }
 
-        if ($attempt->status === CbtAttempt::STATUS_BERLANGSUNG && $attempt->deadline_at && Carbon::now()->greaterThan($attempt->deadline_at)) {
+        if ($attempt->status === CbtAttempt::STATUS_BERLANGSUNG && $this->lewatTenggang($attempt)) {
             $attempt = $this->finalizeAttempt($attempt, true);
         }
 
@@ -344,7 +363,7 @@ class SpmbCbtRunnerService
             ]);
         }
 
-        if ($attempt->deadline_at && Carbon::now()->greaterThan($attempt->deadline_at)) {
+        if ($this->lewatTenggang($attempt)) {
             $this->finalizeAttempt($attempt, true);
             throw ValidationException::withMessages([
                 'attempt' => ['Waktu pengerjaan CBT telah habis dan jawaban telah dikumpulkan otomatis.'],
@@ -414,8 +433,7 @@ class SpmbCbtRunnerService
         }
 
         if ($attempt->status === CbtAttempt::STATUS_BERLANGSUNG) {
-            $expired = $attempt->deadline_at && Carbon::now()->greaterThan($attempt->deadline_at);
-            $attempt = $this->finalizeAttempt($attempt, $expired);
+            $attempt = $this->finalizeAttempt($attempt, $this->lewatTenggang($attempt));
         }
 
         return $this->formatAttemptForStudent($attempt, (bool) $attempt->ujian?->tampilkan_hasil_ke_peserta);
@@ -424,7 +442,10 @@ class SpmbCbtRunnerService
     public function finalizeAttempt(CbtAttempt $attempt, bool $isExpired = false): CbtAttempt
     {
         // Sesi kedaluwarsa dicatat berakhir di batas waktu, bukan saat baru diproses.
-        $now = $isExpired && $attempt->deadline_at ? $attempt->deadline_at->copy() : Carbon::now();
+        // Kiriman dalam masa tenggang juga tidak dihitung melewati batas waktu.
+        $now = $attempt->deadline_at && ($isExpired || Carbon::now()->greaterThan($attempt->deadline_at))
+            ? $attempt->deadline_at->copy()
+            : Carbon::now();
         $durasiDetik = $attempt->started_at
             ? max(0, (int) $attempt->started_at->diffInSeconds($now, false))
             : 0;
@@ -448,7 +469,7 @@ class SpmbCbtRunnerService
         $jumlah = 0;
 
         CbtAttempt::where('status', CbtAttempt::STATUS_BERLANGSUNG)
-            ->where('deadline_at', '<', Carbon::now())
+            ->where('deadline_at', '<', Carbon::now()->subSeconds($this->tenggangDetik()))
             ->chunkById(100, function ($attempts) use (&$jumlah) {
                 foreach ($attempts as $attempt) {
                     $this->finalizeAttempt($attempt, true);
@@ -457,6 +478,18 @@ class SpmbCbtRunnerService
             });
 
         return $jumlah;
+    }
+
+    /** Masa tenggang untuk menerima kiriman yang terlambat tiba; timer peserta tidak ikut bertambah. */
+    private function tenggangDetik(): int
+    {
+        return max(0, (int) config('spmb.cbt_tenggang_detik', 60));
+    }
+
+    private function lewatTenggang(CbtAttempt $attempt): bool
+    {
+        return $attempt->deadline_at !== null
+            && Carbon::now()->greaterThan($attempt->deadline_at->copy()->addSeconds($this->tenggangDetik()));
     }
 
     public function recalculateAttemptScore(CbtAttempt $attempt, bool $preserveManualScores = false): CbtAttempt
@@ -529,7 +562,14 @@ class SpmbCbtRunnerService
                 $isBenar = false;
                 $skorSoal = 0.0;
 
-                if ($soal->tipe_soal === CbtSoal::TIPE_PILIHAN_GANDA) {
+                if ($us->dianulir_at !== null) {
+                    // Soal dianulir: bobot penuh untuk semua, termasuk yang tidak menjawab.
+                    $isBenar = true;
+                    $skorSoal = $bobotSoal;
+                    $jawaban->is_benar = true;
+                    $jawaban->skor_diperoleh = $bobotSoal;
+                    $jawaban->save();
+                } elseif ($soal->tipe_soal === CbtSoal::TIPE_PILIHAN_GANDA) {
                     $correctOpsi = $soal->opsi->firstWhere('is_benar', true);
                     if ($correctOpsi && $jawaban->opsi_dipilih_id && (int) $jawaban->opsi_dipilih_id === (int) $correctOpsi->id) {
                         $isBenar = true;
@@ -568,7 +608,7 @@ class SpmbCbtRunnerService
                     }
                 }
 
-                if ($soal->tipe_soal !== CbtSoal::TIPE_URAIAN || ($preserveManualScores && $jawaban->is_benar !== null)) {
+                if ($us->dianulir_at !== null || $soal->tipe_soal !== CbtSoal::TIPE_URAIAN || ($preserveManualScores && $jawaban->is_benar !== null)) {
                     if ($isBenar) {
                         $jumlahBenar++;
                         $kategoriBuckets[$katKey]['benar'] += 1;
@@ -610,6 +650,21 @@ class SpmbCbtRunnerService
         return $attempt->fresh(['ujian', 'pendaftaran']);
     }
 
+    /** Menilai ulang tanpa menimpa nilai uraian maupun rekomendasi yang diubah panitia. */
+    public function nilaiUlang(CbtAttempt $attempt): void
+    {
+        $otomatis = $this->determineRekomendasi(
+            $attempt->ujian,
+            (float) $attempt->nilai_akhir,
+            (bool) $attempt->butuh_penilaian_manual
+        );
+        if ($attempt->rekomendasi_hasil === $otomatis) {
+            $attempt->rekomendasi_hasil = null;
+        }
+
+        $this->recalculateAttemptScore($attempt, true);
+    }
+
     private function determineRekomendasi(CbtUjian $ujian, float $nilaiAkhir, bool $butuhPenilaianManual): string
     {
         if ($butuhPenilaianManual) {
@@ -629,37 +684,11 @@ class SpmbCbtRunnerService
         return CbtAttempt::REKOMENDASI_MEMENUHI;
     }
 
-    private function matchesCohortScope(CbtUjian $ujian, PendaftaranCalonMhs $pendaftaran): bool
-    {
-        if ($ujian->gelombang_id !== null && (int) $ujian->gelombang_id !== (int) $pendaftaran->gelombang_id) {
-            return false;
-        }
-
-        $jalurId = $pendaftaran->resolveJalurMasukId();
-        if ($ujian->jalur_masuk_id !== null && (int) $ujian->jalur_masuk_id !== (int) $jalurId) {
-            return false;
-        }
-
-        if ($ujian->program_studi_id !== null) {
-            $prodi1 = (int) $pendaftaran->program_studi_id;
-            $prodi2 = (int) ($pendaftaran->program_studi_pilihan2_id ?? 0);
-            if ((int) $ujian->program_studi_id !== $prodi1 && (int) $ujian->program_studi_id !== $prodi2) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     /**
      * @return array{0: bool, 1: string|null}
      */
-    private function evaluateEligibility(CbtUjian $ujian, PendaftaranCalonMhs $pendaftaran, int $attemptCount, bool $isInvited): array
+    private function evaluateEligibility(CbtUjian $ujian, PendaftaranCalonMhs $pendaftaran, int $attemptCount): array
     {
-        if ($ujian->mode_peserta === CbtUjian::MODE_TERPILIH && ! $isInvited) {
-            return [false, 'Anda belum termasuk peserta undangan pada periode CBT ini.'];
-        }
-
         if ($pendaftaran->status === PendaftaranCalonMhs::STATUS_GAGAL_ADMINISTRASI) {
             return [false, 'Status pendaftaran dinyatakan tidak lulus administrasi.'];
         }

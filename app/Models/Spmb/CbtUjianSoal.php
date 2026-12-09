@@ -15,12 +15,16 @@ class CbtUjianSoal extends Model
         'urutan',
         'bobot_override',
         'is_active',
+        'dianulir_at',
+        'alasan_anulir',
+        'dianulir_oleh',
     ];
 
     protected $casts = [
         'urutan' => 'integer',
         'bobot_override' => 'decimal:2',
         'is_active' => 'boolean',
+        'dianulir_at' => 'datetime',
     ];
 
     public function ujian(): BelongsTo
