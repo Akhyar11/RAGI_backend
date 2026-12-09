@@ -2,14 +2,15 @@
 
 > **Modul**: SIKEU (Sistem Informasi Keuangan Kampus)  
 > **Base URL**: `/api/v1/h2h/btns` (dan alias `/api/btns`)  
-> **Autentikasi**: Checksum SHA1 + API Token BTNS (Header `Authorization: Bearer {token}` atau `sopingi-btns`)  
+> **Autentikasi**: Checksum SHA1 sesuai spesifikasi MAJA/BTNS; tidak memerlukan header token tambahan<br>
 > **Dibuat**: 10 November 2026  
-> **Diperbarui**: 10 November 2026  
-> **Status**: Aktif (Pengganti microservice Go `indonusa_h2h_v2` dan database `sikeudb`)
+> **Diperbarui**: 8 Desember 2026<br>
+> **Status**: API native RAG siap untuk uji sandbox; mode bridge lama tetap menjadi default sampai cutover
 
 ## Deskripsi Singkat
 
-Controller ini mengimplementasikan integrasi Host-to-Host (H2H) secara **native di dalam RAG** untuk perbankan (Bank BTN Syariah / BTNS). Seluruh alur transaksi inquiry, payment, dan reversal berjalan langsung di database RAG secara realtime (0 detik latensi) tanpa dependensi microservice eksternal atau database legacy.
+API ini menyiapkan integrasi Host-to-Host (H2H) native RAG untuk MAJA/BTNS. Inquiry, payment, dan reversal diproses langsung pada tagihan, pembayaran, kas, serta jurnal RAG. Mode integrasi mahasiswa tetap `bridge` secara default agar deployment yang sedang berjalan tidak terputus.
+Response transaksi menyertakan envelope API (`status`, `message`, `data`) dan mengulang field protokol MAJA di root JSON; MAJA dapat membaca field `rc` dan data transaksi langsung dari root.
 
 ---
 
@@ -18,7 +19,7 @@ Controller ini mengimplementasikan integrasi Host-to-Host (H2H) secara **native 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
 | GET | `/api/v1/h2h/btns/tes` | Health check & ping konektivitas perbankan | Publik |
-| POST | `/api/v1/h2h/btns` | Router utama Bank BTNS (Inquiry, Payment, Reversal) | ✅ Token BTNS + Checksum |
+| POST | `/api/v1/h2h/btns` | Router utama MAJA/BTNS (Inquiry, Payment, Reversal) | ✅ Checksum SHA1 |
 
 ---
 
@@ -67,8 +68,6 @@ Digunakan oleh ATM, Mobile Banking, atau Teller Bank BTN Syariah untuk mengecek 
 |---|---|---|
 | `Content-Type` | `application/json` | ✅ |
 | `Accept` | `application/json` | ✅ |
-| `sopingi-btns` | `{API_TOKEN_BTNS}` | ⚠️ Token bank (header alternatif) |
-| `Authorization` | `Bearer {API_TOKEN_BTNS}` | ⚠️ Token bank (header standar) |
 
 ### Request Body
 
@@ -77,15 +76,17 @@ Digunakan oleh ATM, Mobile Banking, atau Teller Bank BTN Syariah untuk mengecek 
   "action": "inquiry",
   "kodeBank": "BTNS",
   "kodeBiller": "31310",
-  "kodeChannel": "MBANK",
+  "kodeChannel": "6017",
   "kodeTerminal": "ATM_01",
   "nomorPembayaran": "13202110065",
-  "tanggalTransaksi": "2026-11-10 10:00:00",
+  "totalNominal": "0",
+  "tanggalTransaksi": "20261110100000",
   "idTransaksi": "02006104591116095401",
   "checksum": "3d53bdecab86be84b4b3636cf318dacd87778a27"
 }
 ```
-*Formula Checksum Inquiry*: `SHA1(nomorPembayaran + SECRET_KEY_BTNS + tanggalTransaksi)`
+*Formula Checksum Inquiry*: `SHA1(nomorPembayaran + secret MAJA/BTNS + tanggalTransaksi)`. Timestamp menggunakan `YYYYMMDDhhmmss`. Secret dibaca dari konfigurasi H2H RAG (`webhook_token_encrypted`) atau environment `SECRET_KEY_BTNS`.
+`totalNominal` pada request inquiry diterima sebagai nominal input dari channel; nilai tagihan yang ditampilkan tetap dihitung ulang dari tagihan RAG.
 
 ### Response Sukses (200 OK)
 
@@ -94,43 +95,37 @@ Digunakan oleh ATM, Mobile Banking, atau Teller Bank BTN Syariah untuk mengecek 
   "status": "success",
   "message": "Inquiry Success",
   "data": {
-    "id": "132021100652026111001",
-    "nomorPembayaran": "13202110065",
-    "idPelanggan": "13202110065",
-    "nama": "PUTRI SHELLA NOVITA SARI",
-    "idTagihan": "2026111001",
-    "totalNominal": "1500000",
-    "apiBank": "BTNS",
-    "createdAt": "2026-11-10 10:00:00",
-    "tanggalTransaksi": "2026-11-10 10:00:00",
     "rc": "00",
     "msg": "Inquiry Success",
+    "nomorPembayaran": "13202110065",
+    "idPelanggan": "13202110065",
+    "idTagihan": "2026111001",
+    "nama": "PUTRI SHELLA NOVITA SARI",
     "informasi": [
       { "label_key": "NIM", "label_value": "F21027" },
       { "label_key": "Program Studi", "label_value": "D4-Manajemen Informasi Kesehatan" }
     ],
     "rincian": [
-      { "kode_rincian": "Sumbangan Pembinaan Pendidikan", "nominal": "1500000" }
-    ]
+      { "kode_rincian": "Sumbangan Pembinaan Pendidikan", "nominal": "1500000" },
+      { "kode_rincian": "Biaya Administrasi H2H", "nominal": "2750" }
+    ],
+    "totalNominal": "1502750"
   },
-  "id": "132021100652026111001",
-  "nomorPembayaran": "13202110065",
-  "idPelanggan": "13202110065",
-  "nama": "PUTRI SHELLA NOVITA SARI",
-  "idTagihan": "2026111001",
-  "totalNominal": "1500000",
-  "apiBank": "BTNS",
-  "createdAt": "2026-11-10 10:00:00",
-  "tanggalTransaksi": "2026-11-10 10:00:00",
   "rc": "00",
   "msg": "Inquiry Success",
+  "nomorPembayaran": "13202110065",
+  "idPelanggan": "13202110065",
+  "idTagihan": "2026111001",
+  "nama": "PUTRI SHELLA NOVITA SARI",
   "informasi": [
     { "label_key": "NIM", "label_value": "F21027" },
     { "label_key": "Program Studi", "label_value": "D4-Manajemen Informasi Kesehatan" }
   ],
   "rincian": [
-    { "kode_rincian": "Sumbangan Pembinaan Pendidikan", "nominal": "1500000" }
-  ]
+    { "kode_rincian": "Sumbangan Pembinaan Pendidikan", "nominal": "1500000" },
+    { "kode_rincian": "Biaya Administrasi H2H", "nominal": "2750" }
+  ],
+  "totalNominal": "1502750"
 }
 ```
 
@@ -138,7 +133,7 @@ Digunakan oleh ATM, Mobile Banking, atau Teller Bank BTN Syariah untuk mengecek 
 
 ## 3. POST /api/v1/h2h/btns (Action: Payment)
 
-Digunakan oleh Core Banking saat nasabah/mahasiswa berhasil mendebet rekening/menyetor tunai. Transaksi di RAG langsung dieksekusi secara atomic (`DB::transaction`), mengupdate tagihan menjadi `lunas`, mencatat record di `sikeu_pembayaran`, menambah saldo `sikeu_unit_kas` (Bank BSN H2H), dan mencatat jurnal akuntansi umum (`Dr Kas Bank BSN / Cr Piutang Mahasiswa`).
+Digunakan oleh Core Banking saat pembayaran berhasil. Transaksi atomik mengunci tagihan, memeriksa CUSTID + ID tagihan dan nominal gross secara exact, lalu mencatat pembayaran serta jurnal SIKEU. Pokok tagihan masuk ke `jumlah_bayar`, fee disimpan terpisah pada `fee_amount`; fee tidak menambah piutang maupun saldo kas RAG.
 
 ### Request Body
 
@@ -147,18 +142,18 @@ Digunakan oleh Core Banking saat nasabah/mahasiswa berhasil mendebet rekening/me
   "action": "payment",
   "kodeBank": "BTNS",
   "kodeBiller": "31310",
-  "kodeChannel": "MBANK",
+  "kodeChannel": "6017",
   "kodeTerminal": "ATM_01",
   "nomorPembayaran": "13202110065",
-  "tanggalTransaksi": "2026-11-10 10:05:00",
+  "tanggalTransaksi": "20261110100500",
   "idTransaksi": "02006104591116095401",
   "idTagihan": "2026111001",
-  "totalNominal": "1500000",
+  "totalNominal": "1502750",
   "nomorJurnalPembukuan": "1045900000005679125642085",
   "checksum": "1254d8fa387d226be080e5930bf1bfad37d8b17a"
 }
 ```
-*Formula Checksum Payment*: `SHA1(nomorPembayaran + SECRET_KEY_BTNS + tanggalTransaksi + totalNominal + nomorJurnalPembukuan)`
+*Formula Checksum Payment*: `SHA1(nomorPembayaran + secret MAJA/BTNS + tanggalTransaksi + totalNominal + nomorJurnalPembukuan)`
 
 ### Response Sukses (200 OK)
 
@@ -167,41 +162,37 @@ Digunakan oleh Core Banking saat nasabah/mahasiswa berhasil mendebet rekening/me
   "status": "success",
   "message": "Payment Success",
   "data": {
-    "id": "132021100652026111001",
-    "nomorPembayaran": "13202110065",
-    "idPelanggan": "13202110065",
-    "nama": "PUTRI SHELLA NOVITA SARI",
-    "idTagihan": "2026111001",
-    "totalNominal": "1500000",
-    "nomorJurnalPembukuan": "1045900000005679125642085",
-    "apiBank": "BTNS",
     "rc": "00",
     "msg": "Payment Success",
+    "nomorPembayaran": "13202110065",
+    "idPelanggan": "13202110065",
+    "idTagihan": "2026111001",
+    "nama": "PUTRI SHELLA NOVITA SARI",
     "informasi": [
       { "label_key": "NIM", "label_value": "F21027" },
       { "label_key": "Program Studi", "label_value": "D4-Manajemen Informasi Kesehatan" }
     ],
     "rincian": [
-      { "kode_rincian": "Pelunasan Biaya Kuliah", "nominal": "1500000" }
-    ]
+      { "kode_rincian": "Pembayaran tagihan", "nominal": "1500000" },
+      { "kode_rincian": "Biaya Administrasi H2H", "nominal": "2750" }
+    ],
+    "totalNominal": "1502750"
   },
-  "id": "132021100652026111001",
-  "nomorPembayaran": "13202110065",
-  "idPelanggan": "13202110065",
-  "nama": "PUTRI SHELLA NOVITA SARI",
-  "idTagihan": "2026111001",
-  "totalNominal": "1500000",
-  "nomorJurnalPembukuan": "1045900000005679125642085",
-  "apiBank": "BTNS",
   "rc": "00",
   "msg": "Payment Success",
+  "nomorPembayaran": "13202110065",
+  "idPelanggan": "13202110065",
+  "idTagihan": "2026111001",
+  "nama": "PUTRI SHELLA NOVITA SARI",
   "informasi": [
     { "label_key": "NIM", "label_value": "F21027" },
     { "label_key": "Program Studi", "label_value": "D4-Manajemen Informasi Kesehatan" }
   ],
   "rincian": [
-    { "kode_rincian": "Pelunasan Biaya Kuliah", "nominal": "1500000" }
-  ]
+    { "kode_rincian": "Pembayaran tagihan", "nominal": "1500000" },
+    { "kode_rincian": "Biaya Administrasi H2H", "nominal": "2750" }
+  ],
+  "totalNominal": "1502750"
 }
 ```
 
@@ -217,15 +208,21 @@ Digunakan jika core banking perlu membatalkan transaksi yang telah dieksekusi (t
 {
   "action": "reversal",
   "kodeBank": "BTNS",
+  "kodeBiller": "31310",
+  "kodeChannel": "6017",
+  "kodeTerminal": "ATM_01",
   "nomorPembayaran": "13202110065",
-  "tanggalTransaksi": "2026-11-10 10:10:00",
-  "tanggalTransaksiAsal": "2026-11-10 10:05:00",
+  "tanggalTransaksi": "20261110101000",
+  "tanggalTransaksiAsal": "20261110100500",
   "idTransaksi": "REV-02006104591116",
-  "totalNominal": "1500000",
+  "idTagihan": "2026111001",
+  "totalNominal": "1502750",
   "nomorJurnalPembukuan": "1045900000005679125642085",
   "checksum": "a66bc50a302f7d4fe380f820015ec6e0e6fa85a5"
 }
 ```
+
+*Formula Checksum Reversal*: `SHA1(nomorPembayaran + secret MAJA/BTNS + tanggalTransaksi + totalNominal + nomorJurnalPembukuan)`.
 
 ### Response Sukses (200 OK)
 
@@ -236,12 +233,35 @@ Digunakan jika core banking perlu membatalkan transaksi yang telah dieksekusi (t
   "data": {
     "rc": "00",
     "msg": "Reversal Success",
-    "nomorJurnalPembukuan": "1045900000005679125642085",
-    "nomorPembayaran": "13202110065"
+    "nomorPembayaran": "13202110065",
+    "idPelanggan": "13202110065",
+    "idTagihan": "2026111001",
+    "nama": "PUTRI SHELLA NOVITA SARI",
+    "informasi": [
+      { "label_key": "NIM", "label_value": "F21027" },
+      { "label_key": "Program Studi", "label_value": "D4-Manajemen Informasi Kesehatan" }
+    ],
+    "rincian": [
+      { "kode_rincian": "Pembayaran tagihan", "nominal": "1500000" },
+      { "kode_rincian": "Biaya Administrasi H2H", "nominal": "2750" }
+    ],
+    "totalNominal": "1502750"
   },
   "rc": "00",
   "msg": "Reversal Success",
-  "nomorJurnalPembukuan": "1045900000005679125642085"
+  "nomorPembayaran": "13202110065",
+  "idPelanggan": "13202110065",
+  "idTagihan": "2026111001",
+  "nama": "PUTRI SHELLA NOVITA SARI",
+  "informasi": [
+    { "label_key": "NIM", "label_value": "F21027" },
+    { "label_key": "Program Studi", "label_value": "D4-Manajemen Informasi Kesehatan" }
+  ],
+  "rincian": [
+    { "kode_rincian": "Pembayaran tagihan", "nominal": "1500000" },
+    { "kode_rincian": "Biaya Administrasi H2H", "nominal": "2750" }
+  ],
+  "totalNominal": "1502750"
 }
 ```
 
@@ -271,17 +291,6 @@ Digunakan jika core banking perlu membatalkan transaksi yang telah dieksekusi (t
 }
 ```
 
-### Response Error (401 Unauthorized / Token Bank Tidak Ditemukan)
-
-```json
-{
-  "status": "error",
-  "message": "API Token Bank Tidak Valid atau Tidak Ditemukan",
-  "rc": "401",
-  "msg": "API Token Bank Tidak Valid atau Tidak Ditemukan"
-}
-```
-
 ### Response Error (404 Not Found / Tagihan Belum Ada Invoice)
 
 ```json
@@ -293,17 +302,17 @@ Digunakan jika core banking perlu membatalkan transaksi yang telah dieksekusi (t
 }
 ```
 
-### Response Error (422 Unprocessable Entity / Validasi Request Gagal)
+### Response Error (422 Unprocessable Entity / Format Request Tidak Valid)
 
 ```json
 {
   "status": "error",
-  "message": "Field checksum wajib diisi.",
+  "message": "Salah format message",
   "errors": {
-    "checksum": [
-      "Field checksum wajib diisi."
-    ]
-  }
+    "tanggalTransaksi": ["Format request tidak valid."]
+  },
+  "rc": "30",
+  "msg": "Salah format message"
 }
 ```
 
@@ -326,11 +335,20 @@ Digunakan jika core banking perlu membatalkan transaksi yang telah dieksekusi (t
 |---|---|---|
 | `00` | 200 OK | Transaksi berhasil (Inquiry, Payment, atau Reversal) |
 | `01` | 404 Not Found | Nomor Pembayaran / CUSTID belum memiliki tagihan aktif |
-| `12` | 404 Not Found | Transaksi pembatalan ditolak, data pembayaran tidak ditemukan |
+| `12` | 400 Bad Request | Referensi atau tanggal transaksi asal tidak sesuai |
 | `13` | 400 Bad Request | Nominal pembayaran tidak sesuai dengan total tagihan |
-| `14` | 400 Bad Request | Tagihan tidak dikenal atau sudah lunas |
-| `30` | 400 Bad Request | Format pesan tidak valid atau Checksum invalid |
+| `14` | 404 Not Found | Nomor pembayaran tidak ditemukan atau ID tagihan tidak cocok dengan CUSTID |
+| `30` | 400 Bad Request / 422 Unprocessable Entity | Format pesan tidak valid atau Checksum invalid |
 | `31` | 400 Bad Request | Kode Bank tidak dikenal (bukan BTNS) |
-| `88` | 400 Bad Request | Tagihan sudah terbayar |
+| `58` | 400 Bad Request | Delivery channel tidak didukung |
+| `88` | 400 Bad Request | Tagihan sudah terbayar (mengikuti kontrak MAJA) |
 | `91` | 500 Internal Error | Database / Internal server error |
 | `94` | 400 Bad Request | Transaksi sudah pernah di-reversal sebelumnya |
+| `63` | 404 Not Found | Biller belum menerima pembayaran asal yang diminta untuk di-reversal |
+
+## Mode integrasi dan cutover
+
+- `SIKEU_H2H_MODE=bridge` (default) mempertahankan penerbitan billing dan sinkronisasi Go/legacy saat ini.
+- `SIKEU_H2H_MODE=native` membuat penerbitan billing mahasiswa lokal di RAG dan menonaktifkan polling database Go. Inquiry bank tetap menggunakan route di atas.
+- Sebelum mengarahkan MAJA ke RAG, aktifkan secret yang sama dengan checksum MAJA, aktifkan gateway BSN H2H, pastikan fee dan Unit Kas/COA telah dikonfigurasi, lalu uji Inquiry, Payment, retry, dan Reversal pada sandbox.
+- Jangan menonaktifkan bridge atau mengubah endpoint produksi MAJA sebelum uji sandbox dan cutover disetujui. Peralihan ke mode native membutuhkan pengaturan `SIKEU_H2H_MODE=native` di RAG selain perubahan URL MAJA.

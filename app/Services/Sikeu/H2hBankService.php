@@ -1,0 +1,515 @@
+<?php
+
+namespace App\Services\Sikeu;
+
+use App\Exceptions\Sikeu\H2hBankException;
+use App\Models\Sikeu\DetailTagihan;
+use App\Models\Sikeu\H2hInquiry;
+use App\Models\Sikeu\H2hReversal;
+use App\Models\Sikeu\PaymentGatewayConfig;
+use App\Models\Sikeu\Pembayaran;
+use App\Models\Sikeu\TagihanMahasiswa;
+use App\Models\Sikeu\UnitKas;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+
+class H2hBankService
+{
+    public function inquiry(array $payload): array
+    {
+        return DB::transaction(function () use ($payload): array {
+            $nomorPembayaran = trim((string) $payload['nomorPembayaran']);
+            $tagihan = $this->resolveActiveTagihan($nomorPembayaran);
+
+            if (! $tagihan) {
+                $sudahLunas = $this->hasPaidTagihanForCustomer($nomorPembayaran);
+                $identitasDitemukan = $this->customerExists($nomorPembayaran);
+                throw new H2hBankException(
+                    $sudahLunas
+                        ? 'Tagihan sudah dibayar'
+                        : ($identitasDitemukan ? 'Identitas ditemukan namun belum ada tagihan baru' : 'Nomor pembayaran tidak ditemukan'),
+                    $sudahLunas ? '88' : ($identitasDitemukan ? '01' : '14'),
+                    $sudahLunas ? 400 : 404,
+                );
+            }
+
+            $this->assertPayable($tagihan);
+            $baseAmount = $this->sisaTagihan($tagihan);
+            if ($baseAmount <= 0) {
+                throw new H2hBankException('Tagihan sudah dibayar', '88', 400);
+            }
+
+            $fee = $this->feeForTagihan($tagihan);
+            $idTagihan = $tagihan->h2h_id_tagihan ?: now()->format('Ymd').str_pad((string) $tagihan->id, 12, '0', STR_PAD_LEFT);
+            $idBilling = $tagihan->h2h_billing_id ?: $nomorPembayaran.$idTagihan;
+            $existingInquiry = H2hInquiry::where('id_transaksi', (string) $payload['idTransaksi'])
+                ->lockForUpdate()
+                ->first();
+            if ($existingInquiry
+                && ($existingInquiry->nomor_pembayaran !== $nomorPembayaran || $existingInquiry->id_tagihan !== $idTagihan)) {
+                throw new H2hBankException('ID transaksi inquiry telah digunakan untuk referensi lain', '30', 400);
+            }
+            $oldValues = array_intersect_key($tagihan->getOriginal(), array_flip([
+                'h2h_billing_id',
+                'h2h_id_tagihan',
+                'h2h_custid',
+                'h2h_base_amount',
+                'h2h_admin_fee',
+            ]));
+
+            $tagihan->update([
+                'h2h_billing_id' => $idBilling,
+                'h2h_id_tagihan' => $idTagihan,
+                'h2h_custid' => $nomorPembayaran,
+                'h2h_base_amount' => $baseAmount,
+                'h2h_admin_fee' => $fee,
+            ]);
+
+            H2hInquiry::updateOrCreate(
+                ['id_transaksi' => (string) $payload['idTransaksi']],
+                [
+                    'tanggal_transaksi' => $this->bankDate((string) $payload['tanggalTransaksi']),
+                    'id_tagihan' => $idTagihan,
+                    'nomor_pembayaran' => $nomorPembayaran,
+                    'kode_bank' => (string) $payload['kodeBank'],
+                    'kode_biller' => (string) $payload['kodeBiller'],
+                    'kode_channel' => (string) $payload['kodeChannel'],
+                    'kode_terminal' => (string) $payload['kodeTerminal'],
+                    'checksum' => (string) $payload['checksum'],
+                ]
+            );
+
+            return [
+                'nomorPembayaran' => $nomorPembayaran,
+                'idPelanggan' => $nomorPembayaran,
+                'nama' => $this->resolveIdentitasMahasiswa($tagihan)['nama'],
+                'idTagihan' => $idTagihan,
+                'totalNominal' => (string) (int) round($baseAmount + $fee),
+                'rc' => '00',
+                'msg' => 'Inquiry Success',
+                'informasi' => $this->informasiMahasiswa($tagihan),
+                'rincian' => $this->rincianTagihan($tagihan, $baseAmount, $fee),
+                '_audit' => [
+                    'record_id' => (int) $tagihan->id,
+                    'old_values' => $oldValues,
+                    'new_values' => $tagihan->getChanges(),
+                ],
+            ];
+        });
+    }
+
+    public function applyPayment(array $payload): array
+    {
+        return DB::transaction(function () use ($payload): array {
+            $nomorPembayaran = trim((string) $payload['nomorPembayaran']);
+            $idTagihan = (string) $payload['idTagihan'];
+            $nomorJurnal = (string) $payload['nomorJurnalPembukuan'];
+            $grossAmount = (float) $payload['totalNominal'];
+
+            $tagihan = TagihanMahasiswa::query()
+                ->where('h2h_custid', $nomorPembayaran)
+                ->where('h2h_id_tagihan', $idTagihan)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $tagihan) {
+                throw new H2hBankException('Tagihan tidak ditemukan atau ID tagihan tidak sesuai', '14', 404);
+            }
+
+            $existingPayment = Pembayaran::where('kode_transaksi', $nomorJurnal)->lockForUpdate()->first();
+            if ($existingPayment) {
+                if ((int) $existingPayment->tagihan_id !== (int) $tagihan->id
+                    || abs($grossAmount - ((float) $existingPayment->jumlah_bayar + (float) $existingPayment->fee_amount)) > 0.009) {
+                    throw new H2hBankException('Nominal atau referensi transaksi tidak sesuai', '13', 400);
+                }
+                if ($existingPayment->status !== 'success') {
+                    throw new H2hBankException('Transaksi pembayaran sudah dibatalkan', '88', 400);
+                }
+
+                return [
+                    'payment' => $existingPayment,
+                    'tagihan' => $tagihan,
+                    'principal' => (float) $existingPayment->jumlah_bayar,
+                    'fee' => (float) $existingPayment->fee_amount,
+                    'gross' => $grossAmount,
+                    'already_processed' => true,
+                ];
+            }
+
+            $this->assertPayable($tagihan);
+            $baseAmount = $tagihan->h2h_base_amount !== null
+                ? (float) $tagihan->h2h_base_amount
+                : $this->sisaTagihan($tagihan);
+            $fee = $this->feeForTagihan($tagihan);
+            $sisaTagihan = $this->sisaTagihan($tagihan);
+
+            if (abs($baseAmount - $sisaTagihan) > 0.009
+                || abs($grossAmount - ($baseAmount + $fee)) > 0.009) {
+                throw new H2hBankException('Nominal pembayaran tidak sesuai dengan tagihan', '13', 400);
+            }
+
+            $unitKas = JurnalSikeuService::resolveUnitKasUntukChannel('VA_BSN', 'BSN')
+                ?? UnitKas::where('bank_name', 'BSN')->orWhere('kanal', 'bank_h2h')->lockForUpdate()->first();
+            if (! $unitKas) {
+                throw new \RuntimeException('Unit kas penerima pembayaran H2H belum dikonfigurasi.');
+            }
+
+            $oldTagihan = array_intersect_key($tagihan->getOriginal(), array_flip(['total_bayar', 'status']));
+            $payment = Pembayaran::create([
+                'tagihan_id' => $tagihan->id,
+                'unit_kas_id' => $unitKas->id,
+                'kode_transaksi' => $nomorJurnal,
+                'jumlah_bayar' => $baseAmount,
+                'fee_amount' => $fee,
+                'waktu_bayar' => $this->bankDate((string) $payload['tanggalTransaksi']),
+                'channel_bayar' => 'VA_BSN',
+                'bank_pengirim' => 'BSN',
+                'status' => 'success',
+                'diverifikasi_oleh' => null,
+                'catatan' => 'H2H BTNS; id_transaksi '.(string) $payload['idTransaksi'].'; fee bank '.$fee,
+            ]);
+
+            $newTotalBayar = (float) $tagihan->total_bayar + $baseAmount;
+            $tagihan->update([
+                'total_bayar' => $newTotalBayar,
+                'status' => $this->statusTagihan($newTotalBayar, (float) $tagihan->total_tagihan + (float) $tagihan->total_denda - (float) $tagihan->total_potongan),
+            ]);
+            $unallocated = DetailTagihan::alokasikan($tagihan, $baseAmount);
+            if ($unallocated > 0.009 && $tagihan->details()->exists()) {
+                throw new \RuntimeException('Detail tagihan tidak mencukupi untuk mengalokasikan pembayaran.');
+            }
+            $unitKas->increment('saldo_saat_ini', $baseAmount);
+            JurnalSikeuService::jurnalPembayaranKasir($payment, 'VA_BSN', $tagihan, $unitKas);
+
+            H2hInquiry::where('nomor_pembayaran', $nomorPembayaran)
+                ->where('id_tagihan', $idTagihan)
+                ->whereNull('paid_at')
+                ->latest()
+                ->first()
+                ?->update(['paid_at' => $this->bankDate((string) $payload['tanggalTransaksi'])]);
+
+            return [
+                'payment' => $payment,
+                'tagihan' => $tagihan,
+                'old_tagihan' => $oldTagihan,
+                'principal' => $baseAmount,
+                'fee' => $fee,
+                'gross' => $grossAmount,
+                'already_processed' => false,
+            ];
+        });
+    }
+
+    public function reversePayment(array $payload): array
+    {
+        return DB::transaction(function () use ($payload): array {
+            $nomorPembayaran = trim((string) $payload['nomorPembayaran']);
+            $idTagihan = (string) $payload['idTagihan'];
+            $nomorJurnal = (string) $payload['nomorJurnalPembukuan'];
+            $grossAmount = (float) $payload['totalNominal'];
+
+            $existingReversal = H2hReversal::where(function ($query) use ($nomorJurnal, $payload) {
+                $query->where('nomor_jurnal_pembukuan', $nomorJurnal)
+                    ->orWhere('id_transaksi', (string) $payload['idTransaksi']);
+            })->lockForUpdate()->first();
+            if ($existingReversal) {
+                $sameReversal = $existingReversal->nomor_jurnal_pembukuan === $nomorJurnal
+                    && $existingReversal->id_transaksi === (string) $payload['idTransaksi'];
+                throw new H2hBankException(
+                    $sameReversal ? 'Transaksi sudah pernah di-reversal' : 'ID transaksi reversal telah digunakan',
+                    $sameReversal ? '94' : '30',
+                    400,
+                );
+            }
+
+            $payment = Pembayaran::where('kode_transaksi', $nomorJurnal)->lockForUpdate()->first();
+            if (! $payment || $payment->channel_bayar !== 'VA_BSN') {
+                throw new H2hBankException('Pembayaran asal belum diterima oleh biller', '63', 404);
+            }
+            if ($payment->status !== 'success') {
+                throw new H2hBankException('Transaksi sudah pernah di-reversal', '94', 400);
+            }
+
+            $tagihan = TagihanMahasiswa::whereKey($payment->tagihan_id)->lockForUpdate()->firstOrFail();
+            if ($tagihan->h2h_custid !== $nomorPembayaran || $tagihan->h2h_id_tagihan !== $idTagihan) {
+                throw new H2hBankException('Referensi pembayaran tidak sesuai', '12', 404);
+            }
+            $tanggalAsal = $this->bankDate((string) $payload['tanggalTransaksiAsal']);
+            if (! $payment->waktu_bayar || $payment->waktu_bayar->format('Y-m-d H:i:s') !== $tanggalAsal) {
+                throw new H2hBankException('Tanggal transaksi asal tidak sesuai dengan pembayaran', '12', 400);
+            }
+
+            $principal = (float) $payment->jumlah_bayar;
+            $fee = (float) $payment->fee_amount;
+            if (abs($grossAmount - ($principal + $fee)) > 0.009) {
+                throw new H2hBankException('Nominal reversal tidak sesuai dengan pembayaran', '13', 400);
+            }
+
+            $oldTagihan = array_intersect_key($tagihan->getOriginal(), array_flip(['total_bayar', 'status']));
+            $oldPayment = $payment->getOriginal();
+            $unitKas = $payment->unitKas
+                ? UnitKas::whereKey($payment->unit_kas_id)->lockForUpdate()->first()
+                : null;
+
+            $newTotalBayar = max(0, (float) $tagihan->total_bayar - $principal);
+            $totalBersih = (float) $tagihan->total_tagihan + (float) $tagihan->total_denda - (float) $tagihan->total_potongan;
+            if ($tagihan->details()->exists() && DetailTagihan::kurangi($tagihan, $principal) > 0.009) {
+                throw new \RuntimeException('Alokasi pembayaran tidak dapat dikoreksi sepenuhnya.');
+            }
+            $tagihan->update([
+                'total_bayar' => $newTotalBayar,
+                'status' => $this->statusTagihan($newTotalBayar, $totalBersih),
+            ]);
+            if ($unitKas) {
+                $unitKas->decrement('saldo_saat_ini', $principal);
+            }
+
+            $payment->update([
+                'status' => 'cancelled',
+                'catatan' => trim((string) $payment->catatan.' [REVERSAL BANK: '.(string) $payload['idTransaksi'].']'),
+            ]);
+            JurnalSikeuService::jurnalKoreksiPembayaran($payment, 'Reversal H2H BTNS '.$nomorJurnal);
+
+            $reversal = H2hReversal::create([
+                'id_transaksi' => (string) $payload['idTransaksi'],
+                'tanggal_transaksi' => $this->bankDate((string) $payload['tanggalTransaksi']),
+                'tanggal_transaksi_asal' => $tanggalAsal,
+                'nomor_pembayaran' => $nomorPembayaran,
+                'nomor_jurnal_pembukuan' => $nomorJurnal,
+                'total_nominal' => $grossAmount,
+                'kode_bank' => (string) $payload['kodeBank'],
+                'checksum' => (string) $payload['checksum'],
+            ]);
+
+            H2hInquiry::where('nomor_pembayaran', $nomorPembayaran)
+                ->where('id_tagihan', $idTagihan)
+                ->update(['paid_at' => null]);
+
+            return [
+                'payment' => $payment,
+                'tagihan' => $tagihan,
+                'old_payment' => $oldPayment,
+                'new_payment' => $payment->getChanges(),
+                'old_tagihan' => $oldTagihan,
+                'reversal' => $reversal,
+                'principal' => $principal,
+                'fee' => $fee,
+                'gross' => $grossAmount,
+            ];
+        });
+    }
+
+    private function resolveActiveTagihan(string $nomorPembayaran): ?TagihanMahasiswa
+    {
+        $tagihan = TagihanMahasiswa::where(function ($query) use ($nomorPembayaran) {
+            $query->where('h2h_custid', $nomorPembayaran)
+                ->orWhere('h2h_billing_id', 'like', "{$nomorPembayaran}%");
+        })->whereNotIn('status', ['lunas', 'dispensasi'])->orderByDesc('id')->first();
+
+        if ($tagihan) {
+            return $tagihan;
+        }
+
+        $cleanId = $this->cleanCustomerId($nomorPembayaran);
+
+        $mhs = DB::table('siakad_mahasiswa')->whereIn('nim', array_unique([$cleanId, $nomorPembayaran]))->first();
+        if ($mhs) {
+            $tagihan = TagihanMahasiswa::where('mahasiswa_id', $mhs->id)
+                ->whereNotIn('status', ['lunas', 'dispensasi'])
+                ->orderByDesc('created_at')
+                ->first();
+            if ($tagihan) {
+                return $tagihan;
+            }
+        }
+
+        $calon = DB::table('spmb_pendaftaran_calon_mhs')
+            ->whereIn('no_pendaftaran', array_unique([$cleanId, $nomorPembayaran]))
+            ->first();
+
+        return $calon
+            ? TagihanMahasiswa::where('calon_mahasiswa_id', $calon->id)
+                ->whereNotIn('status', ['lunas', 'dispensasi'])
+                ->orderByDesc('created_at')
+                ->first()
+            : null;
+    }
+
+    private function customerExists(string $nomorPembayaran): bool
+    {
+        if (TagihanMahasiswa::where('h2h_custid', $nomorPembayaran)->exists()) {
+            return true;
+        }
+
+        $customerIds = array_unique([$this->cleanCustomerId($nomorPembayaran), $nomorPembayaran]);
+
+        return DB::table('siakad_mahasiswa')->whereIn('nim', $customerIds)->exists()
+            || DB::table('spmb_pendaftaran_calon_mhs')->whereIn('no_pendaftaran', $customerIds)->exists();
+    }
+
+    private function hasPaidTagihanForCustomer(string $nomorPembayaran): bool
+    {
+        if (TagihanMahasiswa::where('h2h_custid', $nomorPembayaran)->where('status', 'lunas')->exists()) {
+            return true;
+        }
+
+        $cleanId = $this->cleanCustomerId($nomorPembayaran);
+        $mahasiswaIds = DB::table('siakad_mahasiswa')
+            ->whereIn('nim', array_unique([$cleanId, $nomorPembayaran]))
+            ->pluck('id');
+        if ($mahasiswaIds->isNotEmpty()
+            && TagihanMahasiswa::whereIn('mahasiswa_id', $mahasiswaIds)->where('status', 'lunas')->exists()) {
+            return true;
+        }
+
+        $calon = DB::table('spmb_pendaftaran_calon_mhs')
+            ->whereIn('no_pendaftaran', array_unique([$cleanId, $nomorPembayaran]))
+            ->first();
+
+        return $calon
+            ? TagihanMahasiswa::where('calon_mahasiswa_id', $calon->id)->where('status', 'lunas')->exists()
+            : false;
+    }
+
+    private function cleanCustomerId(string $nomorPembayaran): string
+    {
+        foreach (array_merge(
+            (array) config('services.sikeu.h2h.prefixes.mahasiswa', ['13']),
+            (array) config('services.sikeu.h2h.prefixes.calon_mhs', ['01'])
+        ) as $prefix) {
+            if (str_starts_with($nomorPembayaran, (string) $prefix)) {
+                return substr($nomorPembayaran, strlen((string) $prefix));
+            }
+        }
+
+        return $nomorPembayaran;
+    }
+
+    private function assertPayable(TagihanMahasiswa $tagihan): void
+    {
+        if (($tagihan->payment_gateway_config_id || $tagihan->payment_gateway_name)
+            && $tagihan->payment_gateway_name !== PaymentGatewayConfig::H2H) {
+            throw new H2hBankException('Tagihan tidak menggunakan kanal pembayaran H2H BTNS', '01', 404);
+        }
+        if ($tagihan->status === 'lunas') {
+            throw new H2hBankException('Tagihan sudah dibayar', '88', 400);
+        }
+        if ($tagihan->status === 'dispensasi'
+            || $tagihan->status === 'pending_approval'
+            || ($tagihan->requires_approval && $tagihan->status_approval !== 'approved')) {
+            throw new H2hBankException('Tagihan belum disetujui untuk dibayar', '01', 404);
+        }
+    }
+
+    private function sisaTagihan(TagihanMahasiswa $tagihan): float
+    {
+        return max(0, (float) $tagihan->total_tagihan + (float) $tagihan->total_denda
+            - (float) $tagihan->total_potongan - (float) $tagihan->total_bayar);
+    }
+
+    private function feeForTagihan(TagihanMahasiswa $tagihan): float
+    {
+        if ($tagihan->h2h_admin_fee !== null) {
+            return (float) $tagihan->h2h_admin_fee;
+        }
+        if ($tagihan->h2h_billing_id) {
+            return (float) BsnH2hService::VA_FEE;
+        }
+
+        $config = PaymentGatewayConfig::where('gateway_name', PaymentGatewayConfig::H2H)->first();
+        if (! $config) {
+            return (float) BsnH2hService::VA_FEE;
+        }
+
+        return $config->charge_fee_to_payer ? round($config->computeVaFee()) : 0.0;
+    }
+
+    private function statusTagihan(float $terbayar, float $total): string
+    {
+        return $terbayar >= $total ? 'lunas' : ($terbayar > 0 ? 'sebagian' : 'belum_bayar');
+    }
+
+    private function bankDate(string $value): string
+    {
+        try {
+            $date = preg_match('/^\d{14}$/', $value)
+                ? Carbon::createFromFormat('YmdHis', $value)
+                : Carbon::createFromFormat('Y-m-d H:i:s', $value);
+        } catch (\Throwable $exception) {
+            throw new H2hBankException('Format tanggal transaksi tidak valid', '30', 400);
+        }
+
+        if (! $date) {
+            throw new H2hBankException('Format tanggal transaksi tidak valid', '30', 400);
+        }
+
+        return $date->format('Y-m-d H:i:s');
+    }
+
+    private function resolveIdentitasMahasiswa(TagihanMahasiswa $tagihan): array
+    {
+        $tagihan->loadMissing(['calonMahasiswa', 'mahasiswa.programStudi', 'tipeTagihanMahasiswa']);
+        if ($tagihan->calon_mahasiswa_id && $tagihan->calonMahasiswa) {
+            return [
+                'nama' => $tagihan->calonMahasiswa->nama_lengkap,
+                'nim' => $tagihan->calonMahasiswa->no_pendaftaran,
+                'prodi' => 'PMB - Calon Mahasiswa',
+            ];
+        }
+
+        return [
+            'nama' => $tagihan->mahasiswa?->nama_lengkap
+                ?? $tagihan->tipeTagihanMahasiswa?->nama_mahasiswa
+                ?? ('Mahasiswa #'.$tagihan->mahasiswa_id),
+            'nim' => trim((string) ($tagihan->mahasiswa?->nim ?? $tagihan->tipeTagihanMahasiswa?->nim ?? ''), "'\" "),
+            'prodi' => $tagihan->mahasiswa?->programStudi?->nama ?? 'Politeknik Indonusa Surakarta',
+        ];
+    }
+
+    private function informasiMahasiswa(TagihanMahasiswa $tagihan): array
+    {
+        $identitas = $this->resolveIdentitasMahasiswa($tagihan);
+
+        return [
+            ['label_key' => 'NIM', 'label_value' => $identitas['nim']],
+            ['label_key' => 'Program Studi', 'label_value' => $identitas['prodi']],
+        ];
+    }
+
+    private function rincianTagihan(TagihanMahasiswa $tagihan, float $baseAmount, float $fee): array
+    {
+        $tagihan->loadMissing('details.masterBiaya');
+        $remaining = $baseAmount;
+        $rincian = [];
+        foreach ($tagihan->details->sortBy('id') as $detail) {
+            if ($remaining <= 0) {
+                break;
+            }
+            $amount = min($remaining, max(0, (float) $detail->sisa));
+            if ($amount <= 0) {
+                continue;
+            }
+            $rincian[] = [
+                'kode_rincian' => $detail->masterBiaya?->nama
+                    ?: ($detail->masterBiaya?->nama_biaya ?: ($detail->keterangan ?: 'Biaya Pendidikan')),
+                'nominal' => (string) (int) round($amount),
+            ];
+            $remaining -= $amount;
+        }
+
+        if ($remaining > 0.009) {
+            $rincian[] = [
+                'kode_rincian' => 'Tagihan '.$tagihan->nomor_tagihan,
+                'nominal' => (string) (int) round($remaining),
+            ];
+        }
+        if ($fee > 0) {
+            $rincian[] = [
+                'kode_rincian' => 'Biaya Administrasi H2H',
+                'nominal' => (string) (int) round($fee),
+            ];
+        }
+
+        return $rincian;
+    }
+}

@@ -7,16 +7,17 @@ use App\Models\Sikeu\TagihanMahasiswa;
 use App\Services\Sikeu\BsnH2hService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 
 /**
- * Jembatan H2H BTN Syariah (bridge Go indonusa_h2h_v2):
- * terbitkan billing VA + sinkron pembayaran terbayar ke tagihan RAG.
+ * Entry point mahasiswa H2H yang mendukung bridge Go dan mode native RAG.
  */
 class BsnH2hController extends Controller
 {
     /**
      * POST /api/v1/sikeu/tagihan/{id}/terbitkan-h2h
-     * Buat billing VA BTN Syariah. CUSTID = no_pendaftaran (calon) / NIM (mhs).
+     * Buat billing VA BTN Syariah melalui bridge atau secara lokal di RAG.
+     * CUSTID = no_pendaftaran (calon) / NIM (mahasiswa).
      * Body opsional: { "force": true } untuk terbitkan ulang (billing ganda
      * sebelumnya kedaluwarsa/terhapus di bridge).
      */
@@ -27,7 +28,7 @@ class BsnH2hController extends Controller
         try {
             $hasil = BsnH2hService::terbitkanBilling($tagihan, $request->boolean('force'));
 
-            $pesan = !empty($hasil['reused'])
+            $pesan = ! empty($hasil['reused'])
                 ? "Billing H2H sudah pernah terbit (CUSTID {$hasil['custid']}). Gunakan opsi terbitkan ulang bila billing di bridge kedaluwarsa."
                 : "Billing H2H terbit. CUSTID {$hasil['custid']} dapat dibayar di kanal BTN Syariah.";
 
@@ -39,14 +40,15 @@ class BsnH2hController extends Controller
         } catch (\InvalidArgumentException $e) {
             return response()->json(['status' => 'error', 'message' => $e->getMessage()], 422);
         } catch (\Exception $e) {
-            \Log::error('Terbitkan H2H gagal: ' . $e->getMessage());
-            return response()->json(['status' => 'error', 'message' => 'Gagal menerbitkan billing: ' . $e->getMessage()], 500);
+            \Log::error('Terbitkan H2H gagal: '.$e->getMessage());
+
+            return response()->json(['status' => 'error', 'message' => 'Gagal menerbitkan billing: '.$e->getMessage()], 500);
         }
     }
 
     /**
      * POST /api/v1/sikeu/h2h/sync
-     * Tarik manual pembayaran terbayar dari bridge (selain jadwal 5 menit).
+     * Tarik pembayaran bridge; pada mode native RAG, polling tidak digunakan.
      */
     public function sync(Request $request)
     {
@@ -65,11 +67,12 @@ class BsnH2hController extends Controller
 
     /**
      * GET /api/v1/sikeu/h2h/status
-     * Diagnostik konektivitas bridge API + database bridge.
+     * Diagnostik mode H2H dan konektivitas bridge jika mode lama digunakan.
      */
     public function status()
     {
         $out = [
+            'mode' => BsnH2hService::isNativeMode() ? 'native' : 'bridge',
             'bridge_url' => BsnH2hService::bridgeUrl(),
             'sumber_config' => BsnH2hService::configSource(),
             'h2h_aktif' => BsnH2hService::isEnabled(),
@@ -77,8 +80,20 @@ class BsnH2hController extends Controller
             'bridge_db' => 'down',
         ];
 
+        if (BsnH2hService::isNativeMode()) {
+            $out['bridge_api'] = 'not_used';
+            $out['bridge_db'] = 'not_used';
+            $out['direct_api'] = 'available';
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Status H2H berhasil diambil.',
+                'data' => $out,
+            ]);
+        }
+
         try {
-            $res = \Illuminate\Support\Facades\Http::timeout(8)->get(BsnH2hService::bridgeUrl() . '/');
+            $res = Http::timeout(8)->get(BsnH2hService::bridgeUrl().'/');
             if ($res->successful()) {
                 $out['bridge_api'] = 'up';
             }
@@ -95,6 +110,10 @@ class BsnH2hController extends Controller
             $out['bridge_db_error'] = $e->getMessage();
         }
 
-        return response()->json(['status' => 'success', 'data' => $out]);
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Status H2H berhasil diambil.',
+            'data' => $out,
+        ]);
     }
 }

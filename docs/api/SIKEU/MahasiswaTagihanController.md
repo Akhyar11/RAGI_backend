@@ -21,7 +21,7 @@
 
 ## GET /api/v1/sikeu/mahasiswa/tagihan
 
-> Menampilkan daftar tagihan semester berjalan untuk mahasiswa yang sedang terautentikasi.
+> Menampilkan tagihan yang tercatat untuk profil mahasiswa yang terhubung ke akun login. Tagihan bersumber dari penetapan admin keuangan; mahasiswa tidak dapat mengganti identitas pemilik melalui parameter request.
 
 ### Response Sukses (200 OK)
 
@@ -32,11 +32,21 @@
         {
             "id": 1,
             "nomor_tagihan": "INV-SIAKAD-20260801-001",
+            "source_system": "SIAKAD",
             "total_tagihan": 3500000.00,
             "total_potongan": 500000.00,
             "total_bayar": 0.00,
             "sisa_tagihan": 3000000.00,
             "status": "belum_bayar",
+            "requires_approval": true,
+            "status_approval": "approved",
+            "can_pay": true,
+            "h2h_billing_id": 9911,
+            "h2h_id_tagihan": "BILL-9911",
+            "h2h_custid": "20240001",
+            "h2h_base_amount": 3000000,
+            "h2h_admin_fee": 2750,
+            "h2h_total_bridge": 3002750,
             "jatuh_tempo": "2026-09-01",
             "virtual_account": {
                 "va_number": "8882026080001",
@@ -48,12 +58,15 @@
 }
 ```
 
+Field `h2h_base_amount`, `h2h_admin_fee`, dan `h2h_total_bridge` merepresentasikan nominal billing H2H yang diterbitkan dan fee snapshot-nya. Nilainya `null` sebelum billing H2H diterbitkan; perubahan konfigurasi fee setelah penerbitan tidak mengubah nominal billing yang sudah ada.
+
 
 ---
 
 ## GET /api/v1/sikeu/mahasiswa/payment-channels
 
 > Mengambil daftar kanal pembayaran yang tersedia untuk mahasiswa, difilter berdasarkan konfigurasi `PaymentGatewayConfig` yang aktif (`bsn_h2h`, `xendit`, `midtrans`, `rekening_manual`).
+> Response hanya berisi gateway aktif yang dipilih admin. `fee` adalah biaya admin termasuk PPN jika dibebankan ke mahasiswa; nilainya 0 jika biaya ditanggung kampus atau tidak dikonfigurasi.
 
 ### Headers
 

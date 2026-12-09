@@ -155,7 +155,7 @@ Dokumentasi ini menjelaskan antarmuka API pengelolaan konfigurasi Payment Gatewa
 ```json
 {
     "status": "error",
-    "message": "H2H BTN Syariah / Rekening Manual tidak memiliki saldo gateway. Gunakan GET /api/v1/sikeu/h2h/status untuk diagnostik bridge."
+    "message": "H2H BTN Syariah / Rekening Manual tidak memiliki saldo gateway. Gunakan GET /api/v1/sikeu/h2h/status untuk diagnostik mode native atau bridge."
 }
 ```
 

@@ -1043,7 +1043,7 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
 | Menangani integrasi langsung transaksi perbankan (Inquiry, Payment, Reversal)
 | tanpa dependensi microservice Go atau database sikeudb terpisah.
 */
-Route::middleware('h2h.bank.auth')->group(function () {
+Route::middleware('throttle:120,1')->group(function () {
     Route::post('v1/h2h/btns', [App\Http\Controllers\Sikeu\H2hBankController::class, 'handleBtns']);
     Route::get('v1/h2h/btns/tes', [App\Http\Controllers\Sikeu\H2hBankController::class, 'ping']);
 

@@ -7,6 +7,7 @@ use App\Models\Sikeu\TagihanMahasiswa;
 use App\Models\Sikeu\VirtualAccount;
 use App\Models\Sikeu\Pembayaran;
 use App\Models\Sikeu\MahasiswaTipeTagihan;
+use App\Services\Sikeu\BsnH2hService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -20,50 +21,10 @@ class MahasiswaTagihanController extends Controller
     protected function resolveMahasiswaId(Request $request): ?int
     {
         $user = $request->user();
-        $mahasiswaId = $request->query('mahasiswa_id', $request->input('mahasiswa_id'));
-        $nimQuery = $request->query('nim', $request->input('nim'));
 
-        if ($nimQuery) {
-            $mhsByQuery = \App\Models\Siakad\Mahasiswa::where('nim', $nimQuery)->first();
-            if ($mhsByQuery) return $mhsByQuery->id;
-            $tipeByQuery = MahasiswaTipeTagihan::where('nim', $nimQuery)->first();
-            if ($tipeByQuery) return $tipeByQuery->mahasiswa_id;
-        }
-
-        if (!$mahasiswaId && $user) {
-            // 1. Check Siakad Mahasiswa linked by user_id
-            $mhs = \App\Models\Siakad\Mahasiswa::where('user_id', $user->id)->first();
-            if ($mhs) {
-                return $mhs->id;
-            }
-
-            // 2. Check by NIM / username
-            if (!empty($user->username)) {
-                $mhsByNim = \App\Models\Siakad\Mahasiswa::where('nim', $user->username)->first();
-                if ($mhsByNim) return $mhsByNim->id;
-
-                $tipeByNim = MahasiswaTipeTagihan::where('nim', $user->username)->first();
-                if ($tipeByNim) return $tipeByNim->mahasiswa_id;
-            }
-
-            // 3. Check by Email
-            if (!empty($user->email)) {
-                $mhsByEmail = \App\Models\Siakad\Mahasiswa::where('email', $user->email)->first();
-                if ($mhsByEmail) return $mhsByEmail->id;
-            }
-
-            // 4. Check if user has direct Tagihan
-            $tagihanByUser = TagihanMahasiswa::where('mahasiswa_id', $user->id)->first();
-            if ($tagihanByUser) {
-                return $user->id;
-            }
-        }
-
-        if ($mahasiswaId) {
-            return (int)$mahasiswaId;
-        }
-
-        return null;
+        return $user
+            ? \App\Models\Siakad\Mahasiswa::where('user_id', $user->id)->value('id')
+            : null;
     }
 
     protected function extractSemesterLabel($tagihan)
@@ -96,9 +57,9 @@ class MahasiswaTagihanController extends Controller
 
         if (!$mahasiswaId) {
             return response()->json([
-                'status' => 'success',
-                'data' => [],
-            ]);
+                'status' => 'error',
+                'message' => 'Profil mahasiswa tidak ditemukan untuk akun yang sedang login.',
+            ], 403);
         }
 
         $query = TagihanMahasiswa::with([
@@ -128,10 +89,15 @@ class MahasiswaTagihanController extends Controller
             $tipeMhs = $t->tipeTagihanMahasiswa;
             $pending = $this->pendingVerifikasi($t->id);
             $rejected = $this->lastRejection($t->id);
+            $h2hBaseAmount = $t->h2h_billing_id ? (float) ($t->h2h_base_amount ?? $sisa) : null;
+            $h2hAdminFee = $t->h2h_billing_id
+                ? (float) ($t->h2h_admin_fee ?? BsnH2hService::VA_FEE)
+                : null;
 
             return [
                 'id' => $t->id,
                 'nomor_tagihan' => $t->nomor_tagihan,
+                'source_system' => $t->source_system,
                 'semester' => $semesterNum,
                 'tahun_akademik' => $periode,
                 'periode_label' => $periode,
@@ -142,12 +108,23 @@ class MahasiswaTagihanController extends Controller
                 'total_bayar' => (float)$t->total_bayar,
                 'sisa_bayar' => (float)$sisa,
                 'status' => $t->status,
+                'requires_approval' => (bool) $t->requires_approval,
+                'status_approval' => $t->status_approval,
+                'can_pay' => $sisa > 0
+                    && $t->status !== 'pending_approval'
+                    && (! $t->requires_approval || $t->status_approval === 'approved')
+                    && ! $pending,
                 'jatuh_tempo' => $t->jatuh_tempo ? (is_object($t->jatuh_tempo) ? $t->jatuh_tempo->format('Y-m-d') : (string)$t->jatuh_tempo) : null,
                 'va_number' => $t->virtualAccount->va_number ?? null,
                 'bank_nama' => $t->virtualAccount->bank_nama ?? 'Bank BSN',
                 'h2h_billing_id' => $t->h2h_billing_id,
                 'h2h_id_tagihan' => $t->h2h_id_tagihan,
                 'h2h_custid' => $t->h2h_custid,
+                'h2h_base_amount' => $h2hBaseAmount,
+                'h2h_admin_fee' => $h2hAdminFee,
+                'h2h_total_bridge' => $h2hBaseAmount !== null && $h2hAdminFee !== null
+                    ? $h2hBaseAmount + $h2hAdminFee
+                    : null,
                 'pending_verification' => $pending ? [
                     'kode_transaksi' => $pending->kode_transaksi,
                     'channel_bayar' => $pending->channel_bayar,
@@ -223,129 +200,66 @@ class MahasiswaTagihanController extends Controller
      */
     public function paymentChannels()
     {
-        $activeGateways = \App\Models\Sikeu\PaymentGatewayConfig::where('is_active', true)
-            ->pluck('gateway_name')
-            ->flip();
+        $gateway = \App\Models\Sikeu\PaymentGatewayConfig::active();
+        $adminFee = $gateway && $gateway->charge_fee_to_payer
+            ? round($gateway->computeVaFee())
+            : 0.0;
 
-        $bsnActive = $activeGateways->has(\App\Models\Sikeu\PaymentGatewayConfig::H2H);
-        $midtransActive = $activeGateways->has(\App\Models\Sikeu\PaymentGatewayConfig::MIDTRANS);
-        $xenditActive = $activeGateways->has(\App\Models\Sikeu\PaymentGatewayConfig::XENDIT);
-        $manualActive = $activeGateways->has(\App\Models\Sikeu\PaymentGatewayConfig::REKENING_MANUAL);
-
-        $allChannels = [
-            [
+        $channel = match ($gateway?->gateway_name) {
+            \App\Models\Sikeu\PaymentGatewayConfig::MIDTRANS => [
                 'id' => 'MIDTRANS',
-                'name' => 'Midtrans Snap (VA Bank, QRIS, E-Wallet, Kartu)',
+                'name' => 'Midtrans Snap',
                 'code' => 'MIDTRANS',
                 'type' => 'SNAP',
                 'category' => 'instant',
                 'prefix' => 'SNAP',
                 'logo_color' => 'from-blue-600 to-indigo-700',
-                'badge' => 'Snap Popup',
-                'description' => 'BCA VA, BRI VA, Mandiri, Permata, QRIS, GoPay, ShopeePay, Kartu Kredit/Debit',
-                'fee' => 0,
-                'is_active' => $midtransActive,
+                'badge' => 'Gateway aktif',
+                'description' => 'Pilih VA, QRIS, e-wallet, atau kartu pada halaman pembayaran Midtrans.',
+                'fee' => $adminFee,
+                'is_active' => true,
                 'is_direct_gateway' => true,
                 'checkout_label' => 'Bayar via Midtrans Snap',
             ],
-            [
+            \App\Models\Sikeu\PaymentGatewayConfig::XENDIT => [
+                'id' => 'XENDIT',
+                'name' => 'Xendit Checkout',
+                'code' => 'XENDIT',
+                'type' => 'CHECKOUT',
+                'category' => 'instant',
+                'prefix' => 'XENDIT',
+                'logo_color' => 'from-blue-700 to-indigo-800',
+                'badge' => 'Gateway aktif',
+                'description' => 'Pilih metode pembayaran yang tersedia pada halaman checkout Xendit.',
+                'fee' => $adminFee,
+                'is_active' => true,
+                'is_direct_gateway' => true,
+                'checkout_label' => 'Lanjut ke Xendit',
+            ],
+            \App\Models\Sikeu\PaymentGatewayConfig::H2H => [
                 'id' => 'BSN',
-                'name' => 'Bank BSN (Virtual Account H2H)',
+                'name' => 'BTN Syariah H2H',
                 'code' => 'BSN',
                 'type' => 'VIRTUAL_ACCOUNT',
                 'category' => 'va',
-                'prefix' => '90012',
+                'prefix' => 'H2H',
                 'logo_color' => 'from-teal-700 to-emerald-800',
-                'badge' => 'Otomatis Realtime',
-                'description' => 'VA Host-to-Host BSN (CUSTID = No. Pendaftaran), verifikasi otomatis & masuk saldo BSN',
-                'fee' => 0,
-                'is_active' => $bsnActive,
+                'badge' => 'Billing H2H',
+                'description' => 'Terbitkan billing resmi untuk satu tagihan dan bayar melalui BTN Syariah.',
+                'fee' => $adminFee,
+                'is_active' => true,
+                'is_direct_gateway' => true,
+                'checkout_label' => 'Terbitkan billing H2H',
             ],
-            [
-                'id' => 'MANDIRI',
-                'name' => 'Bank Mandiri (Virtual Account)',
-                'code' => 'MANDIRI',
-                'type' => 'VIRTUAL_ACCOUNT',
-                'category' => 'va',
-                'prefix' => '88800',
-                'logo_color' => 'from-blue-700 to-indigo-800',
-                'badge' => 'Otomatis Realtime',
-                'description' => 'Livin\' by Mandiri, ATM Mandiri, & Internet Banking',
-                'fee' => 0,
-                'is_active' => $xenditActive,
-            ],
-            [
-                'id' => 'BRI',
-                'name' => 'Bank BRI (BRIVA)',
-                'code' => 'BRI',
-                'type' => 'VIRTUAL_ACCOUNT',
-                'category' => 'va',
-                'prefix' => '70012',
-                'logo_color' => 'from-blue-600 to-cyan-600',
-                'badge' => 'Otomatis Realtime',
-                'description' => 'BRImo, ATM BRI, & Agen BRILink',
-                'fee' => 0,
-                'is_active' => $xenditActive,
-            ],
-            [
-                'id' => 'BCA',
-                'name' => 'Bank BCA (Virtual Account)',
-                'code' => 'BCA',
-                'type' => 'VIRTUAL_ACCOUNT',
-                'category' => 'va',
-                'prefix' => '10204',
-                'logo_color' => 'from-blue-800 to-blue-950',
-                'badge' => 'Otomatis Realtime',
-                'description' => 'myBCA, BCA mobile, KlikBCA, & ATM BCA',
-                'fee' => 0,
-                'is_active' => $xenditActive,
-            ],
-            [
-                'id' => 'PERMATA',
-                'name' => 'Bank Permata (Virtual Account)',
-                'code' => 'PERMATA',
-                'type' => 'VIRTUAL_ACCOUNT',
-                'category' => 'va',
-                'prefix' => '85220',
-                'logo_color' => 'from-emerald-700 to-teal-800',
-                'badge' => 'Otomatis Realtime',
-                'description' => 'PermataMobile X, PermataNet, & ATM Permata',
-                'fee' => 0,
-                'is_active' => $xenditActive,
-            ],
-            [
-                'id' => 'QRIS',
-                'name' => 'QRIS Realtime (Semua E-Wallet / Mobile Banking)',
-                'code' => 'QRIS',
-                'type' => 'QR_CODE',
-                'category' => 'instant',
-                'prefix' => 'QRIS',
-                'logo_color' => 'from-rose-600 to-red-600',
-                'badge' => 'Scan & Bayar',
-                'description' => 'GoPay, OVO, ShopeePay, DANA, LinkAja, BCA, Mandiri, dll.',
-                'fee' => 0,
-                'is_active' => $xenditActive,
-            ],
-            [
-                'id' => 'MANUAL',
-                'name' => 'Transfer Manual (BNI / BSN)',
-                'code' => 'MANUAL',
-                'type' => 'MANUAL_TRANSFER',
-                'category' => 'manual',
-                'prefix' => '-',
-                'logo_color' => 'from-slate-600 to-slate-800',
-                'badge' => 'Upload Bukti',
-                'description' => 'Transfer ke rekening BNI/BSN kampus lalu unggah bukti, diverifikasi keuangan',
-                'fee' => 0,
-                'is_active' => $manualActive,
-            ],
-        ];
-
-        $channels = array_values(array_filter($allChannels, fn ($ch) => $ch['is_active']));
+            default => null,
+        };
+        $channels = $channel ? [$channel] : [];
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Daftar saluran pembayaran berhasil diambil.',
+            'message' => $gateway && ! $channel
+                ? 'Gateway aktif belum didukung untuk checkout tagihan mahasiswa.'
+                : 'Daftar saluran pembayaran berhasil diambil.',
             'data' => $channels,
         ]);
     }
@@ -597,7 +511,11 @@ class MahasiswaTagihanController extends Controller
      */
     public function generateInvoice(Request $request, $id)
     {
-        $tagihan = TagihanMahasiswa::with(['details.masterBiaya', 'virtualAccount', 'mahasiswa.programStudi', 'tipeTagihanMahasiswa'])->findOrFail($id);
+        $mahasiswaId = $this->resolveMahasiswaId($request);
+        abort_unless($mahasiswaId, 403, 'Profil mahasiswa tidak ditemukan.');
+        $tagihan = TagihanMahasiswa::with(['details.masterBiaya', 'virtualAccount', 'mahasiswa.programStudi', 'tipeTagihanMahasiswa'])
+            ->where('mahasiswa_id', $mahasiswaId)
+            ->findOrFail($id);
 
         $sisa = max(0, ($tagihan->total_tagihan + $tagihan->total_denda - $tagihan->total_potongan) - $tagihan->total_bayar);
         $bankCode = strtoupper($request->query('bank_kode', $tagihan->virtualAccount->bank_kode ?? 'BSN'));
@@ -797,6 +715,13 @@ class MahasiswaTagihanController extends Controller
      */
     public function payBills(Request $request)
     {
+        if ($request->boolean('simulate')) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Pembayaran tidak dapat disimulasikan melalui endpoint mahasiswa.',
+            ], 403);
+        }
+
         $validator = Validator::make($request->all(), [
             'tagihan_ids' => 'required|array|min:1',
             'tagihan_ids.*' => 'integer|exists:sikeu_tagihan_mahasiswa,id',
@@ -1080,9 +1005,9 @@ class MahasiswaTagihanController extends Controller
 
         if (!$mahasiswaId) {
             return response()->json([
-                'status' => 'success',
-                'data' => [],
-            ]);
+                'status' => 'error',
+                'message' => 'Profil mahasiswa tidak ditemukan untuk akun yang sedang login.',
+            ], 403);
         }
 
         $tagihanIds = TagihanMahasiswa::where('mahasiswa_id', $mahasiswaId)->pluck('id');
