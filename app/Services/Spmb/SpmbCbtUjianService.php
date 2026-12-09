@@ -2,19 +2,22 @@
 
 namespace App\Services\Spmb;
 
+use App\Services\AuditLogService;
+use App\Models\Spmb\CbtAttempt;
 use App\Models\Spmb\CbtPeserta;
 use App\Models\Spmb\CbtUjian;
 use App\Models\Spmb\CbtUjianSoal;
-use App\Models\Spmb\PendaftaranCalonMhs;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class SpmbCbtUjianService
 {
+    public function __construct(private SpmbCbtRunnerService $runnerService) {}
+
     public const SORT_UJIAN = ['id', 'kode_ujian', 'judul', 'dibuka_at', 'ditutup_at', 'status', 'created_at'];
 
     public function listUjian(array $filters): LengthAwarePaginator
@@ -40,11 +43,12 @@ class SpmbCbtUjianService
             $s = trim((string) $filters['search']);
             $query->where(function ($q) use ($s) {
                 $q->where('judul', 'like', "%{$s}%")
-                    ->orWhere('kode_ujian', 'like', "%{$s}%");
+                    ->orWhere('kode_ujian', 'like', "%{$s}%")
+                    ->orWhere('kode_akses', 'like', "%{$s}%");
             });
         }
 
-        foreach (['gelombang_id', 'jalur_masuk_id', 'program_studi_id', 'tahun_akademik_id'] as $col) {
+        foreach (['tahun_akademik_id'] as $col) {
             if (! empty($filters[$col])) {
                 $query->where($col, (int) $filters[$col]);
             }
@@ -52,10 +56,6 @@ class SpmbCbtUjianService
 
         if (! empty($filters['status'])) {
             $query->where('status', (string) $filters['status']);
-        }
-
-        if (! empty($filters['mode_peserta'])) {
-            $query->where('mode_peserta', (string) $filters['mode_peserta']);
         }
 
         return $query->orderBy($sortBy, $sortOrder)->paginate($perPage);
@@ -69,6 +69,7 @@ class SpmbCbtUjianService
                 'jalurMasuk:id,kode,nama',
                 'programStudi:id,kode_prodi,nama',
                 'tahunAkademik:id,kode,nama',
+                'batches:id,judul',
             ])
             ->withCount([
                 'ujianSoal as soal_count' => fn ($q) => $q->where('is_active', true),
@@ -91,9 +92,6 @@ class SpmbCbtUjianService
             'kode_ujian' => $kode,
             'judul' => $data['judul'],
             'deskripsi' => $data['deskripsi'] ?? null,
-            'gelombang_id' => $data['gelombang_id'] ?? null,
-            'jalur_masuk_id' => $data['jalur_masuk_id'] ?? null,
-            'program_studi_id' => $data['program_studi_id'] ?? null,
             'tahun_akademik_id' => $data['tahun_akademik_id'] ?? null,
             'dibuka_at' => $data['dibuka_at'] ?? null,
             'ditutup_at' => $data['ditutup_at'] ?? null,
@@ -102,7 +100,6 @@ class SpmbCbtUjianService
             'acak_soal' => (bool) ($data['acak_soal'] ?? true),
             'acak_opsi' => (bool) ($data['acak_opsi'] ?? true),
             'tampilkan_hasil_ke_peserta' => (bool) ($data['tampilkan_hasil_ke_peserta'] ?? false),
-            'mode_peserta' => $data['mode_peserta'] ?? CbtUjian::MODE_SEMUA_PENDAFTAR,
             'syarat_status_pendaftaran' => $data['syarat_status_pendaftaran'] ?? null,
             'wajib_lunas_pendaftaran' => (bool) ($data['wajib_lunas_pendaftaran'] ?? false),
             'nilai_ambang_lulus' => $data['nilai_ambang_lulus'] ?? null,
@@ -177,6 +174,8 @@ class SpmbCbtUjianService
                 ];
             }
 
+            $this->pastikanKomposisiBolehDiubah($ujianId, $normalized);
+
             $keepIds = array_keys($normalized);
             if ($keepIds === []) {
                 CbtUjianSoal::where('cbt_ujian_id', $ujianId)
@@ -202,6 +201,96 @@ class SpmbCbtUjianService
         return $this->listUjianSoal($ujianId);
     }
 
+    /**
+     * Setelah ada peserta mengerjakan, daftar soal aktif dan bobotnya dikunci.
+     *
+     * @param  array<int, array{urutan:int, bobot_override:float|null, is_active:bool}>  $normalized
+     */
+    private function pastikanKomposisiBolehDiubah(int $ujianId, array $normalized): void
+    {
+        if (! CbtAttempt::where('cbt_ujian_id', $ujianId)->exists()) {
+            return;
+        }
+
+        $lama = CbtUjianSoal::where('cbt_ujian_id', $ujianId)
+            ->where('is_active', true)
+            ->get()
+            ->mapWithKeys(fn (CbtUjianSoal $item) => [
+                (int) $item->cbt_soal_id => $item->bobot_override !== null ? (float) $item->bobot_override : null,
+            ])
+            ->all();
+        $baru = array_map(
+            fn (array $item) => $item['bobot_override'],
+            array_filter($normalized, fn (array $item) => $item['is_active'])
+        );
+        ksort($lama);
+        ksort($baru);
+
+        if ($lama !== $baru) {
+            throw ValidationException::withMessages([
+                'items' => ['Periode ini sudah dikerjakan peserta, sehingga daftar soal aktif dan bobot tidak dapat diubah.'],
+            ]);
+        }
+    }
+
+    /** Menganulir soal pada satu periode lalu menilai ulang sesi yang sudah selesai. */
+    public function anulirSoal(int $ujianId, int $ujianSoalId, string $alasan, int $userId): int
+    {
+        $item = CbtUjianSoal::where('cbt_ujian_id', $ujianId)
+            ->where('is_active', true)
+            ->findOrFail($ujianSoalId);
+
+        if ($item->dianulir_at !== null) {
+            throw ValidationException::withMessages([
+                'soal' => ['Soal ini sudah dianulir.'],
+            ]);
+        }
+
+        $oldValues = $item->getOriginal();
+
+        $jumlah = DB::transaction(function () use ($item, $ujianId, $alasan, $userId) {
+            $item->update([
+                'dianulir_at' => now(),
+                'alasan_anulir' => $alasan,
+                'dianulir_oleh' => $userId,
+            ]);
+
+            $jumlah = 0;
+            CbtAttempt::with(['ujian', 'pendaftaran'])
+                ->where('cbt_ujian_id', $ujianId)
+                ->where('status', '!=', CbtAttempt::STATUS_BERLANGSUNG)
+                ->chunkById(100, function ($attempts) use (&$jumlah) {
+                    foreach ($attempts as $attempt) {
+                        $this->runnerService->nilaiUlang($attempt);
+                        $jumlah++;
+                    }
+                });
+
+            return $jumlah;
+        });
+
+        $newValues = $item->getChanges();
+
+        try {
+            AuditLogService::record(
+                module: 'spmb',
+                action: 'update',
+                tableName: 'spmb_cbt_ujian_soal',
+                recordId: $item->id,
+                oldValues: $oldValues,
+                newValues: $newValues,
+                actorId: $userId
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log anulir soal CBT.', [
+                'ujian_soal_id' => $item->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return $jumlah;
+    }
+
     public function listPeserta(int $ujianId, array $filters): LengthAwarePaginator
     {
         CbtUjian::findOrFail($ujianId);
@@ -224,170 +313,6 @@ class SpmbCbtUjianService
         }
 
         return $query->orderByDesc('id')->paginate($perPage);
-    }
-
-    public function listCalonPeserta(int $ujianId, array $filters): LengthAwarePaginator
-    {
-        $ujian = CbtUjian::findOrFail($ujianId);
-        $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 15)));
-        $sortBy = in_array($filters['sort_by'] ?? '', ['no_pendaftaran', 'nama_lengkap', 'status', 'created_at'], true)
-            ? $filters['sort_by']
-            : 'nama_lengkap';
-        $sortOrder = ($filters['sort_order'] ?? 'asc') === 'desc' ? 'desc' : 'asc';
-
-        $query = $this->calonPesertaQuery($ujian);
-
-        if (! empty($filters['search'])) {
-            $search = trim((string) $filters['search']);
-            $query->where(function (Builder $builder) use ($search) {
-                $builder->where('nama_lengkap', 'like', "%{$search}%")
-                    ->orWhere('no_pendaftaran', 'like', "%{$search}%");
-            });
-        }
-
-        if (array_key_exists('has_attempt', $filters) && $filters['has_attempt'] !== null && $filters['has_attempt'] !== '') {
-            $hasAttempt = filter_var($filters['has_attempt'], FILTER_VALIDATE_BOOLEAN);
-            $query->{$hasAttempt ? 'whereHas' : 'whereDoesntHave'}('cbtAttempts');
-        }
-
-        if (array_key_exists('is_invited', $filters) && $filters['is_invited'] !== null && $filters['is_invited'] !== '') {
-            $isInvited = filter_var($filters['is_invited'], FILTER_VALIDATE_BOOLEAN);
-            $query->{$isInvited ? 'whereHas' : 'whereDoesntHave'}(
-                'cbtUndangan',
-                fn (Builder $builder) => $builder->where('cbt_ujian_id', $ujian->id)
-            );
-        }
-
-        if (! empty($filters['status'])) {
-            $query->where('status', (string) $filters['status']);
-        }
-        if (! empty($filters['gelombang_id'])) {
-            $query->where('gelombang_id', (int) $filters['gelombang_id']);
-        }
-        if (! empty($filters['program_studi_id'])) {
-            $programStudiId = (int) $filters['program_studi_id'];
-            $query->where(function (Builder $builder) use ($programStudiId) {
-                $builder->where('program_studi_id', $programStudiId)
-                    ->orWhere('program_studi_pilihan2_id', $programStudiId);
-            });
-        }
-
-        $paginator = $query->orderBy($sortBy, $sortOrder)
-            ->orderBy('id')
-            ->paginate($perPage);
-
-        $paginator->getCollection()->each(fn (PendaftaranCalonMhs $pendaftaran) => $pendaftaran->setAppends([]));
-
-        return $paginator;
-    }
-
-    /**
-     * @param  array<int, int>  $pendaftaranIds
-     */
-    public function assignPeserta(int $ujianId, array $pendaftaranIds, ?string $catatan, int $userId): int
-    {
-        $ujian = CbtUjian::findOrFail($ujianId);
-        $uniqueIds = array_values(array_unique(array_map('intval', $pendaftaranIds)));
-
-        $validIds = $this->calonPesertaQuery($ujian)
-            ->whereIn('id', $uniqueIds)
-            ->pluck('id');
-
-        if ($validIds->count() !== count($uniqueIds)) {
-            throw ValidationException::withMessages([
-                'pendaftaran_ids' => ['Pendaftar yang dipilih harus sesuai dengan gelombang, jalur, dan program studi periode CBT.'],
-            ]);
-        }
-
-        $attached = 0;
-        DB::transaction(function () use ($ujianId, $validIds, $catatan, $userId, &$attached) {
-            foreach ($validIds as $pendaftaranId) {
-                $record = CbtPeserta::updateOrCreate(
-                    ['cbt_ujian_id' => $ujianId, 'pendaftaran_id' => $pendaftaranId],
-                    [
-                        'status_undangan' => CbtPeserta::STATUS_DIUNDANG,
-                        'catatan' => $catatan,
-                        'ditugaskan_oleh' => $userId,
-                    ]
-                );
-                if ($record->wasRecentlyCreated) {
-                    $attached++;
-                }
-            }
-        });
-
-        return $attached;
-    }
-
-    private function calonPesertaQuery(CbtUjian $ujian): Builder
-    {
-        $query = PendaftaranCalonMhs::query()
-            ->select([
-                'id',
-                'no_pendaftaran',
-                'nama_lengkap',
-                'status',
-                'status_pembayaran',
-                'asal_sekolah',
-                'gelombang_id',
-                'jalur_masuk_id',
-                'program_studi_id',
-                'program_studi_pilihan2_id',
-                'created_at',
-            ])
-            ->with([
-                'programStudi:id,kode_prodi,nama',
-                'gelombangPenerimaan:id,nama,jalur_masuk_id',
-                'jalurMasuk:id,kode,nama',
-            ])
-            ->withExists([
-                'cbtAttempts as has_attempt',
-                'cbtUndangan as is_invited' => fn (Builder $builder) => $builder
-                    ->where('cbt_ujian_id', $ujian->id),
-            ]);
-
-        if ($ujian->gelombang_id !== null) {
-            $query->where('gelombang_id', $ujian->gelombang_id);
-        }
-
-        if ($ujian->jalur_masuk_id !== null) {
-            $jalurMasukId = (int) $ujian->jalur_masuk_id;
-            $query->where(function (Builder $builder) use ($jalurMasukId) {
-                $builder->where('jalur_masuk_id', $jalurMasukId)
-                    ->orWhere(function (Builder $builder) use ($jalurMasukId) {
-                        $builder->whereNull('jalur_masuk_id')
-                            ->whereHas('gelombangPenerimaan', function (Builder $gelombang) use ($jalurMasukId) {
-                                $gelombang->where(function (Builder $scope) use ($jalurMasukId) {
-                                    $scope->where(function (Builder $legacy) use ($jalurMasukId) {
-                                        $legacy->whereDoesntHave('daftarJalur')
-                                            ->where('jalur_masuk_id', $jalurMasukId);
-                                    })->orWhere(function (Builder $mapped) use ($jalurMasukId) {
-                                        $mapped->has('daftarJalur', '=', 1)
-                                            ->whereHas('daftarJalur', fn (Builder $jalur) => $jalur->whereKey($jalurMasukId));
-                                    });
-                                });
-                            });
-                    });
-            });
-        }
-
-        if ($ujian->program_studi_id !== null) {
-            $query->where(function (Builder $builder) use ($ujian) {
-                $builder->where('program_studi_id', $ujian->program_studi_id)
-                    ->orWhere('program_studi_pilihan2_id', $ujian->program_studi_id);
-            });
-        }
-
-        return $query;
-    }
-
-    public function removePeserta(int $ujianId, int $pendaftaranId): void
-    {
-        $row = CbtPeserta::where('cbt_ujian_id', $ujianId)
-            ->where('pendaftaran_id', $pendaftaranId)
-            ->firstOrFail();
-
-        $row->delete();
     }
 
     private function assertAmbangValid($lulus, $beasiswa): void

@@ -6,6 +6,7 @@ use App\Models\Siakad\Mahasiswa;
 use App\Models\Sikeu\DetailTagihan;
 use App\Models\Sikeu\PaymentCheckout;
 use App\Models\Sikeu\PaymentGatewayConfig;
+use App\Models\Sikeu\Pembayaran;
 use App\Models\Sikeu\TagihanMahasiswa;
 use App\Services\AuditLogService;
 use Illuminate\Support\Facades\Crypt;
@@ -27,14 +28,14 @@ class MahasiswaCheckoutService
             ->where('is_active', true)
             ->first();
 
-        $bsnAdminFee = ($bsnConfig && (float) $bsnConfig->va_fee > 0)
-            ? (float) $bsnConfig->va_fee
+        $bsnAdminFee = $bsnConfig
+            ? ($bsnConfig->charge_fee_to_payer ? round($bsnConfig->computeVaFee()) : 0.0)
             : (float) BsnH2hService::VA_FEE;
 
         $activeData = null;
         if ($activeGateway) {
             $computedAdmin = ($activeGateway->charge_fee_to_payer && (float) $activeGateway->va_fee > 0)
-                ? (float) $activeGateway->computeVaFee()
+                ? (float) round($activeGateway->computeVaFee())
                 : 0.0;
             $activeData = $activeGateway->only([
                 'id', 'gateway_name', 'environment', 'is_active', 'is_default',
@@ -152,8 +153,8 @@ class MahasiswaCheckoutService
 
         $bsnConfig = PaymentGatewayConfig::where('gateway_name', PaymentGatewayConfig::H2H)->first();
         $adminFee = $bankCode === 'BSN'
-            ? (($bsnConfig && (float) $bsnConfig->va_fee > 0)
-                ? (float) $bsnConfig->va_fee
+            ? ($bsnConfig
+                ? ($bsnConfig->charge_fee_to_payer ? round($bsnConfig->computeVaFee()) : 0.0)
                 : (float) BsnH2hService::VA_FEE)
             : 0.0;
         $totalDenganAdmin = $totalSisa > 0 ? ($totalSisa + $adminFee) : 0.0;
@@ -293,8 +294,16 @@ class MahasiswaCheckoutService
         $totalSisa = 0;
 
         foreach ($tagihans as $tagihan) {
-            if ($tagihan->status === 'lunas') {
-                throw ValidationException::withMessages(['tagihan' => "Tagihan #{$tagihan->nomor_tagihan} sudah lunas."]);
+            if ($tagihan->status === 'lunas' || $tagihan->status === 'pending_approval'
+                || ($tagihan->requires_approval && $tagihan->status_approval !== 'approved')) {
+                throw ValidationException::withMessages(['tagihan' => "Tagihan #{$tagihan->nomor_tagihan} belum dapat dibayar atau sudah lunas."]);
+            }
+            if (Pembayaran::query()
+                ->where('tagihan_id', $tagihan->id)
+                ->where('status', 'pending')
+                ->whereNotNull('bukti_bayar_path')
+                ->exists()) {
+                throw ValidationException::withMessages(['tagihan' => "Tagihan #{$tagihan->nomor_tagihan} sedang menunggu verifikasi pembayaran manual."]);
             }
             $sisaTagihan = (int) round(max(0, ($tagihan->total_tagihan + $tagihan->total_denda - $tagihan->total_potongan) - $tagihan->total_bayar));
             if ($sisaTagihan <= 0) {
@@ -321,13 +330,17 @@ class MahasiswaCheckoutService
 
         if ($active->gateway_name === PaymentGatewayConfig::H2H) {
             if ($isBatch) {
-                return $this->generateBatchInvoice($mhs->id, $sortedIds, 'BSN');
+                throw ValidationException::withMessages(['tagihan_ids' => 'Kanal H2H hanya dapat menerbitkan billing untuk satu tagihan per transaksi.']);
             }
             $h2hResult = $this->terbitkanH2h($mhs, $firstTagihan->id);
             return [
                 'gateway_name' => PaymentGatewayConfig::H2H,
                 'h2h' => $h2hResult,
             ];
+        }
+
+        if (! in_array($active->gateway_name, [PaymentGatewayConfig::MIDTRANS, PaymentGatewayConfig::XENDIT], true)) {
+            throw ValidationException::withMessages(['gateway' => 'Gateway aktif belum didukung untuk checkout tagihan mahasiswa.']);
         }
 
         $rawEncryptedKey = $active->getRawOriginal('api_key_encrypted');

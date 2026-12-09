@@ -2,6 +2,8 @@
 
 namespace App\Services\Spmb;
 
+use App\Models\Spmb\CbtAttempt;
+use App\Models\Spmb\CbtJawaban;
 use App\Models\Spmb\CbtKategori;
 use App\Models\Spmb\CbtSoal;
 use App\Models\Spmb\CbtSoalOpsi;
@@ -108,7 +110,15 @@ class SpmbCbtSoalService
 
     public function deleteKategori(int $id): void
     {
-        CbtKategori::findOrFail($id)->delete();
+        $kategori = CbtKategori::findOrFail($id);
+
+        if ($kategori->soal()->exists()) {
+            throw ValidationException::withMessages([
+                'kategori' => ['Kategori masih dipakai oleh soal. Nonaktifkan kategori ini atau pindahkan soalnya terlebih dahulu.'],
+            ]);
+        }
+
+        $kategori->delete();
     }
 
     public function listSoal(array $filters): LengthAwarePaginator
@@ -207,6 +217,10 @@ class SpmbCbtSoalService
             ]);
         }
 
+        if ($this->sudahDikerjakan($soal->id)) {
+            $this->pastikanPenilaianTidakBerubah($soal, $data);
+        }
+
         $soal = DB::transaction(function () use ($soal, $data): CbtSoal {
             $payload = [];
             foreach (['kategori_id', 'tipe_soal', 'tingkat_kesulitan', 'bobot', 'pertanyaan', 'gambar_path', 'kunci_jawaban', 'pembahasan', 'is_active'] as $field) {
@@ -221,7 +235,6 @@ class SpmbCbtSoalService
             $soal->update($payload);
 
             if ($soal->tipe_soal === CbtSoal::TIPE_PILIHAN_GANDA && isset($data['opsi']) && is_array($data['opsi'])) {
-                $soal->opsi()->get()->each(fn (CbtSoalOpsi $opsi) => $opsi->delete());
                 $this->syncOpsiBatch($soal, $data['opsi']);
             }
 
@@ -247,6 +260,7 @@ class SpmbCbtSoalService
     public function addOpsi(int $soalId, array $data): CbtSoalOpsi
     {
         $soal = CbtSoal::findOrFail($soalId);
+        $this->tolakJikaSudahDikerjakan($soal->id);
 
         $opsi = DB::transaction(function () use ($soal, $data): CbtSoalOpsi {
             if (! empty($data['is_benar'])) {
@@ -274,6 +288,11 @@ class SpmbCbtSoalService
     {
         $opsi = CbtSoalOpsi::where('cbt_soal_id', $soalId)->findOrFail($opsiId);
 
+        if ((array_key_exists('is_benar', $data) && (bool) $data['is_benar'] !== (bool) $opsi->is_benar)
+            || (isset($data['urutan']) && (int) $data['urutan'] !== (int) $opsi->urutan)) {
+            $this->tolakJikaSudahDikerjakan($soalId);
+        }
+
         return DB::transaction(function () use ($opsi, $soalId, $data): CbtSoalOpsi {
             if (! empty($data['is_benar'])) {
                 CbtSoalOpsi::where('cbt_soal_id', $soalId)
@@ -296,30 +315,91 @@ class SpmbCbtSoalService
 
     public function deleteOpsi(int $soalId, int $opsiId): void
     {
-        CbtSoalOpsi::where('cbt_soal_id', $soalId)->findOrFail($opsiId)->delete();
+        $opsi = CbtSoalOpsi::where('cbt_soal_id', $soalId)->findOrFail($opsiId);
+        $this->tolakJikaSudahDikerjakan($soalId);
+        $opsi->delete();
     }
 
     /**
+     * Menyamakan opsi dengan $opsiRows berdasarkan posisi. Opsi lama diperbarui di tempat
+     * agar ID-nya tetap, sehingga jawaban peserta yang merujuk opsi tidak terputus.
+     *
      * @param  array<int, array<string, mixed>>  $opsiRows
      */
     protected function syncOpsiBatch(CbtSoal $soal, array $opsiRows): void
     {
+        $existing = $soal->opsi()->get()->values();
         $hasMarkedCorrect = false;
-        foreach ($opsiRows as $index => $row) {
-            $isBenar = (bool) ($row['is_benar'] ?? false);
-            if ($isBenar && $hasMarkedCorrect) {
-                $isBenar = false;
-            }
-            if ($isBenar) {
-                $hasMarkedCorrect = true;
-            }
 
-            CbtSoalOpsi::create([
-                'cbt_soal_id' => $soal->id,
+        foreach (array_values($opsiRows) as $index => $row) {
+            $isBenar = (bool) ($row['is_benar'] ?? false) && ! $hasMarkedCorrect;
+            $hasMarkedCorrect = $hasMarkedCorrect || $isBenar;
+
+            $current = $existing->get($index);
+            $attributes = [
                 'teks' => (string) $row['teks'],
-                'gambar_path' => $row['gambar_path'] ?? null,
+                'gambar_path' => array_key_exists('gambar_path', $row) ? $row['gambar_path'] : $current?->gambar_path,
                 'is_benar' => $isBenar,
                 'urutan' => (int) ($row['urutan'] ?? ($index + 1)),
+            ];
+
+            $current
+                ? $current->update($attributes)
+                : CbtSoalOpsi::create($attributes + ['cbt_soal_id' => $soal->id]);
+        }
+
+        $existing->slice(count($opsiRows))->each(fn (CbtSoalOpsi $opsi) => $opsi->delete());
+    }
+
+    private function sudahDikerjakan(int $soalId): bool
+    {
+        return CbtJawaban::where('cbt_soal_id', $soalId)->exists()
+            || CbtAttempt::whereIn(
+                'cbt_ujian_id',
+                CbtUjianSoal::where('cbt_soal_id', $soalId)->where('is_active', true)->select('cbt_ujian_id')
+            )->exists();
+    }
+
+    private function tolakJikaSudahDikerjakan(int $soalId): void
+    {
+        if ($this->sudahDikerjakan($soalId)) {
+            throw ValidationException::withMessages([
+                'opsi' => ['Soal sudah dikerjakan peserta, sehingga opsi dan kunci jawaban tidak dapat diubah.'],
+            ]);
+        }
+    }
+
+    /**
+     * Untuk soal yang sudah dikerjakan, hanya perbaikan redaksi yang diizinkan.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function pastikanPenilaianTidakBerubah(CbtSoal $soal, array $data): void
+    {
+        $tipeBerubah = isset($data['tipe_soal']) && $data['tipe_soal'] !== $soal->tipe_soal;
+        $bobotBerubah = isset($data['bobot']) && (float) $data['bobot'] !== (float) $soal->bobot;
+        $kunciBerubah = $soal->tipe_soal !== CbtSoal::TIPE_PILIHAN_GANDA
+            && array_key_exists('kunci_jawaban', $data)
+            && (string) $data['kunci_jawaban'] !== (string) $soal->kunci_jawaban;
+
+        $opsiBerubah = false;
+        if ($soal->tipe_soal === CbtSoal::TIPE_PILIHAN_GANDA && isset($data['opsi']) && is_array($data['opsi'])) {
+            $lama = $soal->opsi()->get()->values();
+            $baru = array_values($data['opsi']);
+            $teksLama = $lama->pluck('teks')->all();
+            $opsiBerubah = count($baru) !== $lama->count();
+
+            foreach ($opsiBerubah ? [] : $baru as $i => $row) {
+                $teks = (string) $row['teks'];
+                // Teks yang pindah posisi akan mengubah arti pilihan yang sudah tersimpan.
+                $pindah = $teks !== $teksLama[$i] && in_array($teks, $teksLama, true);
+                $opsiBerubah = $opsiBerubah || $pindah || (bool) ($row['is_benar'] ?? false) !== (bool) $lama[$i]->is_benar;
+            }
+        }
+
+        if ($tipeBerubah || $bobotBerubah || $kunciBerubah || $opsiBerubah) {
+            throw ValidationException::withMessages([
+                'soal' => ['Soal sudah dikerjakan peserta. Hanya redaksi yang dapat diperbaiki; tipe, bobot, kunci, serta jumlah dan urutan opsi tidak dapat diubah.'],
             ]);
         }
     }

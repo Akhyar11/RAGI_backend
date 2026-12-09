@@ -4,12 +4,16 @@ namespace Tests\Feature;
 
 use App\Models\Sikeu\AkunKeuangan;
 use App\Models\Sikeu\DetailTagihan;
-use App\Models\Sikeu\H2hInquiry;
-use App\Models\Sikeu\H2hReversal;
+use App\Models\Sikeu\MasterBiaya;
+use App\Models\Sikeu\PaymentGatewayConfig;
 use App\Models\Sikeu\Pembayaran;
 use App\Models\Sikeu\TagihanMahasiswa;
 use App\Models\Sikeu\UnitKas;
+use App\Models\Sikeu\VirtualAccount;
+use App\Services\Sikeu\BsnH2hService;
+use App\Services\Sikeu\JurnalSikeuService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class H2hBankNativeTest extends TestCase
@@ -23,12 +27,27 @@ class H2hBankNativeTest extends TestCase
         parent::setUp();
         $this->artisan('migrate', ['--force' => true]);
         config([
-            'services.sikeu.btns_api_token' => 'test-btns-token',
             'services.sikeu.btns_secret_key' => 'test-btns-secret-key',
         ]);
-        $this->withHeaders([
-            'sopingi-btns' => 'test-btns-token',
+
+        PaymentGatewayConfig::create([
+            'gateway_name' => PaymentGatewayConfig::H2H,
+            'environment' => 'sandbox',
+            'is_active' => true,
+            'va_fee' => 2500,
+            'vat_percent' => 10,
+            'charge_fee_to_payer' => true,
+            'webhook_token_encrypted' => $this->secretKey,
         ]);
+
+        AkunKeuangan::firstOrCreate(
+            ['kode_akun' => JurnalSikeuService::AKUN_PIUTANG],
+            ['nama_akun' => 'Piutang Mahasiswa', 'kelompok' => 'aset', 'saldo_normal' => 'debet', 'is_active' => true]
+        );
+        AkunKeuangan::firstOrCreate(
+            ['kode_akun' => JurnalSikeuService::AKUN_KAS_BANK],
+            ['nama_akun' => 'Kas Bank', 'kelompok' => 'aset', 'saldo_normal' => 'debet', 'is_active' => true]
+        );
     }
 
     public function test_ping_endpoint_returns_ok(): void
@@ -42,18 +61,41 @@ class H2hBankNativeTest extends TestCase
             ]);
     }
 
+    public function test_native_mode_issues_billing_in_rag_without_calling_legacy_bridge(): void
+    {
+        config(['services.sikeu.h2h.mode' => 'native']);
+        Http::fake();
+
+        $tagihan = TagihanMahasiswa::create([
+            'nomor_tagihan' => 'TAG-NATIVE-'.uniqid(),
+            'h2h_custid' => '13202110065',
+            'total_tagihan' => 100000,
+            'total_bayar' => 0,
+            'status' => 'belum_bayar',
+        ]);
+
+        $billing = BsnH2hService::terbitkanBilling($tagihan);
+
+        $this->assertSame('native', $billing['mode']);
+        $this->assertSame('13202110065', $billing['custid']);
+        $this->assertSame(100000.0, (float) $tagihan->fresh()->h2h_base_amount);
+        $this->assertSame(2750.0, (float) $tagihan->fresh()->h2h_admin_fee);
+        Http::assertNothingSent();
+    }
+
     public function test_inquiry_with_invalid_checksum_fails(): void
     {
         $payload = [
             'action' => 'inquiry',
             'kodeBank' => 'BTNS',
             'kodeBiller' => '31310',
-            'kodeChannel' => 'MBANK',
+            'kodeChannel' => '6017',
             'kodeTerminal' => 'TERM_01',
             'nomorPembayaran' => '13202110065',
-            'tanggalTransaksi' => '2026-11-10 10:00:00',
+            'totalNominal' => '0',
+            'tanggalTransaksi' => '20261110100000',
             'idTransaksi' => 'TRX-TEST-001',
-            'checksum' => 'invalid_checksum',
+            'checksum' => str_repeat('0', 40),
         ];
 
         $response = $this->postJson('/api/v1/h2h/btns', $payload);
@@ -61,6 +103,7 @@ class H2hBankNativeTest extends TestCase
         $response->assertStatus(400)
             ->assertJson([
                 'status' => 'error',
+                'message' => 'Checksum invalid',
                 'rc' => '30',
                 'msg' => 'Checksum invalid',
             ]);
@@ -71,9 +114,14 @@ class H2hBankNativeTest extends TestCase
         $payload = [
             'action' => 'inquiry',
             'kodeBank' => 'MANDIRI',
+            'kodeBiller' => '31310',
+            'kodeChannel' => '6017',
+            'kodeTerminal' => 'TERM_01',
             'nomorPembayaran' => '13202110065',
+            'totalNominal' => '0',
             'tanggalTransaksi' => '20261111100000',
-            'checksum' => 'dummychecksum',
+            'idTransaksi' => 'TRX-UNKNOWN-BANK',
+            'checksum' => str_repeat('0', 40),
         ];
 
         $response = $this->postJson('/api/v1/h2h/btns', $payload);
@@ -83,6 +131,135 @@ class H2hBankNativeTest extends TestCase
                 'status' => 'error',
                 'rc' => '31',
             ]);
+    }
+
+    public function test_unsupported_channel_returns_maja_response_code(): void
+    {
+        $nomorPembayaran = '13202110065';
+        $tanggal = '20261111100000';
+        $this->postJson('/api/v1/h2h/btns', [
+            'action' => 'inquiry',
+            'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => '9999',
+            'kodeTerminal' => 'TERM_01',
+            'nomorPembayaran' => $nomorPembayaran,
+            'totalNominal' => '0',
+            'tanggalTransaksi' => $tanggal,
+            'idTransaksi' => 'INQ-UNSUPPORTED-CHANNEL',
+            'checksum' => sha1($nomorPembayaran.$this->secretKey.$tanggal),
+        ])->assertStatus(400)->assertJson(['rc' => '58']);
+    }
+
+    public function test_reversal_returns_rc63_when_payment_has_not_been_received(): void
+    {
+        $nomorPembayaran = '13202110068';
+        $tanggal = '20261111120000';
+        $journal = 'JRN-NOT-RECEIVED';
+        $grossAmount = '102750';
+
+        $this->postJson('/api/v1/h2h/btns', [
+            'action' => 'reversal',
+            'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => '6017',
+            'kodeTerminal' => 'TERM_01',
+            'nomorPembayaran' => $nomorPembayaran,
+            'tanggalTransaksi' => $tanggal,
+            'tanggalTransaksiAsal' => '20261111115900',
+            'idTransaksi' => 'REV-NOT-RECEIVED',
+            'idTagihan' => 'TAG-NOT-RECEIVED',
+            'totalNominal' => $grossAmount,
+            'nomorJurnalPembukuan' => $journal,
+            'checksum' => sha1($nomorPembayaran.$this->secretKey.$tanggal.$grossAmount.$journal),
+        ])->assertStatus(404)->assertJson(['rc' => '63']);
+    }
+
+    public function test_inquiry_rejects_tagihan_assigned_to_another_gateway(): void
+    {
+        $nomorPembayaran = '13202110065';
+        $tagihan = TagihanMahasiswa::create([
+            'nomor_tagihan' => 'TAG-OTHER-GATEWAY',
+            'h2h_custid' => $nomorPembayaran,
+            'total_tagihan' => 100000,
+            'total_bayar' => 0,
+            'status' => 'belum_bayar',
+            'payment_gateway_name' => PaymentGatewayConfig::MIDTRANS,
+        ]);
+        $tanggal = '20261111100000';
+
+        $this->postJson('/api/v1/h2h/btns', [
+            'action' => 'inquiry',
+            'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => '6017',
+            'kodeTerminal' => 'TERM_01',
+            'nomorPembayaran' => $nomorPembayaran,
+            'totalNominal' => '0',
+            'tanggalTransaksi' => $tanggal,
+            'idTransaksi' => 'INQ-OTHER-GATEWAY',
+            'checksum' => sha1($nomorPembayaran.$this->secretKey.$tanggal),
+        ])->assertStatus(404)->assertJson(['rc' => '01']);
+
+        $this->assertNull($tagihan->fresh()->h2h_id_tagihan);
+    }
+
+    public function test_inquiry_returns_maja_paid_code_for_already_paid_tagihan(): void
+    {
+        $nomorPembayaran = '13202110066';
+        TagihanMahasiswa::create([
+            'nomor_tagihan' => 'TAG-PAID-'.uniqid(),
+            'h2h_custid' => $nomorPembayaran,
+            'total_tagihan' => 100000,
+            'total_bayar' => 100000,
+            'status' => 'lunas',
+        ]);
+        $tanggal = '20261111103000';
+
+        $this->postJson('/api/v1/h2h/btns', [
+            'action' => 'inquiry',
+            'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => '6017',
+            'kodeTerminal' => 'TERM_01',
+            'nomorPembayaran' => $nomorPembayaran,
+            'totalNominal' => '0',
+            'tanggalTransaksi' => $tanggal,
+            'idTransaksi' => 'INQ-PAID-TAGIHAN',
+            'checksum' => sha1($nomorPembayaran.$this->secretKey.$tanggal),
+        ])->assertStatus(400)->assertJson(['rc' => '88']);
+    }
+
+    public function test_inquiry_uses_maja_codes_for_missing_identity_and_invoice(): void
+    {
+        $noInvoice = '13202110067';
+        TagihanMahasiswa::create([
+            'nomor_tagihan' => 'TAG-NO-ACTIVE-'.uniqid(),
+            'h2h_custid' => $noInvoice,
+            'total_tagihan' => 100000,
+            'total_bayar' => 0,
+            'status' => 'dispensasi',
+        ]);
+        $missingIdentity = '13999999999';
+
+        foreach ([
+            [$noInvoice, '01'],
+            [$missingIdentity, '14'],
+        ] as [$nomorPembayaran, $responseCode]) {
+            $tanggal = '20261111110000';
+            $this->postJson('/api/v1/h2h/btns', [
+                'action' => 'inquiry',
+                'kodeBank' => 'BTNS',
+                'kodeBiller' => '31310',
+                'kodeChannel' => '6017',
+                'kodeTerminal' => 'TERM_01',
+                'nomorPembayaran' => $nomorPembayaran,
+                'totalNominal' => '0',
+                'tanggalTransaksi' => $tanggal,
+                'idTransaksi' => 'INQ-'.$responseCode,
+                'checksum' => sha1($nomorPembayaran.$this->secretKey.$tanggal),
+            ])->assertStatus(404)->assertJson(['rc' => $responseCode]);
+        }
     }
 
     public function test_inquiry_and_payment_successful_workflow(): void
@@ -99,14 +276,15 @@ class H2hBankNativeTest extends TestCase
                 'status' => 1,
             ]
         );
+        $unitKas->update(['akun_keuangan_id' => AkunKeuangan::where('kode_akun', JurnalSikeuService::AKUN_KAS_BANK)->value('id')]);
         $initialKasSaldo = (float) $unitKas->saldo_saat_ini;
 
         // 2. Siapkan Tagihan Mahasiswa untuk tes
-        $nomorPembayaran = '13' . rand(202100000, 202199999);
+        $nomorPembayaran = '13'.rand(202100000, 202199999);
         $nominalTagihan = 1500000;
 
         $tagihan = TagihanMahasiswa::create([
-            'nomor_tagihan' => 'TAG-TEST-' . uniqid(),
+            'nomor_tagihan' => 'TAG-TEST-'.uniqid(),
             'total_tagihan' => $nominalTagihan,
             'total_bayar' => 0,
             'total_potongan' => 0,
@@ -116,7 +294,7 @@ class H2hBankNativeTest extends TestCase
             'source_system' => 'SIAKAD',
         ]);
 
-        $masterBiaya = \App\Models\Sikeu\MasterBiaya::firstOrCreate(
+        $masterBiaya = MasterBiaya::firstOrCreate(
             ['kode' => 'SPP'],
             [
                 'nama' => 'Sumbangan Pembinaan Pendidikan',
@@ -135,17 +313,18 @@ class H2hBankNativeTest extends TestCase
         ]);
 
         // 3. Test INQUIRY
-        $tglTransaksi = '2026-11-10 10:15:00';
-        $idTransaksiInquiry = 'INQ-' . uniqid();
-        $inquiryChecksum = sha1($nomorPembayaran . $this->secretKey . $tglTransaksi);
+        $tglTransaksi = '20261110101500';
+        $idTransaksiInquiry = 'INQ-'.uniqid();
+        $inquiryChecksum = sha1($nomorPembayaran.$this->secretKey.$tglTransaksi);
 
         $inquiryPayload = [
             'action' => 'inquiry',
             'kodeBank' => 'BTNS',
             'kodeBiller' => '31310',
-            'kodeChannel' => 'MBANK',
+            'kodeChannel' => '6017',
             'kodeTerminal' => 'ATM_SOLO_01',
             'nomorPembayaran' => $nomorPembayaran,
+            'totalNominal' => '0',
             'tanggalTransaksi' => $tglTransaksi,
             'idTransaksi' => $idTransaksiInquiry,
             'checksum' => $inquiryChecksum,
@@ -158,13 +337,26 @@ class H2hBankNativeTest extends TestCase
                 'rc' => '00',
                 'msg' => 'Inquiry Success',
                 'nomorPembayaran' => $nomorPembayaran,
-                'totalNominal' => (string) $nominalTagihan,
-                'apiBank' => 'BTNS',
-            ]);
+                'totalNominal' => (string) ($nominalTagihan + 2750),
+            ])
+            ->assertJsonStructure([
+                'rc', 'msg', 'nomorPembayaran', 'idPelanggan', 'idTagihan', 'nama',
+                'informasi' => [['label_key', 'label_value']],
+                'rincian' => [['kode_rincian', 'nominal']],
+                'totalNominal',
+            ])
+            ->assertJsonPath('data.rc', '00')
+            ->assertJsonPath('status', 'success');
 
         $inquiryData = $inquiryRes->json();
         $idTagihan = $inquiryData['idTagihan'];
         $this->assertNotEmpty($idTagihan);
+        $this->assertDatabaseHas('sikeu_tagihan_mahasiswa', [
+            'id' => $tagihan->id,
+            'h2h_base_amount' => $nominalTagihan,
+            'h2h_admin_fee' => 2750,
+        ]);
+        PaymentGatewayConfig::where('gateway_name', PaymentGatewayConfig::H2H)->update(['va_fee' => 9000]);
 
         // Verifikasi row tersimpan di sikeu_h2h_inquiries
         $this->assertDatabaseHas('sikeu_h2h_inquiries', [
@@ -173,25 +365,36 @@ class H2hBankNativeTest extends TestCase
         ]);
 
         // 4. Test PAYMENT
-        $tglPayment = '2026-11-10 10:17:00';
-        $idTransaksiPayment = 'PAY-' . uniqid();
-        $nomorJurnal = 'JRN-BTNS-' . uniqid();
-        $paymentChecksum = sha1($nomorPembayaran . $this->secretKey . $tglPayment . (string) $nominalTagihan . $nomorJurnal);
+        $tglPayment = '20261110101700';
+        $idTransaksiPayment = 'PAY-'.uniqid();
+        $nomorJurnal = 'JRN-BTNS-'.uniqid();
+        $grossAmount = $nominalTagihan + 2750;
+        $paymentChecksum = sha1($nomorPembayaran.$this->secretKey.$tglPayment.(string) $grossAmount.$nomorJurnal);
 
         $paymentPayload = [
             'action' => 'payment',
             'kodeBank' => 'BTNS',
             'kodeBiller' => '31310',
-            'kodeChannel' => 'MBANK',
+            'kodeChannel' => '6017',
             'kodeTerminal' => 'ATM_SOLO_01',
             'nomorPembayaran' => $nomorPembayaran,
             'tanggalTransaksi' => $tglPayment,
             'idTransaksi' => $idTransaksiPayment,
             'idTagihan' => $idTagihan,
-            'totalNominal' => (string) $nominalTagihan,
+            'totalNominal' => (string) $grossAmount,
             'nomorJurnalPembukuan' => $nomorJurnal,
             'checksum' => $paymentChecksum,
         ];
+
+        $wrongAmountPayload = $paymentPayload;
+        $wrongAmountPayload['totalNominal'] = (string) $nominalTagihan;
+        $wrongAmountPayload['checksum'] = sha1(
+            $nomorPembayaran.$this->secretKey.$tglPayment.$wrongAmountPayload['totalNominal'].$nomorJurnal
+        );
+        $this->postJson('/api/v1/h2h/btns', $wrongAmountPayload)
+            ->assertStatus(400)
+            ->assertJson(['rc' => '13']);
+        $this->assertDatabaseMissing('sikeu_pembayaran', ['kode_transaksi' => $nomorJurnal]);
 
         $paymentRes = $this->postJson('/api/v1/h2h/btns', $paymentPayload);
 
@@ -199,8 +402,10 @@ class H2hBankNativeTest extends TestCase
             ->assertJson([
                 'rc' => '00',
                 'msg' => 'Payment Success',
-                'totalNominal' => (string) $nominalTagihan,
-            ]);
+                'totalNominal' => (string) $grossAmount,
+            ])
+            ->assertJsonPath('data.rc', '00')
+            ->assertJsonPath('status', 'success');
 
         // Verifikasi tagihan LUNAS
         $tagihanFresh = $tagihan->fresh();
@@ -212,7 +417,14 @@ class H2hBankNativeTest extends TestCase
             'tagihan_id' => $tagihan->id,
             'kode_transaksi' => $nomorJurnal,
             'channel_bayar' => 'VA_BSN',
+            'jumlah_bayar' => $nominalTagihan,
+            'fee_amount' => 2750,
             'status' => 'success',
+        ]);
+        $paymentId = (int) Pembayaran::where('kode_transaksi', $nomorJurnal)->value('id');
+        $this->assertDatabaseHas('sikeu_jurnal_umum', [
+            'jenis_sumber' => 'pembayaran_mahasiswa',
+            'referensi_id' => $paymentId,
         ]);
 
         // Verifikasi saldo kas bertambah
@@ -225,21 +437,34 @@ class H2hBankNativeTest extends TestCase
         $this->assertEquals(1, Pembayaran::where('kode_transaksi', $nomorJurnal)->count());
 
         // 6. Test REVERSAL
-        $tglReversal = '2026-11-10 10:20:00';
-        $idTransaksiRev = 'REV-' . uniqid();
-        $reversalChecksum = sha1($nomorPembayaran . $this->secretKey . $tglReversal . (string) $nominalTagihan . $nomorJurnal);
+        $tglReversal = '20261110102000';
+        $idTransaksiRev = 'REV-'.uniqid();
+        $reversalChecksum = sha1($nomorPembayaran.$this->secretKey.$tglReversal.(string) $grossAmount.$nomorJurnal);
 
         $reversalPayload = [
             'action' => 'reversal',
             'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => '6017',
+            'kodeTerminal' => 'ATM_SOLO_01',
             'nomorPembayaran' => $nomorPembayaran,
             'tanggalTransaksi' => $tglReversal,
             'tanggalTransaksiAsal' => $tglPayment,
             'idTransaksi' => $idTransaksiRev,
-            'totalNominal' => (string) $nominalTagihan,
+            'idTagihan' => $idTagihan,
+            'totalNominal' => (string) $grossAmount,
             'nomorJurnalPembukuan' => $nomorJurnal,
             'checksum' => $reversalChecksum,
         ];
+
+        $wrongOriginDatePayload = $reversalPayload;
+        $wrongOriginDatePayload['tanggalTransaksiAsal'] = '20261110100459';
+        $this->postJson('/api/v1/h2h/btns', $wrongOriginDatePayload)
+            ->assertStatus(400)
+            ->assertJson(['rc' => '12']);
+        $this->assertDatabaseMissing('sikeu_h2h_reversals', [
+            'nomor_jurnal_pembukuan' => $nomorJurnal,
+        ]);
 
         $reversalRes = $this->postJson('/api/v1/h2h/btns', $reversalPayload);
 
@@ -247,7 +472,15 @@ class H2hBankNativeTest extends TestCase
             ->assertJson([
                 'rc' => '00',
                 'msg' => 'Reversal Success',
-            ]);
+            ])
+            ->assertJsonStructure([
+                'rc', 'msg', 'nomorPembayaran', 'idPelanggan', 'idTagihan', 'nama',
+                'informasi' => [['label_key', 'label_value']],
+                'rincian' => [['kode_rincian', 'nominal']],
+                'totalNominal',
+            ])
+            ->assertJsonPath('data.rc', '00')
+            ->assertJsonPath('status', 'success');
 
         // Tagihan kembali belum lunas setelah reversal
         $tagihanAfterRev = $tagihan->fresh();
@@ -262,6 +495,13 @@ class H2hBankNativeTest extends TestCase
         $this->assertDatabaseHas('sikeu_h2h_reversals', [
             'nomor_jurnal_pembukuan' => $nomorJurnal,
         ]);
+        $this->assertDatabaseHas('sikeu_jurnal_umum', [
+            'jenis_sumber' => 'penyesuaian',
+            'referensi_id' => $paymentId,
+        ]);
+        $this->postJson('/api/v1/h2h/btns', $reversalPayload)
+            ->assertStatus(400)
+            ->assertJson(['rc' => '94']);
     }
 
     public function test_xendit_and_h2h_coexist_in_same_database_and_tables(): void
@@ -278,6 +518,7 @@ class H2hBankNativeTest extends TestCase
                 'status' => 1,
             ]
         );
+        $unitKasH2h->update(['akun_keuangan_id' => AkunKeuangan::where('kode_akun', JurnalSikeuService::AKUN_KAS_BANK)->value('id')]);
 
         $unitKasXendit = UnitKas::firstOrCreate(
             ['kanal' => 'xendit'],
@@ -290,25 +531,31 @@ class H2hBankNativeTest extends TestCase
                 'status' => 1,
             ]
         );
+        $unitKasXendit->update(['akun_keuangan_id' => AkunKeuangan::where('kode_akun', JurnalSikeuService::AKUN_KAS_BANK)->value('id')]);
 
         // 2. Tagihan 1: Dibayar via H2H BTNS
         $tagihanH2h = TagihanMahasiswa::create([
-            'nomor_tagihan' => 'TAG-H2H-' . uniqid(),
+            'nomor_tagihan' => 'TAG-H2H-'.uniqid(),
             'total_tagihan' => 2000000,
             'total_bayar' => 0,
             'status' => 'belum_bayar',
             'h2h_custid' => '13202199001',
             'h2h_id_tagihan' => '2026111001',
+            'h2h_base_amount' => 2000000,
+            'h2h_admin_fee' => 0,
             'source_system' => 'SIAKAD',
         ]);
 
-        $tgl = '2026-11-10 11:00:00';
-        $jurnalH2h = 'JRN-H2H-' . uniqid();
-        $checksum = sha1('13202199001' . $this->secretKey . $tgl . '2000000' . $jurnalH2h);
+        $tgl = '20261110110000';
+        $jurnalH2h = 'JRN-H2H-'.uniqid();
+        $checksum = sha1('13202199001'.$this->secretKey.$tgl.'2000000'.$jurnalH2h);
 
         $this->postJson('/api/v1/h2h/btns', [
             'action' => 'payment',
             'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => '6017',
+            'kodeTerminal' => 'ATM_SOLO_01',
             'nomorPembayaran' => '13202199001',
             'tanggalTransaksi' => $tgl,
             'idTransaksi' => 'PAY-H2H-1',
@@ -320,32 +567,32 @@ class H2hBankNativeTest extends TestCase
 
         // 3. Tagihan 2: Terbit VA Xendit dan dibayar via Callback VA
         $tagihanXendit = TagihanMahasiswa::create([
-            'nomor_tagihan' => 'TAG-XND-' . uniqid(),
+            'nomor_tagihan' => 'TAG-XND-'.uniqid(),
             'total_tagihan' => 3000000,
             'total_bayar' => 0,
             'status' => 'belum_bayar',
             'source_system' => 'SIAKAD',
         ]);
 
-        $vaXendit = \App\Models\Sikeu\VirtualAccount::create([
+        $vaXendit = VirtualAccount::create([
             'tagihan_id' => $tagihanXendit->id,
-            'va_number' => '8808' . rand(10000000, 99999999),
+            'va_number' => '8808'.rand(10000000, 99999999),
             'bank_kode' => 'BRI',
             'bank_nama' => 'Bank BRI',
             'nominal' => 3000000,
             'status' => 'aktif',
-            'xendit_va_id' => 'va_xnd_' . uniqid(),
+            'xendit_va_id' => 'va_xnd_'.uniqid(),
         ]);
 
         // Simulasikan Callback VA Paid
         $this->postJson('/api/v1/sikeu/callback/va-paid', [
             'va_number' => $vaXendit->va_number,
-            'order_id' => 'XND-PAY-' . uniqid(),
+            'order_id' => 'XND-PAY-'.uniqid(),
             'channel' => 'VA_XENDIT_BRI',
             'nominal' => 3000000,
             'bank_kode' => 'BRI',
             'status' => 'settlement',
-        ])->assertStatus(200)->assertJson(['status' => 'success']);
+        ], ['x-callback-token' => $this->secretKey])->assertStatus(200)->assertJson(['status' => 'success']);
 
         // 4. Verifikasi kedua pembayaran tersimpan di tabel yang sama (sikeu_pembayaran)
         $this->assertDatabaseHas('sikeu_pembayaran', [

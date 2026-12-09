@@ -14,14 +14,6 @@ class CbtUjian extends Model
 {
     use SoftDeletes;
 
-    public const MODE_SEMUA_PENDAFTAR = 'semua_pendaftar';
-    public const MODE_TERPILIH = 'terpilih';
-
-    public const MODE_PESERTA = [
-        self::MODE_SEMUA_PENDAFTAR,
-        self::MODE_TERPILIH,
-    ];
-
     public const STATUS_DRAFT = 'draft';
     public const STATUS_AKTIF = 'aktif';
     public const STATUS_DITUTUP = 'ditutup';
@@ -49,7 +41,6 @@ class CbtUjian extends Model
         'acak_soal',
         'acak_opsi',
         'tampilkan_hasil_ke_peserta',
-        'mode_peserta',
         'syarat_status_pendaftaran',
         'wajib_lunas_pendaftaran',
         'nilai_ambang_lulus',
@@ -70,6 +61,26 @@ class CbtUjian extends Model
         'nilai_ambang_lulus' => 'decimal:2',
         'nilai_ambang_beasiswa' => 'decimal:2',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (CbtUjian $ujian) {
+            if (! $ujian->kode_akses) {
+                do {
+                    $kode = self::acakKodeAkses();
+                } while (self::withTrashed()->where('kode_akses', $kode)->exists());
+                $ujian->kode_akses = $kode;
+            }
+        });
+    }
+
+    /** Tanpa 0/O dan 1/I agar mudah didiktekan dan diketik ulang. */
+    private static function acakKodeAkses(): string
+    {
+        $huruf = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+        return implode('', array_map(fn () => $huruf[random_int(0, strlen($huruf) - 1)], range(1, 6)));
+    }
 
     public function gelombang(): BelongsTo
     {
@@ -94,6 +105,12 @@ class CbtUjian extends Model
     public function ujianSoal(): HasMany
     {
         return $this->hasMany(CbtUjianSoal::class, 'cbt_ujian_id')->orderBy('urutan')->orderBy('id');
+    }
+
+    public function batches(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(CbtBatch::class, 'spmb_cbt_ujian_batch', 'cbt_ujian_id', 'cbt_batch_id')
+            ->orderByPivot('urutan');
     }
 
     public function peserta(): HasMany

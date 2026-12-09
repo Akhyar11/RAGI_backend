@@ -3,48 +3,140 @@
 namespace App\Http\Requests\Sikeu;
 
 use App\Models\Sikeu\PaymentGatewayConfig;
+use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Support\Facades\Log;
 
 class H2hBankRequest extends FormRequest
 {
-    /**
-     * Otorisasi request H2H Bank:
-     * Request wajib membawa API token bank yang valid (Bearer token atau header sopingi-btns).
-     */
+    private string $authorizationFailureCode = '30';
+
     public function authorize(): bool
     {
-        $expectedToken = $this->resolveExpectedToken();
-
-        if (empty($expectedToken)) {
-            $expectedToken = app()->environment(['local', 'testing']) ? 'test-btns-token' : null;
+        $action = strtolower((string) $this->input('action'));
+        if ($this->input('kodeBank') !== 'BTNS' || ! in_array($action, ['inquiry', 'payment', 'reversal'], true)) {
+            return true;
         }
 
-        $bearerToken = $this->bearerToken();
-        $customHeader = $this->header('sopingi-btns');
-        $provided = $bearerToken ?: $customHeader;
+        $checksumFields = ['nomorPembayaran', 'tanggalTransaksi', 'checksum'];
+        if ($action !== 'inquiry') {
+            $checksumFields[] = 'totalNominal';
+            $checksumFields[] = 'nomorJurnalPembukuan';
+        }
+        foreach ($checksumFields as $field) {
+            $value = $this->input($field);
+            if (! is_scalar($value) || (string) $value === '') {
+                return true;
+            }
+        }
 
-        return !empty($expectedToken) && !empty($provided) && hash_equals($expectedToken, (string) $provided);
+        $secret = $this->resolveSecretKey();
+        if ($secret === null) {
+            $this->authorizationFailureCode = '91';
+
+            return false;
+        }
+
+        $nomorPembayaran = (string) $this->input('nomorPembayaran');
+        $tanggalTransaksi = (string) $this->input('tanggalTransaksi');
+        $expectedChecksum = $action === 'inquiry'
+            ? sha1($nomorPembayaran.$secret.$tanggalTransaksi)
+            : sha1(
+                $nomorPembayaran
+                .$secret
+                .$tanggalTransaksi
+                .(string) $this->input('totalNominal')
+                .(string) $this->input('nomorJurnalPembukuan')
+            );
+
+        if (! hash_equals($expectedChecksum, (string) $this->input('checksum'))) {
+            Log::warning('H2H BTNS checksum invalid', [
+                'action' => $action,
+                'id_transaksi' => $this->input('idTransaksi'),
+            ]);
+
+            return false;
+        }
+
+        return true;
     }
 
-    protected function failedAuthorization()
+    protected function failedAuthorization(): void
     {
-        throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+        $message = $this->authorizationFailureCode === '91'
+            ? 'Secret key BTN Syariah belum dikonfigurasi'
+            : 'Checksum invalid';
+
+        throw new HttpResponseException(response()->json([
             'status' => 'error',
-            'message' => 'API Token Bank Tidak Valid atau Tidak Ditemukan',
-            'rc' => '401',
-            'msg' => 'API Token Bank Tidak Valid atau Tidak Ditemukan',
-        ], 401));
+            'message' => $message,
+            'rc' => $this->authorizationFailureCode,
+            'msg' => $message,
+        ], $this->authorizationFailureCode === '91' ? 500 : 400));
     }
 
     public function rules(): array
     {
-        return [
+        $rules = [
             'action' => 'required|string|in:inquiry,payment,reversal,INQUIRY,PAYMENT,REVERSAL',
             'kodeBank' => 'required|string',
-            'nomorPembayaran' => 'required|string',
-            'tanggalTransaksi' => 'required|string',
-            'checksum' => 'required|string',
+            'nomorPembayaran' => 'required|string|max:40',
+            'tanggalTransaksi' => ['required', 'string', 'regex:/^\d{14}$/'],
+            'idTransaksi' => 'required|string|max:100',
+            'checksum' => ['required', 'string', 'size:40', 'regex:/^[a-fA-F0-9]{40}$/'],
         ];
+
+        $action = strtolower((string) $this->input('action'));
+        if (in_array($action, ['inquiry', 'payment', 'reversal'], true)) {
+            $rules += [
+                'kodeBiller' => 'required|string',
+                'kodeChannel' => 'required|numeric',
+                'kodeTerminal' => 'required|string',
+            ];
+        }
+
+        if ($action === 'inquiry') {
+            $rules['totalNominal'] = ['required', 'numeric', 'min:0', 'regex:/^\d+$/'];
+        } elseif (in_array($action, ['payment', 'reversal'], true)) {
+            $rules += [
+                'idTagihan' => 'required|string|max:30',
+                'totalNominal' => ['required', 'numeric', 'gt:0', 'regex:/^\d+$/'],
+                'nomorJurnalPembukuan' => 'required|string|max:100',
+            ];
+        }
+
+        if ($action === 'reversal') {
+            $rules['tanggalTransaksiAsal'] = ['required', 'string', 'regex:/^\d{14}$/'];
+        }
+
+        return $rules;
+    }
+
+    protected function failedValidation(Validator $validator)
+    {
+        throw new HttpResponseException(response()->json([
+            'status' => 'error',
+            'message' => 'Salah format message',
+            'errors' => $validator->errors(),
+            'rc' => '30',
+            'msg' => 'Salah format message',
+        ], 422));
+    }
+
+    private function resolveSecretKey(): ?string
+    {
+        $config = PaymentGatewayConfig::where('gateway_name', PaymentGatewayConfig::H2H)->first();
+        if ($config && $config->webhook_token_encrypted) {
+            return (string) $config->webhook_token_encrypted;
+        }
+
+        $secret = config('services.sikeu.btns_secret_key');
+        if ($secret) {
+            return (string) $secret;
+        }
+
+        return app()->environment(['local', 'testing']) ? 'test-btns-secret-key' : null;
     }
 
     public function messages(): array
@@ -56,19 +148,5 @@ class H2hBankRequest extends FormRequest
             'tanggalTransaksi.required' => 'Field tanggalTransaksi wajib diisi.',
             'checksum.required' => 'Field checksum wajib diisi.',
         ];
-    }
-
-    protected function resolveExpectedToken(): ?string
-    {
-        try {
-            $config = PaymentGatewayConfig::where('gateway_name', 'bsn_h2h')->first();
-            if ($config && !empty($config->api_key_encrypted)) {
-                return (string) $config->api_key_encrypted;
-            }
-        } catch (\Throwable $e) {
-            // ignore
-        }
-
-        return config('services.sikeu.btns_api_token');
     }
 }

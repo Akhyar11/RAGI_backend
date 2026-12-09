@@ -399,15 +399,19 @@ class SpmbPaymentChannelsTest extends TestCase
     public function test_h2h_checkout_issues_real_billing_and_reuses_it(): void
     {
         $h2h = $this->gateway(PaymentGatewayConfig::H2H);
-        $h2h->update(['base_url' => 'https://bridge.example.test']);
+        $h2h->update([
+            'base_url' => 'https://bridge.example.test',
+            'va_fee' => 1500,
+            'charge_fee_to_payer' => true,
+        ]);
         $bill = $this->issue([$this->detail($h2h, 100000)])['tagihan'];
         Http::fake(['bridge.example.test/sikeu/billing' => Http::response(['rc' => 'OK', 'data' => ['id' => 991, 'id_tagihan' => 'bridge-991']], 200)]);
         $this->postJson('/api/spmb/pembayaran/'.$bill->id.'/checkout')->assertOk()->assertJsonPath('data.method', 'h2h')
-            ->assertJsonPath('data.custid', $this->application->no_pendaftaran)->assertJsonPath('data.total_bridge', 101500);
+            ->assertJsonPath('data.custid', $this->application->no_pendaftaran)->assertJsonPath('data.total_bridge', 101665);
         $this->postJson('/api/spmb/pembayaran/'.$bill->id.'/checkout')->assertOk()->assertJsonPath('data.reused', true);
         Http::assertSentCount(1);
         $this->assertDatabaseHas('sikeu_tagihan_mahasiswa', ['id' => $bill->id, 'h2h_billing_id' => 991]);
-        $row = (object) ['id' => 991, 'total_nominal' => 101500, 'tanggal_transaksi' => now()->toDateTimeString(), 'id_transaksi' => 'H2H-PAY-991'];
+        $row = (object) ['id' => 991, 'total_nominal' => 101665, 'tanggal_transaksi' => now()->toDateTimeString(), 'id_transaksi' => 'H2H-PAY-991'];
         (new \ReflectionMethod(BsnH2hService::class, 'terapkanPembayaran'))->invoke(null, $bill->fresh(), $row);
         $this->assertSame('lunas', $this->application->fresh()->status_pembayaran);
         $this->assertEquals(100000, $bill->fresh()->total_bayar);

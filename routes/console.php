@@ -49,6 +49,9 @@ Schedule::command('sikeu:sync-h2h')->everyFiveMinutes()->withoutOverlapping();
 // Tutup otomatis sesi presensi LMS yang jendela waktunya sudah lewat
 Schedule::command('lms:tutup-presensi-otomatis')->everyFiveMinutes()->withoutOverlapping();
 
+// Tutup dan nilai sesi CBT SPMB yang melewati batas waktu
+Schedule::command('spmb:tutup-cbt-kadaluarsa')->everyFiveMinutes()->withoutOverlapping();
+
 // Pengingat deadline tugas & kuis ke mahasiswa (notifikasi in-app LMS)
 Schedule::command('lms:notifikasi-deadline')->dailyAt('07:00')->withoutOverlapping();
 

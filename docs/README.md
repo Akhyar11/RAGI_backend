@@ -59,6 +59,7 @@
 | MasterSekolahController | Master sekolah asal hasil Create pada form pendaftaran (cari & tambah, idempoten) | [docs/api/SPMB/MasterSekolahController.md](api/SPMB/MasterSekolahController.md) |
 | BerkasRequirementController | Persyaratan berkas per jalur masuk; tambah satu atau banyak sekaligus (jalur × label, satu baris per kombinasi) | [docs/api/SPMB/BerkasRequirementController.md](api/SPMB/BerkasRequirementController.md) |
 | SpmbCbtController | Manajemen Bank Soal CBT, Periode Ujian per Gelombang/Jalur/Prodi, Portal & Runner Calon Mahasiswa, serta Rekap & Evaluasi Kelayakan Beasiswa | [docs/api/SPMB/SpmbCbtController.md](api/SPMB/SpmbCbtController.md) |
+| SpmbCbtBatchController | Batch (paket) soal CBT dan pemilihannya pada periode ujian | [docs/api/SPMB/SpmbCbtBatchController.md](api/SPMB/SpmbCbtBatchController.md) |
 
 ---
 

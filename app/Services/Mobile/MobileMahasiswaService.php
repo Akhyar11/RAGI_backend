@@ -20,6 +20,7 @@ use App\Models\Sikeu\TagihanMahasiswa;
 use App\Services\Siakad\ForumService;
 use App\Services\Siakad\LmsService;
 use App\Services\Siakad\QuizService;
+use App\Services\Sikeu\BsnH2hService;
 use App\Services\Storage\FileStorageService;
 use Illuminate\Auth\Access\AuthorizationException;
 
@@ -685,12 +686,28 @@ class MobileMahasiswaService
             $query->where('status', $status);
         }
 
-        $items = $query->orderByDesc('id')->get()->map(function (TagihanMahasiswa $t) {
+        $tagihans = $query->orderByDesc('id')->get();
+        $pendingVerificationIds = Pembayaran::query()
+            ->whereIn('tagihan_id', $tagihans->pluck('id'))
+            ->where('status', 'pending')
+            ->whereNotNull('bukti_bayar_path')
+            ->pluck('tagihan_id')
+            ->flip();
+
+        $items = $tagihans->map(function (TagihanMahasiswa $t) use ($pendingVerificationIds) {
             $sisa = max(0, ($t->total_tagihan + $t->total_denda - $t->total_potongan) - $t->total_bayar);
+            $menungguApproval = $t->status === 'pending_approval'
+                || ($t->requires_approval && $t->status_approval !== 'approved');
+            $pendingVerification = $pendingVerificationIds->has($t->id);
+            $h2hBaseAmount = $t->h2h_billing_id ? (float) ($t->h2h_base_amount ?? $sisa) : null;
+            $h2hAdminFee = $t->h2h_billing_id
+                ? (float) ($t->h2h_admin_fee ?? BsnH2hService::VA_FEE)
+                : null;
 
             return [
                 'id' => $t->id,
                 'nomor_tagihan' => $t->nomor_tagihan,
+                'source_system' => $t->source_system,
                 'tahun_akademik_id' => $t->tahun_akademik_id,
                 'catatan' => $t->catatan_approval,
                 'total_tagihan' => (float) $t->total_tagihan,
@@ -699,6 +716,17 @@ class MobileMahasiswaService
                 'total_bayar' => (float) $t->total_bayar,
                 'sisa_bayar' => (float) $sisa,
                 'status' => $t->status,
+                'requires_approval' => (bool) $t->requires_approval,
+                'status_approval' => $t->status_approval,
+                'can_pay' => $sisa > 0 && ! $menungguApproval && ! $pendingVerification,
+                'h2h_billing_id' => $t->h2h_billing_id,
+                'h2h_id_tagihan' => $t->h2h_id_tagihan,
+                'h2h_custid' => $t->h2h_custid,
+                'h2h_base_amount' => $h2hBaseAmount,
+                'h2h_admin_fee' => $h2hAdminFee,
+                'h2h_total_bridge' => $h2hBaseAmount !== null && $h2hAdminFee !== null
+                    ? $h2hBaseAmount + $h2hAdminFee
+                    : null,
                 'jatuh_tempo' => $t->jatuh_tempo ? (is_object($t->jatuh_tempo) ? $t->jatuh_tempo->format('Y-m-d') : (string) $t->jatuh_tempo) : null,
                 'virtual_account' => $t->virtualAccount ? [
                     'va_number' => $t->virtualAccount->va_number,

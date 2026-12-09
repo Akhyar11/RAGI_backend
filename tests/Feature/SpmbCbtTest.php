@@ -17,7 +17,12 @@ use App\Models\Spmb\GelombangPenerimaan;
 use App\Models\Spmb\JalurMasuk;
 use App\Models\Spmb\PendaftaranCalonMhs;
 use App\Models\User;
+use Illuminate\Database\QueryException;
+use App\Models\Spmb\CbtSoalOpsi;
+use App\Models\Spmb\CbtJawaban;
+use App\Services\Spmb\SpmbCbtRunnerService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Laravel\Passport\Passport;
 use Tests\TestCase;
 
@@ -180,7 +185,6 @@ class SpmbCbtTest extends TestCase
         $this->postJson('/api/spmb/cbt/ujian', [
             'judul' => 'CBT Status Tidak Valid',
             'durasi_menit' => 60,
-            'mode_peserta' => CbtUjian::MODE_SEMUA_PENDAFTAR,
             'syarat_status_pendaftaran' => 'super_admin',
         ])
             ->assertStatus(422)
@@ -193,7 +197,6 @@ class SpmbCbtTest extends TestCase
             'kode_ujian' => 'CBT-TEST-01',
             'judul' => 'CBT Uji Coba',
             'durasi_menit' => 60,
-            'mode_peserta' => CbtUjian::MODE_SEMUA_PENDAFTAR,
             'status' => CbtUjian::STATUS_AKTIF,
         ]);
 
@@ -205,198 +208,12 @@ class SpmbCbtTest extends TestCase
             ->assertStatus(403);
     }
 
-    public function test_candidate_list_filters_attempts_across_periods_and_enforces_exam_scope(): void
-    {
-        $ujianLama = CbtUjian::create([
-            'kode_ujian' => 'CBT-OLD-01',
-            'judul' => 'CBT Periode Sebelumnya',
-            'durasi_menit' => 60,
-            'mode_peserta' => CbtUjian::MODE_SEMUA_PENDAFTAR,
-            'status' => CbtUjian::STATUS_DITUTUP,
-        ]);
-        $ujian = CbtUjian::create([
-            'kode_ujian' => 'CBT-SCOPE-01',
-            'judul' => 'CBT Sesuai Scope',
-            'gelombang_id' => $this->gelombang->id,
-            'jalur_masuk_id' => $this->jalur->id,
-            'program_studi_id' => $this->prodi->id,
-            'durasi_menit' => 60,
-            'mode_peserta' => CbtUjian::MODE_TERPILIH,
-            'status' => CbtUjian::STATUS_AKTIF,
-        ]);
-        CbtAttempt::create([
-            'cbt_ujian_id' => $ujianLama->id,
-            'pendaftaran_id' => $this->pendaftaranA->id,
-            'user_id' => $this->camabaA->id,
-            'started_at' => now()->subDay(),
-            'status' => CbtAttempt::STATUS_SELESAI,
-        ]);
-        CbtPeserta::create([
-            'cbt_ujian_id' => $ujian->id,
-            'pendaftaran_id' => $this->pendaftaranA->id,
-            'status_undangan' => CbtPeserta::STATUS_DIUNDANG,
-            'ditugaskan_oleh' => $this->adminSpmb->id,
-        ]);
-
-        $prodiLain = ProgramStudi::create([
-            'kode_prodi' => 'TI-CBT',
-            'nama' => 'Teknik Informatika CBT',
-            'jenjang' => 'S1',
-        ]);
-        $pendaftarLuarScope = PendaftaranCalonMhs::create([
-            'user_id' => $this->camabaB->id,
-            'gelombang_id' => $this->gelombang->id,
-            'jalur_masuk_id' => $this->jalur->id,
-            'program_studi_id' => $prodiLain->id,
-            'no_pendaftaran' => 'PMB-2026-0999',
-            'nama_lengkap' => 'Calon Mahasiswa Di Luar Prodi',
-            'status' => PendaftaranCalonMhs::STATUS_VERIFIED,
-            'status_pembayaran' => PendaftaranCalonMhs::STATUS_PEMBAYARAN_LUNAS,
-        ]);
-        $jalurLain = JalurMasuk::create([
-            'kode' => 'PREST-CBT',
-            'nama' => 'Jalur Prestasi CBT',
-            'is_active' => true,
-        ]);
-        PendaftaranCalonMhs::create([
-            'user_id' => $this->camabaB->id,
-            'gelombang_id' => $this->gelombang->id,
-            'jalur_masuk_id' => $jalurLain->id,
-            'program_studi_id' => $this->prodi->id,
-            'no_pendaftaran' => 'PMB-2026-0998',
-            'nama_lengkap' => 'Calon Mahasiswa Di Luar Jalur',
-            'status' => PendaftaranCalonMhs::STATUS_VERIFIED,
-            'status_pembayaran' => PendaftaranCalonMhs::STATUS_PEMBAYARAN_LUNAS,
-        ]);
-        $gelombangLain = GelombangPenerimaan::create([
-            'jalur_masuk_id' => $this->jalur->id,
-            'nama' => 'Gelombang 2 CBT',
-            'tanggal_buka' => '01-01',
-            'tanggal_tutup' => '12-31',
-            'kuota_total' => 100,
-            'status' => GelombangPenerimaan::STATUS_AKTIF,
-        ]);
-        PendaftaranCalonMhs::create([
-            'user_id' => $this->camabaB->id,
-            'gelombang_id' => $gelombangLain->id,
-            'jalur_masuk_id' => $this->jalur->id,
-            'program_studi_id' => $this->prodi->id,
-            'no_pendaftaran' => 'PMB-2026-0997',
-            'nama_lengkap' => 'Calon Mahasiswa Di Luar Gelombang',
-            'status' => PendaftaranCalonMhs::STATUS_VERIFIED,
-            'status_pembayaran' => PendaftaranCalonMhs::STATUS_PEMBAYARAN_LUNAS,
-        ]);
-
-        Passport::actingAs($this->readerUser);
-        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?has_attempt=1")
-            ->assertStatus(200)
-            ->assertJsonStructure([
-                'status',
-                'message',
-                'data' => [
-                    ['id', 'no_pendaftaran', 'nama_lengkap', 'has_attempt', 'is_invited'],
-                ],
-                'meta' => ['current_page', 'per_page', 'total', 'last_page', 'from', 'to'],
-                'filters' => ['search', 'has_attempt', 'is_invited', 'status', 'sort_by', 'sort_order'],
-            ])
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $this->pendaftaranA->id)
-            ->assertJsonPath('data.0.has_attempt', true)
-            ->assertJsonPath('data.0.is_invited', true);
-
-        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?has_attempt=0&per_page=1")
-            ->assertStatus(200)
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $this->pendaftaranB->id)
-            ->assertJsonPath('data.0.has_attempt', false)
-            ->assertJsonPath('data.0.is_invited', false)
-            ->assertJsonPath('meta.total', 1)
-            ->assertJsonPath('meta.per_page', 1);
-
-        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?is_invited=1")
-            ->assertStatus(200)
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $this->pendaftaranA->id);
-
-        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?status=verified&is_invited=0")
-            ->assertStatus(200)
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $this->pendaftaranB->id);
-
-        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?per_page=1&page=2")
-            ->assertStatus(200)
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $this->pendaftaranB->id)
-            ->assertJsonPath('meta.total', 2)
-            ->assertJsonPath('meta.current_page', 2);
-
-        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?search=Di%20Luar%20Prodi")
-            ->assertStatus(200)
-            ->assertJsonCount(0, 'data');
-        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?search=Di%20Luar%20Jalur")
-            ->assertStatus(200)
-            ->assertJsonCount(0, 'data');
-        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?search=Di%20Luar%20Gelombang")
-            ->assertStatus(200)
-            ->assertJsonCount(0, 'data');
-
-        Passport::actingAs($this->adminSpmb);
-        $this->postJson("/api/spmb/cbt/ujian/{$ujian->id}/peserta", [
-            'pendaftaran_ids' => [$pendaftarLuarScope->id],
-        ])->assertStatus(422);
-        $this->assertDatabaseMissing('spmb_cbt_peserta', [
-            'cbt_ujian_id' => $ujian->id,
-            'pendaftaran_id' => $pendaftarLuarScope->id,
-        ]);
-    }
-
-    public function test_candidate_list_filters_by_gelombang_and_program_studi(): void
-    {
-        $gelombang = GelombangPenerimaan::create([
-            'jalur_masuk_id' => $this->jalur->id,
-            'nama' => 'Gelombang Filter CBT',
-            'tanggal_buka' => '01-01',
-            'tanggal_tutup' => '12-31',
-            'kuota_total' => 100,
-            'status' => GelombangPenerimaan::STATUS_AKTIF,
-        ]);
-        $programStudi = ProgramStudi::create([
-            'kode_prodi' => 'TIF-CBT',
-            'nama' => 'Teknik Informatika CBT',
-            'jenjang' => 'S1',
-        ]);
-        $pendaftaran = PendaftaranCalonMhs::create([
-            'user_id' => $this->camabaB->id,
-            'gelombang_id' => $gelombang->id,
-            'jalur_masuk_id' => $this->jalur->id,
-            'program_studi_id' => $programStudi->id,
-            'no_pendaftaran' => 'PMB-2026-FILTER',
-            'nama_lengkap' => 'Pendaftar Filter CBT',
-            'status' => PendaftaranCalonMhs::STATUS_VERIFIED,
-            'status_pembayaran' => PendaftaranCalonMhs::STATUS_PEMBAYARAN_LUNAS,
-        ]);
-        $ujian = CbtUjian::create([
-            'kode_ujian' => 'CBT-FILTER-01',
-            'judul' => 'CBT Filter Calon Peserta',
-            'durasi_menit' => 60,
-            'mode_peserta' => CbtUjian::MODE_SEMUA_PENDAFTAR,
-            'status' => CbtUjian::STATUS_AKTIF,
-        ]);
-
-        Passport::actingAs($this->readerUser);
-        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?gelombang_id={$gelombang->id}&program_studi_id={$programStudi->id}")
-            ->assertStatus(200)
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $pendaftaran->id);
-    }
-
     public function test_question_list_filters_by_period_status(): void
     {
         $ujian = CbtUjian::create([
             'kode_ujian' => 'CBT-PERIOD-FILTER',
             'judul' => 'CBT Filter Status Periode',
             'durasi_menit' => 60,
-            'mode_peserta' => CbtUjian::MODE_SEMUA_PENDAFTAR,
             'status' => CbtUjian::STATUS_AKTIF,
         ]);
         $soalAktif = CbtSoal::create([
@@ -451,15 +268,8 @@ class SpmbCbtTest extends TestCase
             'kode_ujian' => 'CBT-INVALID-FILTER',
             'judul' => 'CBT Filter Tidak Valid',
             'durasi_menit' => 60,
-            'mode_peserta' => CbtUjian::MODE_SEMUA_PENDAFTAR,
             'status' => CbtUjian::STATUS_AKTIF,
         ]);
-        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?gelombang_id=999999")
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['gelombang_id']);
-        $this->getJson("/api/spmb/cbt/ujian/{$ujian->id}/calon-peserta?program_studi_id=999999")
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['program_studi_id']);
 
         $this->getJson('/api/spmb/cbt/soal?cbt_ujian_id=999999')
             ->assertStatus(422)
@@ -527,7 +337,6 @@ class SpmbCbtTest extends TestCase
             'acak_soal' => false,
             'acak_opsi' => false,
             'tampilkan_hasil_ke_peserta' => true,
-            'mode_peserta' => CbtUjian::MODE_TERPILIH,
             'nilai_ambang_lulus' => 60,
             'nilai_ambang_beasiswa' => 85,
             'status' => CbtUjian::STATUS_AKTIF,
@@ -543,21 +352,23 @@ class SpmbCbtTest extends TestCase
             ],
         ])->assertStatus(200);
 
-        // 4. Undang hanya camabaA
-        $this->postJson("/api/spmb/cbt/ujian/{$ujianId}/peserta", [
-            'pendaftaran_ids' => [$this->pendaftaranA->id],
-            'catatan' => 'Kandidat Beasiswa',
-        ])->assertStatus(200);
+        // 4. Kode akses dibuat otomatis
+        $kode = (string) $ujianRes->json('data.kode_akses');
+        $this->assertMatchesRegularExpression('/^[A-HJ-NP-Z2-9]{6}$/', $kode);
 
-        // 5. camabaB tidak diundang -> ditolak 403
+        // 5. Tanpa kode: ujian tidak terlihat, tidak bisa dimulai, kode salah ditolak
         Passport::actingAs($this->camabaB);
         $this->getJson('/api/spmb/cbt/saya')
             ->assertStatus(200)
             ->assertJsonCount(0, 'data.ujian_list');
         $this->postJson("/api/spmb/cbt/saya/{$ujianId}/mulai")->assertStatus(403);
+        $this->postJson('/api/spmb/cbt/saya/gabung', ['kode_akses' => 'SALAH0'])
+            ->assertStatus(422)->assertJsonValidationErrors(['kode_akses']);
 
-        // 6. camabaA mulai ujian
+        // 6. camabaA memasukkan kode (huruf kecil tetap diterima) lalu mulai
         Passport::actingAs($this->camabaA);
+        $this->postJson('/api/spmb/cbt/saya/gabung', ['kode_akses' => strtolower($kode)])
+            ->assertStatus(200)->assertJsonPath('data.id', $ujianId);
         $this->getJson('/api/spmb/cbt/saya')
             ->assertStatus(200)
             ->assertJsonCount(1, 'data.ujian_list');
@@ -654,5 +465,279 @@ class SpmbCbtTest extends TestCase
             'action' => 'create',
             'table_name' => 'spmb_cbt_jawaban',
         ]);
+    }
+
+    /**
+     * @return array{0: int, 1: int, 2: array<int, int>, 3: int} ujianId, soalId, opsiIds, attemptId
+     */
+    private function siapkanAttemptBerjalan(): array
+    {
+        Passport::actingAs($this->adminSpmb);
+        $soal = $this->postJson('/api/spmb/cbt/soal', $this->payloadSoal())->assertStatus(201);
+        $soalId = (int) $soal->json('data.id');
+        $opsiIds = array_column($soal->json('data.opsi'), 'id');
+
+        $ujianId = (int) $this->postJson('/api/spmb/cbt/ujian', [
+            'judul' => 'CBT Integritas',
+            'durasi_menit' => 60,
+            'status' => CbtUjian::STATUS_AKTIF,
+        ])->assertStatus(201)->json('data.id');
+        $this->postJson("/api/spmb/cbt/ujian/{$ujianId}/soal/sync", [
+            'items' => [['cbt_soal_id' => $soalId]],
+        ])->assertStatus(200);
+
+        Passport::actingAs($this->camabaA);
+        $this->gabung($ujianId);
+        $attemptId = (int) $this->postJson("/api/spmb/cbt/saya/{$ujianId}/mulai")->assertStatus(200)->json('data.id');
+        $this->putJson("/api/spmb/cbt/attempt/{$attemptId}/autosave", [
+            'jawaban' => [['cbt_soal_id' => $soalId, 'opsi_dipilih_id' => $opsiIds[0]]],
+        ])->assertStatus(200);
+        Passport::actingAs($this->adminSpmb);
+
+        return [$ujianId, $soalId, $opsiIds, $attemptId];
+    }
+
+    private function gabung(int $ujianId): void
+    {
+        $this->postJson('/api/spmb/cbt/saya/gabung', ['kode_akses' => CbtUjian::findOrFail($ujianId)->kode_akses])
+            ->assertStatus(200);
+    }
+
+    private function payloadSoal(array $override = []): array
+    {
+        return array_merge([
+            'tipe_soal' => CbtSoal::TIPE_PILIHAN_GANDA,
+            'bobot' => 10,
+            'pertanyaan' => 'Berapa 1 + 1?',
+            'opsi' => [
+                ['teks' => '2', 'is_benar' => true],
+                ['teks' => '3', 'is_benar' => false],
+            ],
+        ], $override);
+    }
+
+    public function test_editing_typo_keeps_option_ids_and_selected_answers(): void
+    {
+        [, $soalId, $opsiIds, $attemptId] = $this->siapkanAttemptBerjalan();
+
+        $res = $this->putJson("/api/spmb/cbt/soal/{$soalId}", $this->payloadSoal([
+            'pertanyaan' => 'Berapakah 1 + 1?',
+            'opsi' => [
+                ['teks' => 'Dua', 'is_benar' => true],
+                ['teks' => 'Tiga', 'is_benar' => false],
+            ],
+        ]))->assertStatus(200);
+
+        $this->assertSame($opsiIds, array_column($res->json('data.opsi'), 'id'));
+        $this->assertDatabaseHas('spmb_cbt_jawaban', ['attempt_id' => $attemptId, 'opsi_dipilih_id' => $opsiIds[0]]);
+    }
+
+    public function test_scoring_changes_are_rejected_once_question_has_attempts(): void
+    {
+        [$ujianId, $soalId, $opsiIds] = $this->siapkanAttemptBerjalan();
+        $url = "/api/spmb/cbt/soal/{$soalId}";
+
+        $this->putJson($url, $this->payloadSoal(['bobot' => 20]))->assertStatus(422);
+        $this->putJson($url, $this->payloadSoal(['opsi' => [
+            ['teks' => '2', 'is_benar' => false],
+            ['teks' => '3', 'is_benar' => true],
+        ]]))->assertStatus(422);
+        $this->putJson($url, $this->payloadSoal(['opsi' => [
+            ['teks' => '3', 'is_benar' => true],
+            ['teks' => '2', 'is_benar' => false],
+        ]]))->assertStatus(422);
+        $this->postJson("{$url}/opsi", ['teks' => '4', 'is_benar' => false])->assertStatus(422);
+        $this->putJson("{$url}/opsi/{$opsiIds[1]}", ['teks' => '3', 'is_benar' => true])->assertStatus(422);
+        $this->deleteJson("{$url}/opsi/{$opsiIds[0]}")->assertStatus(422);
+
+        $sync = "/api/spmb/cbt/ujian/{$ujianId}/soal/sync";
+        $this->postJson($sync, ['items' => [['cbt_soal_id' => $soalId, 'bobot_override' => 25]]])->assertStatus(422);
+        $this->postJson($sync, ['items' => [['cbt_soal_id' => $soalId, 'is_active' => false]]])->assertStatus(422);
+        $this->postJson($sync, ['items' => [['cbt_soal_id' => $soalId, 'urutan' => 5]]])->assertStatus(200);
+
+        $this->assertDatabaseHas('spmb_cbt_soal', ['id' => $soalId, 'bobot' => 10]);
+        $this->assertDatabaseHas('spmb_cbt_soal_opsi', ['id' => $opsiIds[0], 'is_benar' => true, 'teks' => '2']);
+    }
+
+    public function test_unused_question_options_can_still_be_changed(): void
+    {
+        Passport::actingAs($this->adminSpmb);
+        $soalId = (int) $this->postJson('/api/spmb/cbt/soal', $this->payloadSoal())->json('data.id');
+
+        $this->putJson("/api/spmb/cbt/soal/{$soalId}", $this->payloadSoal(['bobot' => 20, 'opsi' => [
+            ['teks' => '3', 'is_benar' => false],
+            ['teks' => '2', 'is_benar' => true],
+            ['teks' => '4', 'is_benar' => false],
+        ]]))->assertStatus(200)->assertJsonCount(3, 'data.opsi');
+    }
+
+    public function test_command_closes_only_expired_attempts_and_scores_them(): void
+    {
+        [, , , $attemptId] = $this->siapkanAttemptBerjalan();
+
+        $this->artisan('spmb:tutup-cbt-kadaluarsa')->assertSuccessful();
+        $this->assertDatabaseHas('spmb_cbt_attempt', ['id' => $attemptId, 'status' => CbtAttempt::STATUS_BERLANGSUNG]);
+
+        $this->travel(3)->hours();
+        $this->artisan('spmb:tutup-cbt-kadaluarsa')->assertSuccessful();
+
+        $attempt = CbtAttempt::findOrFail($attemptId);
+        $this->assertSame(CbtAttempt::STATUS_KADALUARSA, $attempt->status);
+        $this->assertEquals(100.0, (float) $attempt->nilai_akhir);
+        $this->assertTrue($attempt->submitted_at->equalTo($attempt->deadline_at));
+    }
+
+    public function test_late_answers_are_accepted_only_within_grace_period(): void
+    {
+        config(['spmb.cbt_tenggang_detik' => 60]);
+        [, $soalId, $opsi, $attemptId] = $this->siapkanAttemptBerjalan();
+        $attempt = CbtAttempt::findOrFail($attemptId);
+        $runner = app(SpmbCbtRunnerService::class);
+        $kirim = fn () => $runner->autosaveAttempt((int) $attempt->user_id, $attemptId, [
+            ['cbt_soal_id' => $soalId, 'opsi_dipilih_id' => $opsi[0]],
+        ]);
+
+        $this->travelTo($attempt->deadline_at->copy()->addSeconds(30));
+        $this->assertSame(1, $kirim()['saved_count']);
+        $this->assertSame(0, $runner->tutupAttemptKadaluarsa());
+
+        $this->travelTo($attempt->deadline_at->copy()->addSeconds(61));
+        try {
+            $kirim();
+            $this->fail('Kiriman di luar masa tenggang harus ditolak.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('attempt', $e->errors());
+        }
+        $this->assertSame(CbtAttempt::STATUS_KADALUARSA, $attempt->fresh()->status);
+    }
+
+    public function test_annulled_question_gives_full_marks_and_rescores_finished_attempts(): void
+    {
+        [$ujianId, , , $attemptId] = $this->siapkanAttemptBerjalan();
+        CbtUjian::findOrFail($ujianId)->update(['nilai_ambang_lulus' => 60]);
+        $attempt = CbtAttempt::findOrFail($attemptId);
+        // Jawab salah agar efek anulir terlihat.
+        $salah = CbtSoalOpsi::where('is_benar', false)->firstOrFail();
+        CbtJawaban::where('attempt_id', $attemptId)->update(['opsi_dipilih_id' => $salah->id]);
+        app(SpmbCbtRunnerService::class)->finalizeAttempt($attempt);
+        $this->assertEquals(0.0, (float) $attempt->fresh()->nilai_akhir);
+        $this->assertSame(CbtAttempt::REKOMENDASI_MATRIKULASI, $attempt->fresh()->rekomendasi_hasil);
+
+        $url = "/api/spmb/cbt/ujian/{$ujianId}/soal/".CbtUjianSoal::where('cbt_ujian_id', $ujianId)->value('id').'/anulir';
+        Passport::actingAs($this->readerUser);
+        $this->postJson($url, ['alasan' => 'x'])->assertStatus(403);
+
+        Passport::actingAs($this->adminSpmb);
+        $this->postJson($url, [])->assertStatus(422);
+        $this->postJson($url, ['alasan' => 'Kunci salah'])->assertStatus(200)->assertJsonPath('data.dinilai_ulang', 1);
+        $this->assertEquals(100.0, (float) $attempt->fresh()->nilai_akhir);
+        $this->assertSame(CbtAttempt::REKOMENDASI_MEMENUHI, $attempt->fresh()->rekomendasi_hasil);
+        $this->postJson($url, ['alasan' => 'lagi'])->assertStatus(422);
+    }
+
+    public function test_starting_twice_reuses_attempt_and_database_rejects_duplicates(): void
+    {
+        [$ujianId, , , $attemptId] = $this->siapkanAttemptBerjalan();
+
+        Passport::actingAs($this->camabaA);
+        $this->postJson("/api/spmb/cbt/saya/{$ujianId}/mulai")->assertStatus(200)->assertJsonPath('data.id', $attemptId);
+        $this->assertDatabaseCount('spmb_cbt_attempt', 1);
+
+        $this->expectException(QueryException::class);
+        CbtAttempt::findOrFail($attemptId)->replicate()->save();
+    }
+
+    public function test_category_used_by_question_cannot_be_deleted(): void
+    {
+        Passport::actingAs($this->adminSpmb);
+        $dipakai = CbtKategori::create(['nama' => 'Dipakai', 'is_active' => true]);
+        $kosong = CbtKategori::create(['nama' => 'Kosong', 'is_active' => true]);
+        $this->postJson('/api/spmb/cbt/soal', $this->payloadSoal(['kategori_id' => $dipakai->id]))->assertStatus(201);
+
+        $this->deleteJson("/api/spmb/cbt/kategori/{$dipakai->id}")->assertStatus(422);
+        $this->deleteJson("/api/spmb/cbt/kategori/{$kosong->id}")->assertStatus(200);
+
+        $this->assertNotSoftDeleted('spmb_cbt_kategori', ['id' => $dipakai->id]);
+        $this->assertSoftDeleted('spmb_cbt_kategori', ['id' => $kosong->id]);
+    }
+
+    public function test_question_list_accepts_textual_boolean_query(): void
+    {
+        Passport::actingAs($this->adminSpmb);
+        $this->postJson('/api/spmb/cbt/soal', $this->payloadSoal())->assertStatus(201);
+
+        $this->getJson('/api/spmb/cbt/soal?per_page=100&is_active=true')->assertStatus(200)->assertJsonCount(1, 'data');
+        $this->getJson('/api/spmb/cbt/soal?is_active=false')->assertStatus(200)->assertJsonCount(0, 'data');
+        $this->getJson('/api/spmb/cbt/soal?is_active=mungkin')->assertStatus(422);
+    }
+
+    private function buatBatch(array $soal, string $judul = 'Batch TPA'): array
+    {
+        return $this->postJson('/api/spmb/cbt/batch', ['judul' => $judul, 'soal' => $soal])
+            ->assertStatus(201)->json('data');
+    }
+
+    private function buatUjianDenganBatch(array $batchIds): int
+    {
+        $ujianId = (int) $this->postJson('/api/spmb/cbt/ujian', [
+            'judul' => 'CBT Batch',
+            'durasi_menit' => 60,
+            'status' => CbtUjian::STATUS_AKTIF,
+        ])->assertStatus(201)->json('data.id');
+        $this->putJson("/api/spmb/cbt/ujian/{$ujianId}/batch", ['batch_ids' => $batchIds])->assertStatus(200);
+
+        return $ujianId;
+    }
+
+    public function test_batch_saves_all_questions_or_none(): void
+    {
+        Passport::actingAs($this->adminSpmb);
+        $tanpaKunci = $this->payloadSoal(['opsi' => [['teks' => 'a', 'is_benar' => false], ['teks' => 'b', 'is_benar' => false]]]);
+
+        $this->postJson('/api/spmb/cbt/batch', ['judul' => 'Gagal', 'soal' => [$this->payloadSoal(), $tanpaKunci]])
+            ->assertStatus(422)->assertJsonValidationErrors(['soal.1']);
+        $this->assertDatabaseCount('spmb_cbt_batch', 0);
+        $this->assertDatabaseCount('spmb_cbt_soal', 0);
+
+        $batch = $this->buatBatch([$this->payloadSoal(), $this->payloadSoal(['pertanyaan' => 'Kedua'])]);
+        $this->assertCount(2, $batch['soal']);
+    }
+
+    public function test_period_questions_follow_selected_batches(): void
+    {
+        Passport::actingAs($this->adminSpmb);
+        $a = $this->buatBatch([$this->payloadSoal()], 'A');
+        $b = $this->buatBatch([$this->payloadSoal(['pertanyaan' => 'B1'])], 'B');
+        $ujianId = $this->buatUjianDenganBatch([$a['id'], $b['id']]);
+        $this->assertSame(2, CbtUjianSoal::where('cbt_ujian_id', $ujianId)->count());
+
+        // Perubahan isi batch ikut ke periode yang belum dikerjakan.
+        $this->putJson("/api/spmb/cbt/batch/{$a['id']}", ['judul' => 'A', 'soal' => [
+            $a['soal'][0], $this->payloadSoal(['pertanyaan' => 'A2']),
+        ]])->assertStatus(200);
+        $this->assertSame(3, CbtUjianSoal::where('cbt_ujian_id', $ujianId)->count());
+
+        $this->deleteJson("/api/spmb/cbt/batch/{$a['id']}")->assertStatus(422);
+    }
+
+    public function test_batch_is_locked_after_attempt_except_wording(): void
+    {
+        Passport::actingAs($this->adminSpmb);
+        $batch = $this->buatBatch([$this->payloadSoal()]);
+        $lain = $this->buatBatch([$this->payloadSoal()], 'Lain');
+        $ujianId = $this->buatUjianDenganBatch([$batch['id']]);
+
+        Passport::actingAs($this->camabaA);
+        $this->gabung($ujianId);
+        $this->postJson("/api/spmb/cbt/saya/{$ujianId}/mulai")->assertStatus(200);
+        Passport::actingAs($this->adminSpmb);
+
+        $url = "/api/spmb/cbt/batch/{$batch['id']}";
+        $soal = $batch['soal'][0];
+        $this->putJson($url, ['judul' => 'x', 'soal' => [$soal, $this->payloadSoal()]])->assertStatus(422);
+        $this->putJson($url, ['judul' => 'x', 'soal' => [array_merge($soal, ['bobot' => 99])]])->assertStatus(422);
+        $this->putJson($url, ['judul' => 'x', 'soal' => [array_merge($soal, ['pertanyaan' => 'Redaksi baru'])]])->assertStatus(200);
+        $this->putJson("/api/spmb/cbt/ujian/{$ujianId}/batch", ['batch_ids' => [$lain['id']]])->assertStatus(422);
+        $this->assertDatabaseHas('spmb_cbt_ujian_batch', ['cbt_ujian_id' => $ujianId, 'cbt_batch_id' => $batch['id']]);
     }
 }

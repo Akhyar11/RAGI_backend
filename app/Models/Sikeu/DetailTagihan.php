@@ -43,7 +43,16 @@ class DetailTagihan extends Model
      */
     public function getSisaAttribute(): float
     {
-        return max(0, (float) $this->nominal_bersih - (float) $this->terbayar);
+        return max(0, $this->nominalBersihUntukAlokasi() - (float) $this->terbayar);
+    }
+
+    private function nominalBersihUntukAlokasi(): float
+    {
+        $nominalBersih = (float) $this->nominal_bersih;
+
+        return $nominalBersih > 0
+            ? $nominalBersih
+            : max(0, (float) $this->nominal - (float) $this->potongan);
     }
 
     /**
@@ -61,7 +70,7 @@ class DetailTagihan extends Model
             if ($remaining <= 0) {
                 break;
             }
-            $capacity = max(0, (float) $detail->nominal_bersih - (float) $detail->terbayar);
+            $capacity = $detail->sisa;
             $fill = min($remaining, $capacity);
             if ($fill > 0) {
                 $detail->terbayar = (float) $detail->terbayar + $fill;

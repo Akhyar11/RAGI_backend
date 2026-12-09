@@ -2,36 +2,34 @@
 
 namespace App\Services\Sikeu;
 
+use App\Models\Sikeu\DetailTagihan;
 use App\Models\Sikeu\PaymentGatewayConfig;
 use App\Models\Sikeu\Pembayaran;
 use App\Models\Sikeu\TagihanMahasiswa;
-use App\Models\Sikeu\UnitKas;
+use App\Models\Spmb\PendaftaranCalonMhs;
 use App\Services\AuditLogService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Integrasi H2H BTN Syariah via bridge Go (indonusa_h2h_v2).
+ * Integrasi H2H BTN Syariah melalui bridge Go atau API native RAG.
  *
- * Alur:
- * 1. terbitkanBilling(): RAG -> POST /sikeu/billing (header sopingi-sikeu).
- *    CUSTID (nomor_pembayaran) = no_pendaftaran (calon) atau NIM (mahasiswa).
- * 2. Mahasiswa membayar di kanal BTN dengan CUSTID tersebut (inquiry/payment
- *    ditangani bridge, tabel va_billings).
- * 3. sinkronTerbayar(): polling va_billings yang sudah ada tanggal_transaksi
- *    via koneksi mysql_h2h, lalu terapkan ke tagihan RAG (lunas/sebagian) +
- *    saldo unit kas BSN + jurnal Dr Kas kanal / Cr Piutang.
+ * Mode bridge menerbitkan billing ke Go dan menyinkronkan pembayaran dari
+ * mysql_h2h. Mode native menerbitkan referensi lokal di RAG; MAJA memanggil
+ * H2hBankController dan sinkronisasi database bridge dinonaktifkan.
  */
 class BsnH2hService
 {
     public const GATEWAY_NAME = 'bsn_h2h';
 
-    /**
-     * Biaya layanan VA BTN Syariah per billing (dibebankan ke pembayar di bridge,
-     * tidak menambah tagihan RAG — sinkron tetap mengalokasi maksimal sisa tagihan).
-     */
+    /** Fallback VA fee for legacy H2H setups without a database gateway config. */
     public const VA_FEE = 1500;
+
+    public static function isNativeMode(): bool
+    {
+        return config('services.sikeu.h2h.mode', 'bridge') === 'native';
+    }
 
     /**
      * Baris konfigurasi dari menu Payment Gateway Bank (gateway_name = bsn_h2h).
@@ -43,6 +41,18 @@ class BsnH2hService
         } catch (\Throwable $e) {
             return null;
         }
+    }
+
+    private static function configuredVaFee(): int
+    {
+        $config = self::config();
+        if (! $config) {
+            return self::VA_FEE;
+        }
+
+        return $config->charge_fee_to_payer
+            ? (int) round($config->computeVaFee())
+            : 0;
     }
 
     /**
@@ -67,7 +77,7 @@ class BsnH2hService
     public static function bridgeUrl(): string
     {
         $cfg = self::config();
-        if ($cfg && !empty($cfg->base_url)) {
+        if ($cfg && ! empty($cfg->base_url)) {
             return rtrim($cfg->base_url, '/');
         }
 
@@ -77,7 +87,7 @@ class BsnH2hService
     public static function bridgeToken(): string
     {
         $cfg = self::config();
-        if ($cfg && !empty($cfg->api_key_encrypted)) {
+        if ($cfg && ! empty($cfg->api_key_encrypted)) {
             return (string) $cfg->api_key_encrypted;
         }
 
@@ -131,7 +141,7 @@ class BsnH2hService
                 ?? (string) $tagihan->mahasiswa_id;
             $nama = $tagihan->mahasiswa?->nama_lengkap
                 ?? $tagihan->tipeTagihanMahasiswa?->nama_mahasiswa
-                ?? ('Mahasiswa #' . $tagihan->mahasiswa_id);
+                ?? ('Mahasiswa #'.$tagihan->mahasiswa_id);
             $nim = $tagihan->mahasiswa?->nim ?? $tagihan->tipeTagihanMahasiswa?->nim ?? '';
         }
 
@@ -139,7 +149,7 @@ class BsnH2hService
         $fakultas = '-';
 
         return [
-            'custid' => (string) $noPend,
+            'custid' => (string) ($tagihan->h2h_custid ?: $noPend),
             'nim' => (string) $nim,
             'nama' => (string) $nama,
             'fakultas' => (string) $fakultas,
@@ -159,8 +169,11 @@ class BsnH2hService
         if ($tagihan->payment_gateway_config_id && $tagihan->payment_gateway_name !== PaymentGatewayConfig::H2H) {
             throw new \InvalidArgumentException('Tagihan ini menggunakan kanal pembayaran lain.');
         }
-        if (!self::isEnabled()) {
+        if (! self::isEnabled()) {
             throw new \RuntimeException('Kanal H2H BTN Syariah belum diaktifkan di menu Payment Gateway Bank.');
+        }
+        if (self::isNativeMode() && ! self::config()) {
+            throw new \RuntimeException('Konfigurasi gateway H2H BTN Syariah diperlukan pada mode native.');
         }
 
         $tagihan->loadMissing(['details.masterBiaya']);
@@ -173,14 +186,70 @@ class BsnH2hService
             throw new \InvalidArgumentException('Tagihan sudah lunas, tidak perlu billing H2H.');
         }
 
-        if (!$force && !empty($tagihan->h2h_billing_id)) {
+        if (self::isNativeMode()) {
+            $idTagihan = $tagihan->h2h_id_tagihan
+                ?: date('Ymd').str_pad((string) $tagihan->id, 12, '0', STR_PAD_LEFT);
+            $idBilling = $tagihan->h2h_billing_id ?: $identitas['custid'].$idTagihan;
+            $fee = $tagihan->h2h_admin_fee !== null
+                ? (int) round((float) $tagihan->h2h_admin_fee)
+                : self::configuredVaFee();
+            $oldValues = array_intersect_key($tagihan->getOriginal(), array_flip([
+                'h2h_billing_id',
+                'h2h_id_tagihan',
+                'h2h_custid',
+                'h2h_base_amount',
+                'h2h_admin_fee',
+            ]));
+
+            $tagihan->update([
+                'h2h_billing_id' => $idBilling,
+                'h2h_id_tagihan' => $idTagihan,
+                'h2h_custid' => $identitas['custid'],
+                'h2h_base_amount' => $sisa,
+                'h2h_admin_fee' => $fee,
+            ]);
+
+            try {
+                AuditLogService::record(
+                    module: 'SIKEU',
+                    action: 'update',
+                    tableName: 'sikeu_tagihan_mahasiswa',
+                    recordId: (int) $tagihan->id,
+                    oldValues: $oldValues,
+                    newValues: $tagihan->getChanges(),
+                    request: request(),
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Gagal mencatat audit billing H2H native: '.$e->getMessage());
+            }
+
+            return [
+                'id_billing' => $idBilling,
+                'id_tagihan' => $idTagihan,
+                'custid' => $identitas['custid'],
+                'nominal' => $sisa,
+                'va_fee' => $fee,
+                'total_bridge' => $sisa + $fee,
+                'reused' => ! empty($oldValues['h2h_billing_id']),
+                'mode' => 'native',
+            ];
+        }
+
+        if (! $force && ! empty($tagihan->h2h_billing_id)) {
+            $baseAmount = $tagihan->h2h_base_amount !== null
+                ? (float) $tagihan->h2h_base_amount
+                : $sisa;
+            $fee = $tagihan->h2h_admin_fee !== null
+                ? (int) round((float) $tagihan->h2h_admin_fee)
+                : self::VA_FEE;
+
             return [
                 'id_billing' => $tagihan->h2h_billing_id,
                 'id_tagihan' => $tagihan->h2h_id_tagihan,
                 'custid' => $tagihan->h2h_custid ?: $identitas['custid'],
-                'nominal' => $sisa,
-                'va_fee' => self::VA_FEE,
-                'total_bridge' => $sisa + self::VA_FEE,
+                'nominal' => $baseAmount,
+                'va_fee' => $fee,
+                'total_bridge' => $baseAmount + $fee,
                 'reused' => true,
             ];
         }
@@ -206,7 +275,7 @@ class BsnH2hService
             $details[] = [
                 'jenis_biaya' => 'UKT',
                 'id_tagihan' => (string) $tagihan->id,
-                'nama_biaya' => substr('Tagihan ' . ($tagihan->nomor_tagihan ?? ''), 0, 255),
+                'nama_biaya' => substr('Tagihan '.($tagihan->nomor_tagihan ?? ''), 0, 255),
                 'tagihan' => $sisa,
                 'potongan' => 0,
                 'jumlah' => $sisa,
@@ -216,17 +285,19 @@ class BsnH2hService
         }
 
         // Biaya layanan VA dibayar pembayar di kanal bank (di luar tagihan RAG).
-        $fee = self::VA_FEE;
-        $details[] = [
-            'jenis_biaya' => 'BIAYA LAYANAN',
-            'id_tagihan' => 'FEE-' . (string) $tagihan->id,
-            'nama_biaya' => 'Biaya layanan VA BTN Syariah',
-            'tagihan' => $fee,
-            'potongan' => 0,
-            'jumlah' => $fee,
-            'kekurangan' => $fee,
-            'keterangan' => substr((string) ($tagihan->nomor_tagihan ?? ''), 0, 30),
-        ];
+        $fee = self::configuredVaFee();
+        if ($fee > 0) {
+            $details[] = [
+                'jenis_biaya' => 'BIAYA LAYANAN',
+                'id_tagihan' => 'FEE-'.(string) $tagihan->id,
+                'nama_biaya' => 'Biaya layanan VA BTN Syariah',
+                'tagihan' => $fee,
+                'potongan' => 0,
+                'jumlah' => $fee,
+                'kekurangan' => $fee,
+                'keterangan' => substr((string) ($tagihan->nomor_tagihan ?? ''), 0, 30),
+            ];
+        }
         $totalBridge = $sisa + $fee;
 
         $payload = [
@@ -243,26 +314,34 @@ class BsnH2hService
 
         $res = Http::timeout(20)
             ->withHeaders(['sopingi-sikeu' => self::bridgeToken()])
-            ->post(self::bridgeUrl() . '/sikeu/billing', $payload);
+            ->post(self::bridgeUrl().'/sikeu/billing', $payload);
 
-        if (!$res->successful()) {
-            throw new \RuntimeException('Bridge H2H menolak billing (HTTP ' . $res->status() . '): ' . $res->body());
+        if (! $res->successful()) {
+            throw new \RuntimeException('Bridge H2H menolak billing (HTTP '.$res->status().'): '.$res->body());
         }
 
         $body = $res->json();
         if (($body['rc'] ?? '') !== 'OK') {
-            throw new \RuntimeException('Bridge H2H: ' . ($body['pesan'] ?? 'gagal membuat billing'));
+            throw new \RuntimeException('Bridge H2H: '.($body['pesan'] ?? 'gagal membuat billing'));
         }
 
         $data = $body['data'] ?? [];
         if ($tagihan->payment_gateway_config_id && empty($data['id'])) {
             throw new \RuntimeException('Bridge H2H tidak mengembalikan identitas billing yang valid.');
         }
-        $oldValues = $tagihan->only(['h2h_billing_id', 'h2h_id_tagihan', 'h2h_custid']);
+        $oldValues = array_intersect_key($tagihan->getOriginal(), array_flip([
+            'h2h_billing_id',
+            'h2h_id_tagihan',
+            'h2h_custid',
+            'h2h_base_amount',
+            'h2h_admin_fee',
+        ]));
         $tagihan->update([
             'h2h_billing_id' => $data['id'] ?? null,
             'h2h_id_tagihan' => $data['id_tagihan'] ?? null,
             'h2h_custid' => $identitas['custid'],
+            'h2h_base_amount' => $sisa,
+            'h2h_admin_fee' => $fee,
         ]);
 
         try {
@@ -299,12 +378,12 @@ class BsnH2hService
     {
         $tgl = date('Ymd', strtotime((string) ($row->tanggal_transaksi ?? 'now')));
 
-        return 'TRX-H2H-' . $tgl . '-' . $row->id;
+        return 'TRX-H2H-'.$tgl.'-'.$row->id;
     }
 
     protected static function sudahDiproses(object $row): bool
     {
-        $kode = !empty($row->id_transaksi) ? (string) $row->id_transaksi : self::fallbackKode($row);
+        $kode = ! empty($row->id_transaksi) ? (string) $row->id_transaksi : self::fallbackKode($row);
 
         return Pembayaran::where('kode_transaksi', $kode)->exists();
     }
@@ -317,6 +396,10 @@ class BsnH2hService
     {
         $hasil = ['diproses' => 0, 'dilewati' => 0, 'gagal' => 0, 'detail' => []];
 
+        if (self::isNativeMode()) {
+            return $hasil + ['mode' => 'native'];
+        }
+
         self::applyDbConfig();
 
         try {
@@ -327,8 +410,9 @@ class BsnH2hService
                 ->limit($limit)
                 ->get();
         } catch (\Throwable $e) {
-            Log::error('H2H sync: koneksi mysql_h2h gagal: ' . $e->getMessage());
-            $hasil['error'] = 'Koneksi database bridge H2H gagal: ' . $e->getMessage();
+            Log::error('H2H sync: koneksi mysql_h2h gagal: '.$e->getMessage());
+            $hasil['error'] = 'Koneksi database bridge H2H gagal: '.$e->getMessage();
+
             return $hasil;
         }
 
@@ -336,13 +420,15 @@ class BsnH2hService
             // Idempotensi: pembayaran untuk billing ini sudah masuk RAG.
             if (self::sudahDiproses($row)) {
                 $hasil['dilewati']++;
+
                 continue;
             }
 
             $tagihan = TagihanMahasiswa::where('h2h_billing_id', $row->id)->first();
-            if (!$tagihan) {
+            if (! $tagihan) {
                 $hasil['dilewati']++;
                 $hasil['detail'][] = "Billing {$row->id} tidak terpetakan ke tagihan RAG.";
+
                 continue;
             }
 
@@ -352,6 +438,7 @@ class BsnH2hService
             if ($sisaTagihan <= 0) {
                 $hasil['dilewati']++;
                 $hasil['detail'][] = "Billing {$row->id}: tagihan {$tagihan->nomor_tagihan} sudah lunas di RAG, perlu rekonsiliasi manual.";
+
                 continue;
             }
 
@@ -360,8 +447,8 @@ class BsnH2hService
                 $hasil['diproses']++;
             } catch (\Throwable $e) {
                 $hasil['gagal']++;
-                $hasil['detail'][] = "Billing {$row->id}: " . $e->getMessage();
-                Log::error('H2H sync gagal ' . $row->id . ': ' . $e->getMessage());
+                $hasil['detail'][] = "Billing {$row->id}: ".$e->getMessage();
+                Log::error('H2H sync gagal '.$row->id.': '.$e->getMessage());
             }
         }
 
@@ -372,10 +459,10 @@ class BsnH2hService
     {
         DB::transaction(function () use ($tagihan, $row) {
             if ($tagihan->calon_mahasiswa_id) {
-                \App\Models\Spmb\PendaftaranCalonMhs::whereKey($tagihan->calon_mahasiswa_id)->lockForUpdate()->first();
+                PendaftaranCalonMhs::whereKey($tagihan->calon_mahasiswa_id)->lockForUpdate()->first();
             }
             $tagihan = TagihanMahasiswa::whereKey($tagihan->id)->lockForUpdate()->firstOrFail();
-            $transactionCode = !empty($row->id_transaksi) ? (string) $row->id_transaksi : self::fallbackKode($row);
+            $transactionCode = ! empty($row->id_transaksi) ? (string) $row->id_transaksi : self::fallbackKode($row);
             if (Pembayaran::where('kode_transaksi', $transactionCode)->exists()) {
                 return;
             }
@@ -397,14 +484,14 @@ class BsnH2hService
             $pembayaran = Pembayaran::create([
                 'tagihan_id' => $tagihan->id,
                 'unit_kas_id' => $unitKas?->id,
-                'kode_transaksi' => !empty($row->id_transaksi) ? (string) $row->id_transaksi : self::fallbackKode($row),
+                'kode_transaksi' => ! empty($row->id_transaksi) ? (string) $row->id_transaksi : self::fallbackKode($row),
                 'jumlah_bayar' => $alokasi,
                 'waktu_bayar' => $row->tanggal_transaksi,
                 'channel_bayar' => 'VA_BSN',
                 'bank_pengirim' => 'BSN',
                 'status' => 'success',
                 'diverifikasi_oleh' => 1,
-                'catatan' => 'Pelunasan H2H BTN Syariah (billing ' . $row->id . ', jurnal bank ' . ($row->nomor_jurnal_pembukuan ?? '-') . ')',
+                'catatan' => 'Pelunasan H2H BTN Syariah (billing '.$row->id.', jurnal bank '.($row->nomor_jurnal_pembukuan ?? '-').')',
             ]);
 
             if ($unitKas) {
@@ -413,9 +500,9 @@ class BsnH2hService
 
             $newTotalBayar = (float) $tagihan->total_bayar + $alokasi;
             $newStatus = $newTotalBayar >= $totalBersih ? 'lunas' : ($newTotalBayar > 0 ? 'sebagian' : 'belum_bayar');
-            $oldTagihanValues = $tagihan->only(['total_bayar', 'status']);
+            $oldTagihanValues = array_intersect_key($tagihan->getOriginal(), array_flip(['total_bayar', 'status']));
             $tagihan->update(['total_bayar' => $newTotalBayar, 'status' => $newStatus]);
-            \App\Models\Sikeu\DetailTagihan::alokasikan($tagihan, $alokasi);
+            DetailTagihan::alokasikan($tagihan, $alokasi);
 
             try {
                 AuditLogService::record(
@@ -452,4 +539,3 @@ class BsnH2hService
         });
     }
 }
-

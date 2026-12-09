@@ -177,13 +177,20 @@ Route::prefix('cbt')->group(function () {
     Route::delete('ujian/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'destroyUjian'])->whereNumber('id');
     Route::get('ujian/{id}/soal', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'listUjianSoal'])->whereNumber('id');
     Route::post('ujian/{id}/soal/sync', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'syncUjianSoal'])->whereNumber('id');
+    Route::post('ujian/{id}/soal/{ujianSoalId}/anulir', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'anulirSoal'])->whereNumber(['id', 'ujianSoalId']);
     Route::get('ujian/{id}/peserta', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'listPeserta'])->whereNumber('id');
-    Route::get('ujian/{id}/calon-peserta', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'listCalonPeserta'])->whereNumber('id');
-    Route::post('ujian/{id}/peserta', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'assignPeserta'])->whereNumber('id');
-    Route::delete('ujian/{id}/peserta/{pendaftaranId}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'removePeserta'])->whereNumber(['id', 'pendaftaranId']);
+
+    // Batch soal (paket) dan pemilihannya pada periode
+    Route::get('batch', [\App\Http\Controllers\API\Spmb\SpmbCbtBatchController::class, 'index']);
+    Route::post('batch', [\App\Http\Controllers\API\Spmb\SpmbCbtBatchController::class, 'store']);
+    Route::get('batch/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtBatchController::class, 'show'])->whereNumber('id');
+    Route::put('batch/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtBatchController::class, 'update'])->whereNumber('id');
+    Route::delete('batch/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtBatchController::class, 'destroy'])->whereNumber('id');
+    Route::put('ujian/{id}/batch', [\App\Http\Controllers\API\Spmb\SpmbCbtBatchController::class, 'pilihUntukUjian'])->whereNumber('id');
 
     // Portal & Runner Calon Mahasiswa
     Route::get('saya', [\App\Http\Controllers\API\Spmb\SpmbCbtPesertaController::class, 'listUjianSaya']);
+    Route::post('saya/gabung', [\App\Http\Controllers\API\Spmb\SpmbCbtPesertaController::class, 'gabungUjian'])->middleware('throttle:10,1');
     Route::post('saya/{ujianId}/mulai', [\App\Http\Controllers\API\Spmb\SpmbCbtPesertaController::class, 'mulaiAttempt'])->whereNumber('ujianId');
     Route::get('attempt/{attemptId}/soal', [\App\Http\Controllers\API\Spmb\SpmbCbtPesertaController::class, 'getSoalAttempt'])->whereNumber('attemptId');
     Route::put('attempt/{attemptId}/autosave', [\App\Http\Controllers\API\Spmb\SpmbCbtPesertaController::class, 'autosaveAttempt'])->whereNumber('attemptId');

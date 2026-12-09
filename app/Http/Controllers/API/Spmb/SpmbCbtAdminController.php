@@ -3,9 +3,8 @@
 namespace App\Http\Controllers\API\Spmb;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Spmb\Cbt\AssignCbtPesertaRequest;
+use App\Http\Requests\Spmb\Cbt\AnulirCbtSoalRequest;
 use App\Http\Requests\Spmb\Cbt\EvaluasiCbtAttemptRequest;
-use App\Http\Requests\Spmb\Cbt\ListCbtCalonPesertaRequest;
 use App\Http\Requests\Spmb\Cbt\ListCbtSoalRequest;
 use App\Http\Requests\Spmb\Cbt\StoreCbtKategoriRequest;
 use App\Http\Requests\Spmb\Cbt\StoreCbtSoalOpsiRequest;
@@ -255,7 +254,6 @@ class SpmbCbtAdminController extends Controller
             'program_studi_id' => $request->input('program_studi_id'),
             'tahun_akademik_id' => $request->input('tahun_akademik_id'),
             'status' => $request->input('status'),
-            'mode_peserta' => $request->input('mode_peserta'),
             'sort_by' => $request->input('sort_by', 'id'),
             'sort_order' => $request->input('sort_order') === 'asc' ? 'asc' : 'desc',
             'per_page' => min(100, max(1, $request->integer('per_page', 15))),
@@ -365,6 +363,24 @@ class SpmbCbtAdminController extends Controller
         ]);
     }
 
+    public function anulirSoal(AnulirCbtSoalRequest $request, int $id, int $ujianSoalId): JsonResponse
+    {
+        Gate::authorize('spmb.cbt.manage');
+
+        $jumlah = $this->ujianService->anulirSoal(
+            $id,
+            $ujianSoalId,
+            $request->validated('alasan'),
+            (int) $request->user()->id
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Soal dianulir. {$jumlah} hasil ujian dinilai ulang.",
+            'data' => ['dinilai_ulang' => $jumlah],
+        ]);
+    }
+
     public function listPeserta(Request $request, int $id): JsonResponse
     {
         Gate::authorize('spmb.cbt.read');
@@ -386,69 +402,6 @@ class SpmbCbtAdminController extends Controller
                 'from' => $paginator->firstItem(),
                 'to' => $paginator->lastItem(),
             ],
-        ]);
-    }
-
-    public function listCalonPeserta(ListCbtCalonPesertaRequest $request, int $id): JsonResponse
-    {
-        Gate::authorize('spmb.cbt.read');
-
-        $filters = $request->validated();
-        $paginator = $this->ujianService->listCalonPeserta($id, $filters);
-
-        return response()->json([
-            'status' => 'success',
-            'message' => 'Daftar calon peserta CBT berhasil diambil.',
-            'data' => $paginator->items(),
-            'meta' => [
-                'current_page' => $paginator->currentPage(),
-                'per_page' => $paginator->perPage(),
-                'total' => $paginator->total(),
-                'last_page' => $paginator->lastPage(),
-                'from' => $paginator->firstItem(),
-                'to' => $paginator->lastItem(),
-            ],
-            'filters' => [
-                'search' => $filters['search'] ?? null,
-                'has_attempt' => $filters['has_attempt'] ?? null,
-                'is_invited' => $filters['is_invited'] ?? null,
-                'status' => $filters['status'] ?? null,
-                'gelombang_id' => $filters['gelombang_id'] ?? null,
-                'program_studi_id' => $filters['program_studi_id'] ?? null,
-                'sort_by' => $filters['sort_by'] ?? 'nama_lengkap',
-                'sort_order' => $filters['sort_order'] ?? 'asc',
-            ],
-        ]);
-    }
-
-    public function assignPeserta(AssignCbtPesertaRequest $request, int $id): JsonResponse
-    {
-        Gate::authorize('spmb.cbt.manage');
-
-        $attached = $this->ujianService->assignPeserta(
-            $id,
-            $request->validated('pendaftaran_ids'),
-            $request->validated('catatan'),
-            (int) $request->user()->id
-        );
-
-        return response()->json([
-            'status' => 'success',
-            'message' => 'Peserta ujian CBT berhasil ditambahkan.',
-            'data' => ['attached_count' => $attached],
-        ]);
-    }
-
-    public function removePeserta(int $id, int $pendaftaranId): JsonResponse
-    {
-        Gate::authorize('spmb.cbt.manage');
-
-        $this->ujianService->removePeserta($id, $pendaftaranId);
-
-        return response()->json([
-            'status' => 'success',
-            'message' => 'Peserta ujian CBT berhasil dihapus.',
-            'data' => null,
         ]);
     }
 

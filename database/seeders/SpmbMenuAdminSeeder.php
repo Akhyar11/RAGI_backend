@@ -70,6 +70,7 @@ class SpmbMenuAdminSeeder extends Seeder
                     ['name' => 'Jalur Masuk', 'url' => '/spmb/master/jalur', 'icon' => 'FaCogs', 'order_index' => 1],
                     ['name' => 'Gelombang Penerimaan', 'url' => '/spmb/master/gelombang', 'icon' => 'FaCalendar', 'order_index' => 2],
                     ['name' => 'Kuota Program Studi', 'url' => '/spmb/master/kuota', 'icon' => 'FaChartPie', 'order_index' => 3],
+                    ['name' => 'Kategori Soal CBT', 'url' => '/spmb/cbt/kelola/kategori', 'icon' => 'FaTags', 'permission' => 'spmb.cbt.read', 'order_index' => 4],
                 ],
             ],
             [
