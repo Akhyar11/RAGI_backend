@@ -7,6 +7,7 @@ use App\Http\Requests\Simpeg\StorePengajuanCutiRequest;
 use App\Models\Simpeg\MasterJenisCuti;
 use App\Models\Simpeg\Pegawai;
 use App\Models\Simpeg\PengajuanCuti;
+use App\Services\Simpeg\CutiPresensiSyncService;
 use App\Services\Storage\FileStorageService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -218,6 +219,10 @@ class CutiController extends Controller
             $cuti = PengajuanCuti::create($validated);
             $cuti->load(['pegawai', 'masterJenisCuti']);
 
+            if ($cuti->status_approval === 'approved') {
+                app(CutiPresensiSyncService::class)->sync($cuti);
+            }
+
             try {
                 \App\Services\AuditLogService::record(
                     'simpeg',
@@ -291,6 +296,8 @@ class CutiController extends Controller
             'catatan_approval' => $validated['catatan_approval'] ?? null,
             'approved_by' => $user?->id,
         ]);
+
+        app(CutiPresensiSyncService::class)->sync($cuti->fresh(['pegawai', 'masterJenisCuti']));
 
         // Send WhatsApp & Email Notification
         $pegawaiNama = $cuti->pegawai ? $cuti->pegawai->nama_lengkap : 'Pegawai';

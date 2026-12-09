@@ -145,8 +145,26 @@ class PayrollCalculationService
             return false;
         })->count();
 
-        $hariAlpha = $presensiLogs->filter(function ($log) {
-            return $log->status_kehadiran === 'alfa' || $log->status_kehadiran === 'alpha';
+        $cutiSync = app(CutiPresensiSyncService::class);
+        $cutiMap = [];
+        if ($presensiLogs->isNotEmpty()) {
+            $dates = $presensiLogs->map(fn ($l) => Carbon::parse($l->tanggal)->toDateString())->sort()->values();
+            $cutiMap = $cutiSync->getApprovedMapForRange(
+                (string) $dates->first(),
+                (string) $dates->last(),
+                [(int) $pegawai->id]
+            );
+        }
+
+        $hariAlpha = $presensiLogs->filter(function ($log) use ($cutiMap, $pegawai) {
+            if ($log->status_kehadiran !== 'alfa' && $log->status_kehadiran !== 'alpha') {
+                return false;
+            }
+            $dateStr = Carbon::parse($log->tanggal)->toDateString();
+            if (! empty($cutiMap[$pegawai->id][$dateStr])) {
+                return false;
+            }
+            return true;
         })->count();
 
         // 4. Hitung Beban Mengajar Dosen dari SIAKAD (jika terdaftar sebagai dosen)

@@ -20,6 +20,7 @@ use App\Services\AttendanceRecapService;
 use App\Services\AttendanceService;
 use App\Services\AuditLogService;
 use App\Services\FingerprintSyncService;
+use App\Services\Simpeg\CutiPresensiSyncService;
 use App\Services\Simpeg\IzinJamKerjaCoverageService;
 use App\Services\Simpeg\PresensiBundleService;
 use App\Services\Storage\FileStorageService;
@@ -261,9 +262,16 @@ class PresensiController extends Controller
                 $paginatedPegawai = $pegawaiQuery->orderBy('nama_lengkap', 'asc')->paginate($perPage);
                 $pegawaiIds = $paginatedPegawai->pluck('id')->toArray();
 
-                // Ambil seluruh catatan presensi untuk pegawai pada periode ini
-                $presensiRecords = PresensiPegawai::where('presensi_periode_id', $periode->id)
-                    ->whereIn('pegawai_id', $pegawaiIds)
+                // Ambil seluruh catatan presensi untuk pegawai pada periode ini (termasuk record sinkronisasi cuti/izin yang belum tertaut periode)
+                $presensiRecords = PresensiPegawai::whereIn('pegawai_id', $pegawaiIds)
+                    ->where(function ($q) use ($periode, $startDate, $endDate) {
+                        $q->where('presensi_periode_id', $periode->id)
+                          ->orWhere(function ($sub) use ($startDate, $endDate) {
+                              $sub->whereNull('presensi_periode_id')
+                                  ->whereDate('tanggal', '>=', $startDate->toDateString())
+                                  ->whereDate('tanggal', '<=', $endDate->toDateString());
+                          });
+                    })
                     ->get();
 
                 $presensiMap = [];
@@ -276,6 +284,11 @@ class PresensiController extends Controller
                 $izinMap = $izinCoverage->getApprovedMapForRange(
                     $startDate->toDateString(),
                     $endDate->toDateString()
+                );
+                $cutiMap = app(CutiPresensiSyncService::class)->getApprovedMapForRange(
+                    $startDate->toDateString(),
+                    $endDate->toDateString(),
+                    $pegawaiIds
                 );
 
                 $matrixRows = [];
@@ -300,16 +313,18 @@ class PresensiController extends Controller
                         }
 
                         $rec = $presensiMap[$pegawai->id][$dateStr] ?? null;
+                        $cutiInfo = $cutiMap[$pegawai->id][$dateStr] ?? null;
+                        $dayIzins = $izinMap[$pegawai->id][$dateStr] ?? collect();
 
                         if ($rec) {
                             $st = strtolower($rec->status_kehadiran ?? 'hadir');
                             $jamMasuk = $rec->jam_masuk ? substr($rec->jam_masuk, 0, 8) : null;
                             $jamKeluar = $rec->jam_keluar ? substr($rec->jam_keluar, 0, 8) : null;
-                            $dayIzins = $izinMap[$pegawai->id][$dateStr] ?? collect();
                             $inExcusedByIzin = false;
                             $outExcusedByIzin = false;
                             $matchedInIzin = null;
                             $matchedOutIzin = null;
+                            $effectiveCatatan = $rec->catatan;
 
                             $minutesLate = 0;
                             $minutesEarly = 0;
@@ -317,8 +332,20 @@ class PresensiController extends Controller
                             if (in_array($st, ['izin', 'sakit', 'dinas']) && !$jamMasuk && !$jamKeluar) {
                                 $inStatus = 'permission';
                                 $outStatus = 'permission';
-                                $totalIzin++;
-                                $totalHadir++;
+                                if ($isPastOrToday) {
+                                    $totalIzin++;
+                                    $totalHadir++;
+                                }
+                            } elseif ($st === 'alfa' && !$jamMasuk && !$jamKeluar && ($cutiInfo !== null || ($rec->status === 'approved' && $dayIzins->isNotEmpty()))) {
+                                // Pengajuan cuti / izin tidak masuk disetujui belakangan -> tampil kuning (permission), bukan hitam
+                                $inStatus = 'permission';
+                                $outStatus = 'permission';
+                                $st = $cutiInfo['status_kehadiran'] ?? 'izin';
+                                $effectiveCatatan = $cutiInfo['catatan'] ?? $rec->catatan;
+                                if ($isPastOrToday) {
+                                    $totalIzin++;
+                                    $totalHadir++;
+                                }
                             } elseif ($st === 'alfa') {
                                 $inStatus = 'absent';
                                 $outStatus = 'absent';
@@ -389,7 +416,7 @@ class PresensiController extends Controller
                                 }
                             }
 
-                            $isCorrected = ($rec->source === 'koreksi_admin') || str_contains((string)$rec->catatan, '[Koreksi Admin]');
+                            $isCorrected = ($rec->source === 'koreksi_admin') || str_contains((string)$effectiveCatatan, '[Koreksi Admin]');
 
                             $attendanceMap[$dateStr] = [
                                 'id' => $rec->id,
@@ -406,14 +433,26 @@ class PresensiController extends Controller
                                 'out_minutes_early' => $minutesEarly,
                                 'out_excused_by_izin' => $outExcusedByIzin,
                                 'out_izin_label' => $matchedOutIzin?->jenisIzin?->nama,
-                                'catatan' => $rec->catatan,
+                                'catatan' => $effectiveCatatan,
                                 'is_corrected' => $isCorrected,
                                 'source' => $rec->source,
                             ];
                         } else {
+                            $statusKehadiran = $isHoliday ? 'libur' : ($isFuture ? 'belum' : 'alfa');
+                            $catatanKosong = null;
+
                             if ($isHoliday) {
                                 $inStatus = 'holiday';
                                 $outStatus = 'holiday';
+                            } elseif ($cutiInfo !== null) {
+                                $inStatus = 'permission';
+                                $outStatus = 'permission';
+                                $statusKehadiran = $cutiInfo['status_kehadiran'];
+                                $catatanKosong = $cutiInfo['catatan'];
+                                if ($isPastOrToday) {
+                                    $totalIzin++;
+                                    $totalHadir++;
+                                }
                             } elseif ($isFuture) {
                                 $inStatus = 'upcoming';
                                 $outStatus = 'upcoming';
@@ -427,16 +466,16 @@ class PresensiController extends Controller
                                 'id' => null,
                                 'date' => $dateStr,
                                 'is_holiday' => $isHoliday,
-                                'status_kehadiran' => $isHoliday ? 'libur' : ($isFuture ? 'belum' : 'alfa'),
+                                'status_kehadiran' => $statusKehadiran,
                                 'in_status' => $inStatus,
                                 'in_time' => null,
                                 'in_minutes_late' => 0,
                                 'out_status' => $outStatus,
                                 'out_time' => null,
                                 'out_minutes_early' => 0,
-                                'catatan' => null,
+                                'catatan' => $catatanKosong,
                                 'is_corrected' => false,
-                                'source' => null,
+                                'source' => $cutiInfo !== null ? 'cuti_system' : null,
                             ];
                         }
                     }

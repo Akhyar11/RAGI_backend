@@ -4,7 +4,9 @@ namespace App\Listeners\Simpeg;
 
 use App\Events\Simpeg\IzinJamKerjaDisetujui;
 use App\Models\Simpeg\PresensiPegawai;
+use App\Models\Simpeg\PresensiPeriode;
 use App\Services\Simpeg\IzinJamKerjaCoverageService;
+use App\Services\Simpeg\PresensiBundleService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 
@@ -28,6 +30,9 @@ class SinkronisasiPresensiIzinJamKerja
         $disposisi = "[Izin Resmi: {$namaIzin} ({$izin->jam_mulai} - {$izin->jam_selesai})] Alasan: {$izin->alasan}";
 
         try {
+            $period = app(PresensiBundleService::class)->getPeriodForDate($dateStr);
+            $periodeId = PresensiPeriode::where('bulan_tahun', $period['bulan_tahun'])->value('id');
+
             $presensi = PresensiPegawai::where('pegawai_id', $izin->pegawai_id)
                 ->whereDate('tanggal', $dateStr)
                 ->first();
@@ -45,8 +50,14 @@ class SinkronisasiPresensiIzinJamKerja
                     'approved_at' => now(),
                 ];
 
+                if (empty($presensi->presensi_periode_id) && $periodeId) {
+                    $updatePayload['presensi_periode_id'] = $periodeId;
+                }
+
                 if (!empty($presensi->jam_masuk) || !empty($presensi->jam_keluar)) {
                     $updatePayload['status_kehadiran'] = 'hadir';
+                } elseif (empty($presensi->status_kehadiran) || $presensi->status_kehadiran === 'alfa') {
+                    $updatePayload['status_kehadiran'] = 'izin';
                 }
 
                 // Nol-kan keterlambatan bila izin datang terlambat / izin awal hari mencakup jam masuk aktual
@@ -79,6 +90,7 @@ class SinkronisasiPresensiIzinJamKerja
             } else {
                 // Buat rekaman presensi dispensasi awal
                 PresensiPegawai::create([
+                    'presensi_periode_id' => $periodeId,
                     'pegawai_id' => $izin->pegawai_id,
                     'tanggal' => $dateStr,
                     'status_kehadiran' => 'izin',

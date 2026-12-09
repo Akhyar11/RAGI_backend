@@ -107,15 +107,26 @@ class AttendanceRecapService
                     $keterangan = 'Menunggu Persetujuan HR';
                     $statusBadge = 'menunggu_approval';
                 } elseif (in_array($attendance->status, ['izin', 'sakit', 'dinas', 'alfa'], true)) {
-                    // Keterangan ketidakhadiran yang ditetapkan HR (tanpa data scan).
-                    $keterangan = $attendance->notes ?: $this->absenceLabel($attendance->status);
-                    $statusBadge = $attendance->status;
-                    match ($attendance->status) {
-                        'izin' => $totalIzin++,
-                        'sakit' => $totalSakit++,
-                        'dinas' => $totalDinas++,
-                        default => $totalAlpa++,
-                    };
+                    $leave = $approvedLeaves[$dateStr] ?? null;
+                    if ($attendance->source === 'cuti_system' && $leave) {
+                        $keterangan = $leave['label'] . ' (disetujui)';
+                        $statusBadge = $leave['badge'];
+                        match ($leave['badge']) {
+                            'sakit' => $totalSakit++,
+                            'izin' => $totalIzin++,
+                            default => $totalCuti++,
+                        };
+                    } else {
+                        // Keterangan ketidakhadiran yang ditetapkan HR (tanpa data scan).
+                        $keterangan = $attendance->notes ?: $this->absenceLabel($attendance->status);
+                        $statusBadge = $attendance->status;
+                        match ($attendance->status) {
+                            'izin' => $totalIzin++,
+                            'sakit' => $totalSakit++,
+                            'dinas' => $totalDinas++,
+                            default => $totalAlpa++,
+                        };
+                    }
                 } elseif ($attendance->notes || $attendance->catatan) {
                     $keterangan = $attendance->notes ?: $attendance->catatan;
                 }
