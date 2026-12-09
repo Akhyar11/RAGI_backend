@@ -40,6 +40,14 @@ class PengajuanOperasionalController extends Controller
         if ($denied = $this->authorizeAnyPermission($request, ['sikeu.pengajuan.read', 'sikeu.pengajuan.create', 'sikeu.pengajuan.approve', 'sikeu.kas.manage'])) {
             return $denied;
         }
+        $user = $request->user();
+        $canViewAllPengajuan = $user && (
+            $user->isSuperAdmin()
+            || $user->isAdmin()
+            || $user->hasPermission('sikeu.pengajuan.approve')
+            || $user->hasPermission('sikeu.kas.manage')
+        );
+
         $query = PengajuanPencairanKas::with([
             'items',
             'fakultas',
@@ -51,6 +59,10 @@ class PengajuanOperasionalController extends Controller
             'suratTugas.pegawai.unitKerja',
             'pemohon',
         ]);
+
+        if (!$canViewAllPengajuan && $user) {
+            $query->where('pemohon_id', $user->id);
+        }
 
         if ($request->filled('tab')) {
             if ($request->tab === 'simpeg') {

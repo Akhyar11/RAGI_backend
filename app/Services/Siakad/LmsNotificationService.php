@@ -7,12 +7,15 @@ use App\Models\Lms\PengumpulanTugas;
 use App\Models\Lms\Quiz;
 use App\Models\Lms\QuizAttempt;
 use App\Models\Lms\Tugas;
+use App\Models\Lms\TryoutPeserta;
+use App\Models\Siakad\KrsDetail;
 use App\Models\Siakad\Mahasiswa;
 use App\Models\Siakad\DosenPengampu;
 use App\Models\Siakad\Pertemuan;
 use App\Models\Simpeg\PresensiPengajaranCutoff;
 use App\Models\User;
 use App\Services\Notification\CampusNotificationService;
+use App\Services\Notification\MobilePushService;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
@@ -194,6 +197,7 @@ class LmsNotificationService
         array $options = []
     ): int {
         $created = 0;
+        $newlyNotifiedUserIds = [];
 
         foreach (array_unique(array_map('intval', is_array($userIds) ? $userIds : iterator_to_array($userIds))) as $userId) {
             if ($userId <= 0) {
@@ -206,7 +210,23 @@ class LmsNotificationService
 
             if ($after > $before) {
                 $created++;
+                $newlyNotifiedUserIds[] = $userId;
             }
+        }
+
+        if ($newlyNotifiedUserIds !== []) {
+            app(MobilePushService::class)->sendToUsers(
+                $newlyNotifiedUserIds,
+                $judul,
+                $pesan ?? $judul,
+                [
+                    'jenis' => $jenis,
+                    'rute' => $options['rute'] ?? null,
+                    'kelas_id' => $options['kelas_id'] ?? null,
+                    'entitas_type' => $options['entitas_type'] ?? null,
+                    'entitas_id' => $options['entitas_id'] ?? null,
+                ]
+            );
         }
 
         return $created;
@@ -613,6 +633,69 @@ class LmsNotificationService
                 'entitas_id' => $quiz->id,
                 'prioritas' => LmsNotifikasi::PRIORITAS_TINGGI,
                 'dedup_key' => sprintf('quiz_nilai:%d', $attempt->id),
+            ]
+        );
+    }
+
+    /**
+     * Kirim notifikasi ke mahasiswa saat Quiz / Tryout dipublish atau ditugaskan.
+     */
+    public function pushQuizBaruDipublish(Quiz $quiz): int
+    {
+        if (! $quiz->is_published || $quiz->is_archived) {
+            return 0;
+        }
+
+        $quiz->loadMissing('pertemuan:id,kelas_id');
+        $kelasId = (int) ($quiz->kelas_id ?: ($quiz->pertemuan?->kelas_id ?? 0));
+
+        $targetUserIds = collect();
+
+        if ($kelasId > 0) {
+            $krsUserIds = KrsDetail::query()
+                ->where('kelas_id', $kelasId)
+                ->whereHas('krs', fn ($krs) => $krs->whereIn('status', ['disetujui', 'diajukan']))
+                ->with('krs.mahasiswa:id,user_id')
+                ->get()
+                ->pluck('krs.mahasiswa.user_id')
+                ->filter();
+            $targetUserIds = $targetUserIds->merge($krsUserIds);
+        }
+
+        $pesertaUserIds = TryoutPeserta::query()
+            ->where('quiz_id', $quiz->id)
+            ->with('mahasiswa:id,user_id')
+            ->get()
+            ->pluck('mahasiswa.user_id')
+            ->filter();
+        $targetUserIds = $targetUserIds->merge($pesertaUserIds);
+
+        $uniqueUserIds = $targetUserIds->map(fn ($id) => (int) $id)->filter()->unique()->values()->all();
+        if ($uniqueUserIds === []) {
+            return 0;
+        }
+
+        $isTryout = $quiz->tipe === Quiz::TIPE_TRYOUT;
+        $label = $isTryout ? 'Tryout Baru' : 'Mini Quiz Baru';
+        $batasText = $quiz->ditutup_at
+            ? ' Batas pengerjaan: ' . Carbon::parse($quiz->ditutup_at)->format('d M Y H:i') . '.'
+            : '';
+        $rute = $isTryout
+            ? "/lms/{$kelasId}/quiz/{$quiz->id}"
+            : ($kelasId > 0 && $quiz->pertemuan_id ? "/lms/{$kelasId}/pertemuan/{$quiz->pertemuan_id}" : '/lms/tryout');
+
+        return $this->pushMany(
+            $uniqueUserIds,
+            LmsNotifikasi::JENIS_QUIZ_BARU,
+            "{$label}: {$quiz->judul}",
+            sprintf('%s "%s" telah dibuka dan siap dikerjakan.%s', $label, $quiz->judul, $batasText),
+            [
+                'rute' => $rute,
+                'kelas_id' => $kelasId > 0 ? $kelasId : null,
+                'entitas_type' => 'lms_quiz',
+                'entitas_id' => $quiz->id,
+                'prioritas' => LmsNotifikasi::PRIORITAS_TINGGI,
+                'dedup_key' => sprintf('quiz_baru:%d', $quiz->id),
             ]
         );
     }

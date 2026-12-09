@@ -4,10 +4,10 @@
 > **Base URL**: `/api/v1/sikeu/pengajuan-operasional`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-09-25  
-> **Diperbarui**: 2026-11-26  
+> **Diperbarui**: 2026-12-09 (scoping `GET index`: non-admin tanpa izin `sikeu.pengajuan.approve`/`sikeu.kas.manage` hanya melihat pengajuan dengan `pemohon_id = user.id`)  
 >
 > **Otorisasi RBAC**:
-> - `GET index` / `show`: `sikeu.pengajuan.read`, `sikeu.pengajuan.create`, `sikeu.pengajuan.approve`, atau `sikeu.kas.manage` (atau Super Admin / Admin).
+> - `GET index` / `show`: `sikeu.pengajuan.read`, `sikeu.pengajuan.create`, `sikeu.pengajuan.approve`, atau `sikeu.kas.manage` (atau Super Admin / Admin). Pengguna tanpa izin `sikeu.pengajuan.approve` / `sikeu.kas.manage` otomatis di-scope ke `pemohon_id = user.id`.
 > - `POST store`: `sikeu.pengajuan.create` (atau Super Admin / Admin).
 > - `POST approve` / `pencairan` / `setujui-panjar-simpeg` / `tutup-lpj-simpeg` / `lpj/{id}/verifikasi`: `sikeu.pengajuan.approve` atau `sikeu.kas.manage` (atau Super Admin / Admin).
 > - `POST lpj`: pemilik pengajuan (`pemohon_id`) atau permission `sikeu.pengajuan.create` / `sikeu.pengajuan.approve` / `sikeu.kas.manage`.

@@ -172,6 +172,7 @@ Route::middleware('can:siakad.kelas.manage')->group(function () {
     Route::put('/quiz/{quizId}', [QuizController::class, 'update']);
     Route::delete('/quiz/{quizId}', [QuizController::class, 'destroy']);
     Route::post('/quiz/{quizId}/soal', [QuizController::class, 'attachSoal']);
+    Route::post('/quiz/{quizId}/soal/bulk-attach', [QuizController::class, 'bulkAttachSoal']);
     Route::post('/quiz/{quizId}/import-soal', [QuizController::class, 'importSoal']);
     Route::delete('/quiz-soal/{quizSoalId}', [QuizController::class, 'detachSoal']);
     Route::post('/attempt/{attemptId}/reset', [QuizController::class, 'resetAttempt']);
