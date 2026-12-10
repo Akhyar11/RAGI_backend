@@ -10,6 +10,8 @@ class Rps extends Model
 {
     use HasFactory, SoftDeletes;
 
+    public const STATUS_DISETUJUI = 'disetujui';
+
     protected $table = 'siakad_rps';
 
     protected $fillable = [

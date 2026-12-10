@@ -176,6 +176,8 @@ Route::prefix('perkuliahan')->group(function () {
     Route::get('/krs/monitoring', [PerkuliahanController::class, 'monitoringKrsProdi']);
     Route::get('/krs/monitoring/mahasiswa', [PerkuliahanController::class, 'monitoringKrsMahasiswa']);
     Route::get('/krs/monitoring/mahasiswa/{mahasiswaId}', [PerkuliahanController::class, 'monitoringKrsMahasiswaDetail'])->whereNumber('mahasiswaId');
+    Route::get('/rps-saya', [\App\Http\Controllers\API\Siakad\RpsMahasiswaController::class, 'index']);
+    Route::get('/rps-saya/{mataKuliahId}', [\App\Http\Controllers\API\Siakad\RpsMahasiswaController::class, 'show'])->whereNumber('mataKuliahId');
     Route::get('/krs/active', [PerkuliahanController::class, 'getActiveKrs']);
     Route::get('/krs/available-classes', [PerkuliahanController::class, 'getAvailableClasses']);
     Route::post('/krs/add-class', [PerkuliahanController::class, 'addClassToKrs']);

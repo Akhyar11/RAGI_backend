@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             \Database\Seeders\IAM\ModuleSeeder::class,
             \Database\Seeders\IAM\MenuSeeder::class,
             \Database\Seeders\IAM\MenuValidasiManualSeeder::class,
+            \Database\Seeders\IAM\SiakadMahasiswaMenuSeeder::class,
             \Database\Seeders\IAM\MenuApprovalTahapSeeder::class,
             \Database\Seeders\SpmbMenuCalonMahasiswaSeeder::class,
             \Database\Seeders\SpmbMenuAdminSeeder::class,
