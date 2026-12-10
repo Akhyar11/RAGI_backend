@@ -1,6 +1,6 @@
 # AkademikController
 
-> **Modul**: SIAKAD / **Base URL**: `/api/v1/siakad/akademik` / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat**: 2026-11-13 / **Diperbarui**: 2026-11-21
+> **Modul**: SIAKAD / **Base URL**: `/api/v1/siakad/akademik` / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat**: 2026-11-13 / **Diperbarui**: 2026-12-09 (`dashboardSummary` mendukung scoping RBAC `mode: dosen` vs `mode: admin` serta `403` untuk role tanpa akses)
 
 Master akademik SIAKAD: tahun akademik, fakultas, program studi, kurikulum, mata kuliah, dan dosen. Sumber program studi kini tabel `siakad_program_studi`.
 
@@ -15,9 +15,9 @@ Master akademik SIAKAD: tahun akademik, fakultas, program studi, kurikulum, mata
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
-| GET | `/api/v1/siakad/akademik/referensi-options?tipe={tipe}` | Opsi dropdown master akademik dari database | ✅ |
 |---|---|---|---|
-| GET | `/api/v1/siakad/akademik/dashboard/summary` | Ringkasan dashboard akademik | ✅ |
+| GET | `/api/v1/siakad/akademik/referensi-options?tipe={tipe}` | Opsi dropdown master akademik dari database | ✅ |
+| GET | `/api/v1/siakad/akademik/dashboard/summary` | Ringkasan dashboard akademik (mode `admin` atau `dosen` sesuai RBAC) | ✅ |
 | GET | `/api/v1/siakad/akademik/tahun-akademik` | Daftar tahun akademik | ✅ |
 | POST | `/api/v1/siakad/akademik/tahun-akademik` | Tambah tahun akademik | ✅ |
 | PATCH | `/api/v1/siakad/akademik/tahun-akademik/{id}/set-active` | Aktifkan tahun akademik | ✅ |
@@ -47,6 +47,38 @@ Master akademik SIAKAD: tahun akademik, fakultas, program studi, kurikulum, mata
 | POST | `/api/v1/siakad/akademik/dosen` | Tambah dosen | ✅ |
 | PUT | `/api/v1/siakad/akademik/dosen/{id}` | Perbarui dosen | ✅ |
 | DELETE | `/api/v1/siakad/akademik/dosen/{id}` | Hapus dosen | ✅ |
+
+---
+
+## [GET] /api/v1/siakad/akademik/dashboard/summary
+
+Mengembalikan ringkasan dashboard akademik sesuai peran RBAC pengguna (`mode: "admin"` untuk Admin/Operator, `mode: "dosen"` untuk Dosen Pengajar non-admin). Mengembalikan `403 Forbidden` jika user bukan Admin/Operator maupun Dosen.
+
+### Response Sukses (`200 OK` — Mode Dosen)
+```json
+{
+    "status": "success",
+    "message": "Ringkasan dashboard dosen berhasil dimuat",
+    "data": {
+        "mode": "dosen",
+        "tahun_akademik_aktif": { "id": 139, "kode": "20261", "nama": "2026/2027 Ganjil" },
+        "dosen": { "id": 434, "nidn": "0617098301", "nama_lengkap": "EDY SUSANTO", "program_studi": "Teknologi Rekayasa Perangkat Lunak" },
+        "total_kelas_diampu": 14,
+        "total_mahasiswa_kelas": 320,
+        "total_mahasiswa_wali": 18,
+        "total_pertemuan_terlaksana": 12,
+        "kelas_diampu": []
+    }
+}
+```
+
+### Response Error (`403 Forbidden`)
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki hak akses untuk melihat ringkasan dashboard akademik."
+}
+```
 
 ---
 

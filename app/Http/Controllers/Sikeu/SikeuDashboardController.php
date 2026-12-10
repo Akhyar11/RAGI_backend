@@ -38,10 +38,22 @@ class SikeuDashboardController extends Controller
                 $user->hasRole('operator_sikeu')
                 || $user->hasRole('kabag_keuangan')
                 || $user->hasRole('admin_keuangan_akuntansi')
+                || $user->hasPermission('sikeu.dashboard.read')
+                || $user->hasPermission('sikeu.akuntansi.read')
+                || $user->hasPermission('sikeu.laporan.read')
             );
             $isPetugasKasKecil = $user && (
-                $user->hasRole('petugas_kas_kecil') || $user->hasRole('petugas_kaskecil')
+                $user->hasRole('petugas_kas_kecil')
+                || $user->hasRole('petugas_kaskecil')
+                || $user->hasPermission('sikeu.kaskecil.read')
             ) && !$user->isSuperAdmin() && !$user->isAdmin() && !$isAdminKeuangan;
+
+            if (!$isPetugasKasKecil && !$isAdminKeuangan && (!$user || (!$user->isSuperAdmin() && !$user->isAdmin()))) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Anda tidak memiliki hak akses untuk melihat ringkasan dashboard keuangan.',
+                ], 403);
+            }
 
             // Khusus Petugas Kas Kecil: Hanya tampilkan unit petty cash & transaksi dari unit miliknya
             if ($isPetugasKasKecil) {

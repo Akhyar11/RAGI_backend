@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Attendance;
 use App\Models\NationalHoliday;
 use App\Models\Simpeg\Pegawai;
+use App\Models\Simpeg\PresensiPegawai;
+use App\Services\Simpeg\CutiPresensiSyncService;
 use Carbon\Carbon;
 
 class AttendanceCutoffService
@@ -79,6 +81,29 @@ class AttendanceCutoffService
                     // Sudah ditandai alfa sebelumnya
                     continue;
                 }
+            }
+
+            // Jangan tandai alfa bila pegawai memiliki pengajuan cuti/izin tidak masuk yang sudah disetujui
+            $approvedCuti = app(CutiPresensiSyncService::class)->findApprovedForDate($employee->id, $dateStr);
+            if ($approvedCuti !== null) {
+                PresensiPegawai::updateOrCreate(
+                    [
+                        'pegawai_id' => $employee->id,
+                        'tanggal' => $dateStr,
+                    ],
+                    [
+                        'status_kehadiran' => $approvedCuti['status_kehadiran'],
+                        'status' => 'approved',
+                        'source' => 'cuti_system',
+                        'notes' => $approvedCuti['catatan'],
+                        'catatan' => $approvedCuti['catatan'],
+                        'is_approved_by_admin' => true,
+                        'approved_by' => $approvedCuti['approved_by'],
+                        'approved_at' => now(),
+                    ]
+                );
+
+                continue;
             }
 
             // Tandai sebagai alfa

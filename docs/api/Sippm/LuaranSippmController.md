@@ -4,16 +4,25 @@
 > **Base URL**: `/api/sippm/luaran`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-11-11  
-> **Diperbarui**: 2026-12-08
+> **Diperbarui**: 2026-12-10
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
+| GET | `/api/sippm/luaran/sdg-options` | Mengambil daftar referensi 17 Tujuan Pembangunan Berkelanjutan (SDGs) | ✅ Bearer (`sippm.luaran.read`) |
+| POST | `/api/sippm/luaran/classify-sdgs` | Menjalankan klasifikasi otomatis awal SDGs (1–17) untuk data yang belum terpetakan | ✅ Bearer (`sippm.luaran.verify`) |
+| GET | `/api/sippm/luaran/proposal-options` | Mengambil daftar proposal kegiatan yang dapat ditautkan ke luaran (untuk dropdown `<AsyncSelect />`) | ✅ Bearer (`sippm.luaran.read`) |
 | GET | `/api/sippm/luaran/publikasi` | Mengambil daftar publikasi ilmiah (ter-scope per pengguna untuk non-admin; support `search`, `indexing`, `sort_by`, `sort_order`, `per_page`) | ✅ Bearer (`sippm.luaran.read`) |
 | POST | `/api/sippm/luaran/publikasi` | Mendaftarkan artikel publikasi ilmiah baru (non-admin dibatasi untuk `pegawai_id` miliknya) | ✅ Bearer (`sippm.luaran.create`) |
+| GET | `/api/sippm/luaran/publikasi/{id}` | Mengambil detail lengkap publikasi ilmiah beserta proposal, laporan kontrak terkait, & URL berkas dokumen | ✅ Bearer (`sippm.luaran.read`) |
+| PUT / POST | `/api/sippm/luaran/publikasi/{id}` | Memperbarui data publikasi ilmiah, tautan proposal, dan dokumen (`file_artikel`, `file_proposal`, `file_laporan`, `file_pendukung`) oleh Admin LPPM atau pemilik | ✅ Bearer (`sippm.luaran.create` / Admin) |
+| DELETE | `/api/sippm/luaran/publikasi/{id}` | Menghapus (soft-delete) publikasi ilmiah oleh Admin LPPM atau pemilik | ✅ Bearer (`sippm.luaran.create` / Admin) |
 | GET | `/api/sippm/luaran/hki` | Mengambil daftar sertifikat HKI, paten, dan buku (ter-scope per pengguna untuk non-admin) | ✅ Bearer (`sippm.luaran.read`) |
 | POST | `/api/sippm/luaran/hki` | Mendaftarkan HKI / paten / buku baru (non-admin dibatasi untuk `pegawai_id` miliknya) | ✅ Bearer (`sippm.luaran.create`) |
+| GET | `/api/sippm/luaran/hki/{id}` | Mengambil detail lengkap HKI / paten / buku beserta proposal, laporan kontrak terkait, & URL berkas dokumen | ✅ Bearer (`sippm.luaran.read`) |
+| PUT / POST | `/api/sippm/luaran/hki/{id}` | Memperbarui data HKI / paten / buku, tautan proposal, dan dokumen (`file_sertifikat_buku`, `file_proposal`, `file_laporan`, `file_pendukung`) oleh Admin LPPM atau pemilik | ✅ Bearer (`sippm.luaran.create` / Admin) |
+| DELETE | `/api/sippm/luaran/hki/{id}` | Menghapus (soft-delete) data HKI / paten / buku oleh Admin LPPM atau pemilik | ✅ Bearer (`sippm.luaran.create` / Admin) |
 | POST | `/api/sippm/luaran/fetch-external` | Menarik metadata artikel dari Scopus, SINTA, atau DOI | ✅ Bearer (`sippm.luaran.read`) |
 | POST | `/api/sippm/luaran/import-external` | Mengimpor hasil penarikan eksternal ke basis data lokal | ✅ Bearer (`sippm.luaran.create`) |
 | GET | `/api/sippm/luaran/sister/dosen-options` | Mengambil daftar dosen bertaut `sister_id_sdm` (non-admin hanya menampilkan dirinya sendiri) | ✅ Bearer (`sippm.luaran.read`) |
@@ -44,7 +53,8 @@
 | `indexing` | string | ❌ | — | Filter indeksasi publikasi (`scopus_q1`–`scopus_q4`, `wos`, `sinta_1`–`sinta_6`, `lainnya`) |
 | `jenis_publikasi` | string | ❌ | — | Filter jenis publikasi (`jurnal_internasional_bereputasi`, `jurnal_nasional_terakreditasi`, `prosiding_internasional`, `prosiding_nasional`, `jurnal_non_akreditasi`) |
 | `sumber_sinkronisasi` | string | ❌ | — | Filter asal data (`manual`, `sister`, `scopus`, `sinta`, `doi`) |
-| `is_verified_lppm` | string/bool | ❌ | — | Filter status verifikasi LPPM (`verified`/`true` atau `pending`/`false`) |
+| `is_verified_lppm` / `status_verifikasi` | string/bool | ❌ | — | Filter status verifikasi LPPM (`verified`/`true`, `pending`/`false`, atau `rejected`) |
+| `sdg_goal` | integer | ❌ | — | Filter nomor SDGs (`1`–`17`) |
 | `tahun` | string | ❌ | — | Filter tahun terbit (cocok dengan `volume_issue_tahun` atau tahun input) |
 | `sort_by` | string | ❌ | `created_at` | Kolom pengurutan yang diizinkan: `id`, `judul_artikel`, `nama_jurnal_prosiding`, `indexing`, `jenis_publikasi`, `is_verified_lppm`, `created_at`, `synced_at` |
 | `sort_order` | string | ❌ | `desc` | Arah urutan (`asc` / `desc`) |
@@ -919,3 +929,342 @@
   "message": "Progres sinkronisasi SISTER tidak ditemukan atau sudah kedaluwarsa."
 }
 ```
+
+---
+
+## 10. GET /api/sippm/luaran/proposal-options
+
+> Mengambil daftar opsi Proposal Penelitian/Pengabdian untuk ditautkan ke data Publikasi Ilmiah atau HKI/Paten (ter-scope otomatis untuk non-admin LPPM).
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `search` | string | ❌ | — | Filter pencarian judul proposal, kode proposal, atau nama ketua |
+| `pegawai_id` | integer | ❌ | — | Khusus Admin LPPM: filter proposal yang melibatkan pegawai tertentu |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Daftar proposal tertaut berhasil diambil.",
+  "data": [
+    {
+      "id": 12,
+      "kode_proposal": "PRP-2026-0012",
+      "judul": "Pengembangan Sistem Rekam Medis Berbasis AI",
+      "jenis_kegiatan": "penelitian",
+      "status": "lolos",
+      "tahun_anggaran": "2026",
+      "skema_nama": "Penelitian Dasar Unggulan",
+      "ketua_nama": "Dr. Budi Santoso"
+    }
+  ]
+}
+```
+
+### Response Error
+
+* **401 Unauthorized** / **403 Forbidden** (tanpa permission `sippm.luaran.read`)
+
+---
+
+## 11. GET /api/sippm/luaran/publikasi/{id}
+
+> Mengambil detail lengkap satu publikasi ilmiah beserta relasi pegawai, proposal tertaut, kontrak/laporan kegiatan proposal, dan signed URL dokumen lampiran (`file_artikel_url`, `file_proposal_url`, `file_laporan_url`, `file_pendukung_url`).
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Detail publikasi ilmiah berhasil diambil.",
+  "data": {
+    "id": 1,
+    "pegawai_id": 12,
+    "proposal_id": 5,
+    "judul_artikel": "Implementasi AI pada Layanan Kesehatan",
+    "jenis_publikasi": "jurnal_nasional_terakreditasi",
+    "nama_jurnal_prosiding": "Jurnal Manajemen Informasi Kesehatan",
+    "indexing": "sinta_2",
+    "volume_issue_tahun": "Vol. 14 No. 1 (2026)",
+    "doi": "10.33560/jmiki.v14i1.100",
+    "url_artikel": "https://doi.org/10.33560/jmiki.v14i1.100",
+    "publisher": "APTIRMIKI",
+    "citation_count": 4,
+    "keterangan": "Luaran wajib hibah penelitian",
+    "file_artikel_url": "https://.../api/files/view?...",
+    "file_proposal_url": "https://.../api/files/view?...",
+    "file_laporan_url": "https://.../api/files/view?...",
+    "file_pendukung_url": null,
+    "is_verified_lppm": false
+  }
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**, **403 Forbidden** (bukan Admin LPPM/Admin Prodi terkait/pemilik), **404 Not Found**
+
+---
+
+## 12. PUT / POST /api/sippm/luaran/publikasi/{id}
+
+> Memperbarui metadata publikasi ilmiah, menautkan proposal penelitian/pengabdian, serta mengunggah/mengganti/menghapus berkas dokumen (`multipart/form-data`). Hanya boleh diakses oleh **Admin LPPM** atau **pegawai pemilik data** (`pegawai_id`).
+
+### Request Body (`multipart/form-data` atau JSON)
+
+| Field | Type | Required | Validasi | Deskripsi |
+|---|---|---|---|---|
+| `judul_artikel` | string | ✅ | `required|string` | Judul artikel |
+| `nama_jurnal_prosiding` | string | ✅ | `required|string|max:255` | Nama jurnal atau prosiding |
+| `jenis_publikasi` | string | ✅ | `in:jurnal_internasional_bereputasi,jurnal_nasional_terakreditasi,prosiding_internasional,prosiding_nasional,jurnal_non_akreditasi` | Jenis publikasi |
+| `indexing` | string | ❌ | `nullable|in:scopus_q1..q4,sinta_1..6,wos,lainnya` | Kategori indeksasi |
+| `volume_issue_tahun` | string | ✅ | `required|string|max:100` | Volume, issue, tahun terbit |
+| `proposal_id` | integer | ❌ | `nullable|exists:sippm_proposal_kegiatan,id` | ID proposal tertaut |
+| `pegawai_id` | integer | ❌ | `nullable|exists:simpeg_pegawai,id` | Hanya Admin LPPM yang dapat mengubah kepemilikan |
+| `doi` | string | ❌ | `nullable|string|max:150` | Nomor DOI |
+| `url_artikel` | string | ❌ | `nullable|string|max:255` | Tautan artikel |
+| `publisher` | string | ❌ | `nullable|string|max:255` | Penerbit |
+| `citation_count` | integer | ❌ | `nullable|integer|min:0` | Jumlah sitasi |
+| `scopus_eid` / `sinta_article_id` | string | ❌ | `nullable|string|max:100` | ID eksternal Scopus / SINTA |
+| `keterangan` | string | ❌ | `nullable|string` | Catatan tambahan |
+| `sdg_goals` | integer[] / JSON | ❌ | `nullable|array` | Daftar nomor SDG (`1`–`17`); otomatis diklasifikasikan pada data baru bila kosong |
+| `file_artikel` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Naskah/bukti artikel (maks 10MB) |
+| `file_proposal` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Dokumen proposal terkait (maks 10MB) |
+| `file_laporan` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Dokumen laporan kegiatan terkait (maks 10MB) |
+| `file_pendukung` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Dokumen pendukung / LoA / lainnya (maks 10MB) |
+| `remove_file_*` | boolean | ❌ | `boolean` | Set `true` untuk menghapus lampiran lama terkait |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Data publikasi ilmiah berhasil diperbarui.",
+  "data": { "id": 1 }
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**, **403 Forbidden** (bukan Admin LPPM dan bukan pemilik data), **404 Not Found**, **422 Unprocessable Entity**
+
+---
+
+## 13. DELETE /api/sippm/luaran/publikasi/{id}
+
+> Menghapus (soft-delete) publikasi ilmiah oleh Admin LPPM atau pegawai pemilik data.
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Publikasi ilmiah berhasil dihapus.",
+  "data": null
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**, **403 Forbidden**, **404 Not Found**
+
+---
+
+## 14. GET /api/sippm/luaran/hki/{id}
+
+> Mengambil detail lengkap HKI, Paten, atau Buku beserta proposal, laporan kegiatan proposal, dan signed URL dokumen (`file_sertifikat_buku_url`, `file_proposal_url`, `file_laporan_url`, `file_pendukung_url`).
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Detail HKI / Paten berhasil diambil.",
+  "data": {
+    "id": 1,
+    "pegawai_id": 12,
+    "proposal_id": 5,
+    "jenis_luaran": "hak_cipta",
+    "judul": "Aplikasi Sistem Informasi Klinik",
+    "nomor_pencatatan_isbn": "EC00202612345",
+    "penerbit_lembaga": "DJKI Kemenkumham",
+    "tgl_terbit_catat": "2026-08-20",
+    "keterangan": "Hak cipta program komputer",
+    "file_sertifikat_buku_url": "https://.../api/files/view?...",
+    "file_proposal_url": null,
+    "file_laporan_url": null,
+    "file_pendukung_url": null
+  }
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**, **403 Forbidden**, **404 Not Found**
+
+---
+
+## 15. PUT / POST /api/sippm/luaran/hki/{id}
+
+> Memperbarui metadata HKI/Paten/Buku, tautan proposal, dan dokumen lampiran (`file_sertifikat_buku`, `file_proposal`, `file_laporan`, `file_pendukung`) oleh Admin LPPM atau pegawai pemilik data.
+
+### Request Body (`multipart/form-data` atau JSON)
+
+| Field | Type | Required | Validasi | Deskripsi |
+|---|---|---|---|---|
+| `jenis_luaran` | string | ✅ | `in:paten,hak_cipta,desain_industri,rahasia_dagang,buku_ajar,buku_monograf,book_chapter` | Kategori HKI / buku |
+| `judul` | string | ✅ | `required|string` | Judul karya HKI / buku |
+| `nomor_pencatatan_isbn` | string | ✅ | `required|string|max:100|unique:sippm_hki_dan_buku,nomor_pencatatan_isbn,{id}` | Nomor pencatatan / paten / ISBN |
+| `penerbit_lembaga` | string | ✅ | `required|string|max:255` | Lembaga pencatat / penerbit |
+| `tgl_terbit_catat` | string | ✅ | `required|date` | Tanggal terbit / catat (`YYYY-MM-DD`) |
+| `proposal_id` | integer | ❌ | `nullable|exists:sippm_proposal_kegiatan,id` | ID proposal tertaut |
+| `pegawai_id` | integer | ❌ | `nullable|exists:simpeg_pegawai,id` | Hanya Admin LPPM yang dapat mengubah kepemilikan |
+| `keterangan` | string | ❌ | `nullable|string` | Catatan tambahan |
+| `sdg_goals` | integer[] / JSON | ❌ | `nullable|array` | Daftar nomor SDG (`1`–`17`); otomatis diklasifikasikan pada data baru bila kosong |
+| `file_sertifikat_buku` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Berkas sertifikat HKI / buku (maks 10MB) |
+| `file_proposal` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Dokumen proposal terkait (maks 10MB) |
+| `file_laporan` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Dokumen laporan kegiatan terkait (maks 10MB) |
+| `file_pendukung` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Dokumen pendukung lainnya (maks 10MB) |
+| `remove_file_*` | boolean | ❌ | `boolean` | Set `true` untuk menghapus lampiran lama terkait |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Data HKI / Buku berhasil diperbarui.",
+  "data": { "id": 1 }
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**, **403 Forbidden**, **404 Not Found**, **422 Unprocessable Entity**
+
+---
+
+## 16. DELETE /api/sippm/luaran/hki/{id}
+
+> Menghapus (soft-delete) data HKI, Paten, atau Buku oleh Admin LPPM atau pegawai pemilik data.
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Data HKI / Buku berhasil dihapus.",
+  "data": null
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**, **403 Forbidden**, **404 Not Found**
+
+---
+
+## 17. GET /api/sippm/luaran/sdg-options
+
+> Mengambil katalog 17 Tujuan Pembangunan Berkelanjutan (SDGs) untuk pilihan form & filter.
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Daftar referensi SDGs berhasil diambil.",
+  "data": [
+    {
+      "id": 3,
+      "number": 3,
+      "code": "SDG 3",
+      "name": "Kehidupan Sehat dan Sejahtera",
+      "name_en": "Good Health and Well-Being",
+      "color": "#4c9f38"
+    }
+  ]
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**, **403 Forbidden**
+
+---
+
+## 18. POST /api/sippm/luaran/classify-sdgs
+
+> Menjalankan klasifikasi otomatis awal SDGs pada seluruh Proposal, Publikasi Ilmiah, dan HKI/Paten yang belum memiliki `sdg_goals`.
+
+### Request Body
+
+| Field | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `force` | boolean | ❌ | `false` | Set `true` untuk menghitung ulang semua record |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Klasifikasi otomatis SDGs selesai: 5 proposal, 12 publikasi, 4 HKI/buku diperbarui.",
+  "data": {
+    "proposal_updated": 5,
+    "publikasi_updated": 12,
+    "hki_updated": 4
+  }
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**, **403 Forbidden**
+
+---
+
+## 19. POST /api/sippm/luaran/publikasi/{id}/verify & /hki/{id}/verify
+
+> Menyetujui (`verified`) atau menolak (`rejected`) verifikasi luaran Publikasi Ilmiah / HKI oleh Admin LPPM beserta catatan opsional.
+
+### Request Body
+
+| Field | Type | Required | Validasi | Deskripsi |
+|---|---|---|---|---|
+| `status` | string | ❌ | `in:verified,rejected` | Default `verified` |
+| `catatan_verifikasi` | string | ❌ | `nullable|string|max:1000` | Alasan penolakan atau catatan verifikasi LPPM |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Publikasi ilmiah telah ditolak. Pemilik data atau admin masih dapat memperbaiki maupun menghapus data ini.",
+  "data": {
+    "id": 1,
+    "is_verified_lppm": false,
+    "status_verifikasi": "rejected",
+    "catatan_verifikasi": "Mohon lengkapi berkas naskah dan tautan DOI."
+  }
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**, **403 Forbidden**, **404 Not Found**, **422 Unprocessable Entity**

@@ -643,6 +643,11 @@ class LmsService
             ->orderByDesc('id')
             ->first(['id', 'kode_rps', 'status', 'catatan_revisi']);
 
+        $isMahasiswaViewer = ($viewerContext['viewer_mode'] ?? null) === 'mahasiswa';
+        $kehadiranSayaCount = $isMahasiswaViewer
+            ? $absensiSayaByPertemuan->where('is_submitted', true)->where('status', AbsensiMahasiswa::STATUS_HADIR)->count()
+            : null;
+
         return [
             'kelas' => $kelas,
             'kelas_gabungan' => $kelas->resolveKelasGabunganInfo(),
@@ -673,13 +678,14 @@ class LmsService
                 'persentase_selesai' => $totalPertemuan > 0 ? round(($pertemuanTerisi / $totalPertemuan) * 100) : 0,
             ],
             'statistik' => [
-                'total_mahasiswa' => $totalMahasiswa,
+                'total_mahasiswa' => $isMahasiswaViewer ? null : $totalMahasiswa,
                 'total_tugas' => $totalTugas,
-                'rata_hadir_persen' => $rataHadirPersen,
+                'rata_hadir_persen' => $isMahasiswaViewer ? null : $rataHadirPersen,
                 // Alias kontrak frontend
                 'total_materi' => $totalMateri,
-                'total_izin_pending' => $totalIzinPending,
-                'total_mahasiswa_krs' => $totalMahasiswa,
+                'total_izin_pending' => $isMahasiswaViewer ? null : $totalIzinPending,
+                'total_mahasiswa_krs' => $isMahasiswaViewer ? null : $totalMahasiswa,
+                'kehadiran_saya_count' => $kehadiranSayaCount,
             ],
         ];
     }
@@ -871,11 +877,63 @@ class LmsService
             $pertemuan->token_rotated_at = null;
         }
 
+        $rpsMingguan = null;
+        if ($pertemuan->kelas?->mata_kuliah_id) {
+            $rps = \App\Models\Siakad\Rps::where('mata_kuliah_id', $pertemuan->kelas->mata_kuliah_id)
+                ->orderByRaw("CASE WHEN status = 'disetujui' THEN 0 ELSE 1 END")
+                ->orderByDesc('id')
+                ->first(['id', 'kode_rps', 'status']);
+
+            if ($rps) {
+                $sesi = \App\Models\Siakad\RpsMingguan::with(['subCpmk.cpmk'])
+                    ->where('rps_id', $rps->id)
+                    ->where('minggu_ke', $pertemuan->pertemuan_ke)
+                    ->first();
+
+                if ($sesi) {
+                    $rpsMingguan = [
+                        'id' => $sesi->id,
+                        'rps_id' => $rps->id,
+                        'kode_rps' => $rps->kode_rps,
+                        'status_rps' => $rps->status,
+                        'minggu_ke' => (int) $sesi->minggu_ke,
+                        'jenis_pertemuan' => $sesi->jenis_pertemuan,
+                        'kemampuan_akhir' => $sesi->kemampuan_akhir,
+                        'bahan_kajian' => $sesi->bahan_kajian,
+                        'topik_materi' => $sesi->topik_materi,
+                        'sub_topik_materi' => $sesi->sub_topik_materi,
+                        'bentuk_metode' => $sesi->bentuk_metode,
+                        'estimasi_waktu' => $sesi->estimasi_waktu,
+                        'pengalaman_belajar' => $sesi->pengalaman_belajar,
+                        'penugasan_mahasiswa' => $sesi->penugasan_mahasiswa,
+                        'indikator_penilaian' => $sesi->indikator_penilaian,
+                        'bobot_penilaian' => $sesi->bobot_penilaian !== null ? (float) $sesi->bobot_penilaian : null,
+                        'sub_cpmk' => $sesi->subCpmk ? [
+                            'id' => $sesi->subCpmk->id,
+                            'kode' => $sesi->subCpmk->kode_sub_cpmk,
+                            'deskripsi' => $sesi->subCpmk->deskripsi,
+                            'cpmk_kode' => $sesi->subCpmk->cpmk?->kode_cpmk ?? $sesi->subCpmk->cpmk?->kode ?? null,
+                            'cpmk_deskripsi' => $sesi->subCpmk->cpmk?->deskripsi ?? null,
+                        ] : null,
+                    ];
+                }
+            }
+        }
+
+        $masterReferensi = \Illuminate\Support\Facades\DB::table('spmb_master_referensi')
+            ->where('modul', 'siakad')
+            ->where('is_active', true)
+            ->whereIn('tipe', ['tipe_konten_lms', 'status_absensi', 'tipe_izin', 'tipe_izin_absensi', 'status_persetujuan_izin'])
+            ->orderBy('urutan')
+            ->get(['id', 'tipe', 'modul', 'kode', 'nama', 'urutan', 'is_active']);
+
         return [
             'pertemuan' => $pertemuan,
             'viewer_context' => $viewerContext,
             // Fallback isian form jurnal/presensi dari plotting kelas.
             'plotting' => $this->resolvePlottingDefault($pertemuan),
+            'rps_mingguan' => $rpsMingguan,
+            'master_referensi' => $masterReferensi,
             'materi_list' => $materiList,
             'tugas_list' => $tugasList,
             'quiz_list' => $quizList->values(),

@@ -32,8 +32,10 @@ class SisterLuaranSyncService
     public function __construct(
         private SisterApiClientService $sisterClient,
         private ?JournalIndexResolverService $indexResolver = null,
+        private ?SdgClassifierService $sdgClassifier = null,
     ) {
         $this->indexResolver ??= app(JournalIndexResolverService::class);
+        $this->sdgClassifier ??= app(SdgClassifierService::class);
     }
 
     /**
@@ -454,6 +456,10 @@ class SisterLuaranSyncService
                 'sumber_sinkronisasi' => 'sister',
             ];
 
+            if (empty($existing->sdg_goals) && ! empty($payload['sdg_goals'])) {
+                $updatable['sdg_goals'] = $payload['sdg_goals'];
+            }
+
             if (($payload['citation_count'] ?? 0) > (int) $existing->citation_count) {
                 $updatable['citation_count'] = (int) $payload['citation_count'];
             }
@@ -471,6 +477,7 @@ class SisterLuaranSyncService
 
         PublikasiIlmiah::create(array_merge($payload, [
             'is_verified_lppm' => false,
+            'status_verifikasi' => 'pending',
             'sumber_sinkronisasi' => 'sister',
             'synced_at' => now(),
         ]));
@@ -505,6 +512,10 @@ class SisterLuaranSyncService
                 'sumber_sinkronisasi' => 'sister',
             ];
 
+            if (empty($existing->sdg_goals) && ! empty($payload['sdg_goals'])) {
+                $updatable['sdg_goals'] = $payload['sdg_goals'];
+            }
+
             $existing->fill($updatable);
             if (! $existing->isDirty()) {
                 return 'unchanged';
@@ -518,6 +529,7 @@ class SisterLuaranSyncService
 
         HkiDanBuku::create(array_merge($payload, [
             'is_verified_lppm' => false,
+            'status_verifikasi' => 'pending',
             'sumber_sinkronisasi' => 'sister',
             'synced_at' => now(),
         ]));
@@ -590,6 +602,7 @@ class SisterLuaranSyncService
             'url_artikel' => $tautan,
             'publisher' => $publisher,
             'citation_count' => (int) ($resolved['citation_count'] ?? 0),
+            'sdg_goals' => $this->sdgClassifier->classify($title, $namaJurnal, $publisher, $src['keterangan'] ?? null),
         ];
     }
 
@@ -663,6 +676,7 @@ class SisterLuaranSyncService
             'nomor_pencatatan_isbn' => Str::limit($nomor, 100, ''),
             'penerbit_lembaga' => Str::limit($penerbit, 255, ''),
             'tgl_terbit_catat' => $tglCatat,
+            'sdg_goals' => $this->sdgClassifier->classify($judul, $jenisLuaran, $penerbit, $src['keterangan'] ?? null),
         ];
     }
 

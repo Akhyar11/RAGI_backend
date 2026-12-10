@@ -10,13 +10,16 @@ use App\Models\ShiftTemplate;
 use App\Models\Simpeg\GajiDetail;
 use App\Models\Simpeg\GajiPegawai;
 use App\Models\Simpeg\IzinJamKerja;
+use App\Models\Simpeg\MasterJenisCuti;
 use App\Models\Simpeg\MasterJenisIzinJamKerja;
 use App\Models\Simpeg\Pegawai;
+use App\Models\Simpeg\PengajuanCuti;
 use App\Models\Simpeg\PresensiPegawai;
 use App\Models\Simpeg\PresensiPeriode;
 use App\Models\Simpeg\UnitKerja;
 use App\Models\SystemSetting;
 use App\Models\User;
+use App\Services\AttendanceCutoffService;
 use App\Services\AttendanceRecapService;
 use App\Services\AttendanceService;
 use App\Services\Simpeg\IzinJamKerjaService;
@@ -361,5 +364,111 @@ class SimpegIzinJamKerjaPresensiTest extends TestCase
             ->assertJsonPath('data.matrix.0.matrix.2026-12-10.in_status', 'late')
             ->assertJsonPath('data.matrix.0.matrix.2026-12-10.in_excused_by_izin', false)
             ->assertJsonPath('data.matrix.0.summary.total_terlambat', 1);
+    }
+
+    public function test_approved_izin_tidak_masuk_turns_matrix_yellow_and_overrides_prior_alfa(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-16 12:00:00'));
+
+        $jenisAlasanPenting = MasterJenisCuti::create([
+            'kode' => 'CUTI-ALASAN-PENTING',
+            'nama' => 'Cuti Alasan Penting',
+            'tipe_durasi' => 'fleksibel',
+            'durasi_hari' => 1,
+            'satuan' => 'hari',
+            'lampiran_wajib' => false,
+            'urutan' => 1,
+            'is_active' => true,
+        ]);
+
+        // Hari 2026-12-11 (Jumat) sudah sempat ditandai alfa oleh cutoff harian sebelum izin disetujui
+        PresensiPegawai::create([
+            'presensi_periode_id' => $this->periode->id,
+            'pegawai_id' => $this->pegawai->id,
+            'tanggal' => '2026-12-11',
+            'status_kehadiran' => 'alfa',
+            'status' => 'alfa',
+            'source' => 'system_cutoff',
+        ]);
+
+        // Pegawai mengajukan izin tidak masuk 2026-12-11 s/d 2026-12-14 (Jumat s/d Senin, Minggu 13 Des libur)
+        $cuti = PengajuanCuti::create([
+            'pegawai_id' => $this->pegawai->id,
+            'master_jenis_cuti_id' => $jenisAlasanPenting->id,
+            'jenis_cuti' => 'alasan_penting',
+            'tanggal_mulai' => '2026-12-11',
+            'tanggal_selesai' => '2026-12-14',
+            'jumlah_hari' => 4,
+            'alasan' => 'Keperluan keluarga di luar kota',
+            'status_approval' => 'pending',
+        ]);
+
+        $this->actingAs($this->admin, 'api')
+            ->patchJson("/api/simpeg/cuti/{$cuti->id}/status", [
+                'status_approval' => 'approved',
+                'catatan_approval' => 'Disetujui pimpinan',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status_approval', 'approved');
+
+        // 2026-12-11 berubah dari alfa menjadi izin; 2026-12-14 terbuat sebagai izin; Minggu 2026-12-13 tidak dibuatkan izin
+        $this->assertDatabaseHas('simpeg_presensi_pegawai', [
+            'pegawai_id' => $this->pegawai->id,
+            'tanggal' => '2026-12-11',
+            'status_kehadiran' => 'izin',
+            'source' => 'cuti_system',
+        ]);
+        $this->assertDatabaseHas('simpeg_presensi_pegawai', [
+            'pegawai_id' => $this->pegawai->id,
+            'tanggal' => '2026-12-14',
+            'status_kehadiran' => 'izin',
+            'source' => 'cuti_system',
+        ]);
+
+        // Data cuti disetujui historis tanpa row presensi juga harus terbaca kuning & dicegah dari cutoff alfa
+        $jenisSakit = MasterJenisCuti::create([
+            'kode' => 'IZIN_SAKIT',
+            'nama' => 'Izin Sakit',
+            'tipe_durasi' => 'fleksibel',
+            'durasi_hari' => 1,
+            'satuan' => 'hari',
+            'lampiran_wajib' => false,
+            'urutan' => 2,
+            'is_active' => true,
+        ]);
+
+        PengajuanCuti::create([
+            'pegawai_id' => $this->pegawai->id,
+            'master_jenis_cuti_id' => $jenisSakit->id,
+            'jenis_cuti' => 'sakit',
+            'tanggal_mulai' => '2026-12-15',
+            'tanggal_selesai' => '2026-12-15',
+            'jumlah_hari' => 1,
+            'alasan' => 'Demam tinggi',
+            'status_approval' => 'approved',
+            'approved_by' => $this->admin->id,
+        ]);
+
+        $matrixRes = $this->actingAs($this->admin, 'api')
+            ->getJson("/api/simpeg/presensi/{$this->periode->id}?bundle=1&view=matrix");
+
+        $matrixRes->assertStatus(200)
+            ->assertJsonPath('data.matrix.0.matrix.2026-12-11.in_status', 'permission')
+            ->assertJsonPath('data.matrix.0.matrix.2026-12-11.out_status', 'permission')
+            ->assertJsonPath('data.matrix.0.matrix.2026-12-11.status_kehadiran', 'izin')
+            ->assertJsonPath('data.matrix.0.matrix.2026-12-14.in_status', 'permission')
+            ->assertJsonPath('data.matrix.0.matrix.2026-12-14.out_status', 'permission')
+            ->assertJsonPath('data.matrix.0.matrix.2026-12-15.in_status', 'permission')
+            ->assertJsonPath('data.matrix.0.matrix.2026-12-15.out_status', 'permission')
+            ->assertJsonPath('data.matrix.0.matrix.2026-12-15.status_kehadiran', 'sakit');
+
+        // Cutoff harian pada 2026-12-15 tidak boleh menandai alfa karena cuti sakit sudah disetujui
+        app(AttendanceCutoffService::class)->runDailyCutoff('2026-12-15');
+        $this->assertDatabaseHas('simpeg_presensi_pegawai', [
+            'pegawai_id' => $this->pegawai->id,
+            'tanggal' => '2026-12-15',
+            'status_kehadiran' => 'sakit',
+            'source' => 'cuti_system',
+        ]);
     }
 }

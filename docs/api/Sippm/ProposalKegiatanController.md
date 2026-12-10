@@ -4,7 +4,7 @@
 > **Base URL**: `/api/sippm/proposal`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-11-11  
-> **Diperbarui**: 2026-12-08  
+> **Diperbarui**: 2026-12-10  
 
 ## Daftar Endpoint
 
@@ -45,6 +45,7 @@
 |---|---|---|---|---|
 | `search` | string | ❌ | — | Cari berdasarkan judul usulan proposal |
 | `status` | string | ❌ | — | Filter status (draft, submitted, lolos, dll.) |
+| `sdg_goal` | integer | ❌ | — | Filter nomor SDGs (`1`–`17`) |
 | `sort_by` | string | ❌ | `created_at` | Kolom pengurutan data |
 | `sort_order` | string | ❌ | `desc` | Arah pengurutan (`asc` atau `desc`) |
 | `per_page` | integer | ❌ | `15` | Pagination limit data per halaman |

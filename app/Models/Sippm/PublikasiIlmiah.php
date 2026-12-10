@@ -2,10 +2,12 @@
 
 namespace App\Models\Sippm;
 
+use App\Models\Simpeg\Pegawai;
+use App\Models\User;
+use App\Services\Storage\FileStorageService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use App\Models\Simpeg\Pegawai;
 
 class PublikasiIlmiah extends Model
 {
@@ -33,7 +35,16 @@ class PublikasiIlmiah extends Model
         'doi',
         'url_artikel',
         'file_artikel',
+        'file_proposal_path',
+        'file_laporan_path',
+        'file_pendukung_path',
+        'keterangan',
+        'sdg_goals',
         'is_verified_lppm',
+        'status_verifikasi',
+        'catatan_verifikasi',
+        'verified_by',
+        'verified_at',
         'scopus_eid',
         'sinta_article_id',
         'sister_id',
@@ -44,10 +55,51 @@ class PublikasiIlmiah extends Model
     ];
 
     protected $casts = [
+        'sdg_goals' => 'array',
         'is_verified_lppm' => 'boolean',
+        'verified_at' => 'datetime:Y-m-d H:i:s',
         'citation_count' => 'integer',
         'synced_at' => 'datetime:Y-m-d H:i:s',
     ];
+
+    protected $appends = [
+        'file_artikel_url',
+        'file_proposal_url',
+        'file_laporan_url',
+        'file_pendukung_url',
+    ];
+
+    public function getFileArtikelUrlAttribute(): ?string
+    {
+        return $this->resolveFileUrl($this->file_artikel);
+    }
+
+    public function getFileProposalUrlAttribute(): ?string
+    {
+        return $this->resolveFileUrl($this->file_proposal_path);
+    }
+
+    public function getFileLaporanUrlAttribute(): ?string
+    {
+        return $this->resolveFileUrl($this->file_laporan_path);
+    }
+
+    public function getFilePendukungUrlAttribute(): ?string
+    {
+        return $this->resolveFileUrl($this->file_pendukung_path);
+    }
+
+    private function resolveFileUrl(?string $path): ?string
+    {
+        if (empty($path)) {
+            return null;
+        }
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return $path;
+        }
+
+        return app(FileStorageService::class)->url($path, private: true);
+    }
 
     public function proposal()
     {
@@ -57,5 +109,10 @@ class PublikasiIlmiah extends Model
     public function pegawai()
     {
         return $this->belongsTo(Pegawai::class, 'pegawai_id');
+    }
+
+    public function verifier()
+    {
+        return $this->belongsTo(User::class, 'verified_by');
     }
 }

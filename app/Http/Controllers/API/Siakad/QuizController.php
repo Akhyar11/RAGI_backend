@@ -271,6 +271,46 @@ class QuizController extends Controller
     /**
      * Lepas beberapa soal sekaligus dari satu tryout/kuis.
      */
+    /**
+     * Lampirkan banyak soal sekaligus dari Bank Soal ke quiz/tryout (checklist).
+     */
+    public function bulkAttachSoal(Request $request, int $quizId): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.manage');
+
+        $validated = $request->validate([
+            'bank_soal_ids' => ['required', 'array', 'min:1', 'max:200'],
+            'bank_soal_ids.*' => ['required', 'integer', 'exists:siakad_bank_soal,id'],
+            'poin' => ['nullable', 'numeric', 'min:0.01'],
+        ]);
+
+        $result = $this->quizService->bulkAttachSoal(
+            $quizId,
+            $validated['bank_soal_ids'],
+            isset($validated['poin']) ? (float) $validated['poin'] : 1.0,
+            (int) $request->user()->id
+        );
+
+        try {
+            AuditLogService::record(
+                module: 'LMS',
+                action: 'create',
+                tableName: 'lms_quiz_soal',
+                recordId: $quizId,
+                oldValues: null,
+                newValues: $result
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log bulk lampirkan soal quiz: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "{$result['attached']} soal berhasil dilampirkan ke tryout.",
+            'data' => $result,
+        ], 201);
+    }
+
     public function bulkDeleteSoal(BulkDeleteQuizSoalRequest $request, int $quizId): JsonResponse
     {
         Gate::authorize('siakad.kelas.manage');

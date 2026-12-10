@@ -8,14 +8,19 @@ use App\Models\Sippm\HkiDanBuku;
 use App\Models\Sippm\ProposalKegiatan;
 use App\Models\Sippm\PublikasiIlmiah;
 use App\Models\User;
+use App\Services\AuditLogService;
 use App\Services\IAM\ApiIntegrationSyncException;
 use App\Services\Sippm\LuaranService;
 use App\Services\Sippm\ProposalService;
+use App\Services\Sippm\SdgClassifierService;
 use App\Services\Sippm\SisterLuaranSyncService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 
 class LuaranSippmController extends Controller
 {
@@ -124,12 +129,22 @@ class LuaranSippmController extends Controller
             }
         }
 
-        if ($request->has('is_verified_lppm') && $request->input('is_verified_lppm') !== '' && $request->input('is_verified_lppm') !== 'all') {
-            $val = strtolower((string) $request->input('is_verified_lppm'));
+        $statusParam = $request->input('status_verifikasi', $request->input('is_verified_lppm'));
+        if ($statusParam !== null && $statusParam !== '' && $statusParam !== 'all') {
+            $val = strtolower((string) $statusParam);
             if (in_array($val, ['verified', 'true', '1'], true)) {
-                $query->where('is_verified_lppm', true);
+                $query->where('status_verifikasi', 'verified');
+            } elseif (in_array($val, ['rejected', 'ditolak'], true)) {
+                $query->where('status_verifikasi', 'rejected');
             } elseif (in_array($val, ['pending', 'unverified', 'false', '0'], true)) {
-                $query->where('is_verified_lppm', false);
+                $query->where('status_verifikasi', 'pending');
+            }
+        }
+
+        if ($request->filled('sdg_goal') && $request->input('sdg_goal') !== 'all') {
+            $sdgGoal = (int) $request->input('sdg_goal');
+            if ($sdgGoal >= 1 && $sdgGoal <= 17) {
+                $query->whereJsonContains('sdg_goals', $sdgGoal);
             }
         }
 
@@ -195,6 +210,8 @@ class LuaranSippmController extends Controller
             ]);
         }
 
+        $this->normalizeSdgRequest($request);
+
         $validated = $request->validate([
             'proposal_id' => 'nullable|exists:sippm_proposal_kegiatan,id',
             'pegawai_id' => 'required|exists:simpeg_pegawai,id',
@@ -206,6 +223,8 @@ class LuaranSippmController extends Controller
             'doi' => 'nullable|string|max:150',
             'url_artikel' => 'nullable|string|max:255',
             'file_artikel' => 'nullable|string|max:255',
+            'sdg_goals' => 'nullable|array',
+            'sdg_goals.*' => 'integer|min:1|max:17',
         ]);
 
         $this->assertCanAttachProposal($request->user(), $validated['proposal_id'] ?? null);
@@ -217,6 +236,114 @@ class LuaranSippmController extends Controller
             'message' => 'Publikasi ilmiah berhasil didaftarkan.',
             'data' => $publikasi,
         ], 201);
+    }
+
+    /**
+     * Menampilkan detail lengkap publikasi ilmiah beserta proposal, laporan, dan berkas dokumen terkait.
+     */
+    public function showPublikasi(Request $request, int $id): JsonResponse
+    {
+        Gate::authorize('sippm.luaran.read');
+
+        $publikasi = PublikasiIlmiah::with($this->luaranService->detailRelations())->findOrFail($id);
+        $this->assertCanViewLuaran($request->user(), $publikasi);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Detail publikasi ilmiah berhasil diambil.',
+            'data' => $publikasi,
+        ]);
+    }
+
+    /**
+     * Memperbarui data publikasi ilmiah, tautan proposal, dan dokumen pendukung oleh Admin LPPM atau pemilik.
+     */
+    public function updatePublikasi(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || (! $user->can('sippm.luaran.create') && ! $this->proposalService->isLppmAdmin($user))) {
+            abort(403, 'Anda tidak memiliki hak akses untuk mengubah data publikasi ilmiah.');
+        }
+
+        $publikasi = PublikasiIlmiah::findOrFail($id);
+        $this->assertCanModifyLuaran($user, $publikasi);
+
+        if ($request->has('nama_jurnal') && ! $request->has('nama_jurnal_prosiding')) {
+            $request->merge(['nama_jurnal_prosiding' => $request->input('nama_jurnal')]);
+        }
+        if ($request->filled('proposal_id') === false && $request->has('proposal_id')) {
+            $request->merge(['proposal_id' => null]);
+        }
+        $this->normalizeSdgRequest($request);
+
+        $validated = $request->validate([
+            'proposal_id' => 'nullable|exists:sippm_proposal_kegiatan,id',
+            'pegawai_id' => 'nullable|exists:simpeg_pegawai,id',
+            'judul_artikel' => 'required|string',
+            'jenis_publikasi' => 'required|in:jurnal_internasional_bereputasi,jurnal_nasional_terakreditasi,prosiding_internasional,prosiding_nasional,jurnal_non_akreditasi',
+            'nama_jurnal_prosiding' => 'required|string|max:255',
+            'indexing' => 'nullable|in:scopus_q1,scopus_q2,scopus_q3,scopus_q4,sinta_1,sinta_2,sinta_3,sinta_4,sinta_5,sinta_6,wos,lainnya',
+            'volume_issue_tahun' => 'required|string|max:100',
+            'doi' => 'nullable|string|max:150',
+            'url_artikel' => 'nullable|string|max:255',
+            'publisher' => 'nullable|string|max:255',
+            'citation_count' => 'nullable|integer|min:0',
+            'scopus_eid' => 'nullable|string|max:100',
+            'sinta_article_id' => 'nullable|string|max:100',
+            'keterangan' => 'nullable|string',
+            'sdg_goals' => 'nullable|array',
+            'sdg_goals.*' => 'integer|min:1|max:17',
+            'file_artikel' => 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240',
+            'file_proposal' => 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240',
+            'file_laporan' => 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240',
+            'file_pendukung' => 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240',
+        ]);
+
+        // Non-admin pemilik data tidak dapat memindahkan kepemilikan pegawai_id ke pegawai lain
+        if (! $this->proposalService->isLppmAdmin($user)) {
+            $validated['pegawai_id'] = $publikasi->pegawai_id;
+        } elseif (empty($validated['pegawai_id'])) {
+            $validated['pegawai_id'] = $publikasi->pegawai_id;
+        }
+
+        $this->assertCanAttachProposal($user, $validated['proposal_id'] ?? null);
+
+        unset($validated['file_artikel'], $validated['file_proposal'], $validated['file_laporan'], $validated['file_pendukung']);
+
+        $updated = $this->luaranService->updatePublikasi(
+            $publikasi,
+            $validated,
+            $this->extractUploadedFiles($request, ['file_artikel', 'file_proposal', 'file_laporan', 'file_pendukung']),
+            $this->extractRemoveFlags($request, ['file_artikel', 'file_proposal', 'file_laporan', 'file_pendukung'])
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Data publikasi ilmiah berhasil diperbarui.',
+            'data' => $updated,
+        ]);
+    }
+
+    /**
+     * Menghapus publikasi ilmiah oleh Admin LPPM atau pegawai pemilik data.
+     */
+    public function destroyPublikasi(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || (! $user->can('sippm.luaran.create') && ! $this->proposalService->isLppmAdmin($user))) {
+            abort(403, 'Anda tidak memiliki hak akses untuk menghapus data publikasi ilmiah.');
+        }
+
+        $publikasi = PublikasiIlmiah::findOrFail($id);
+        $this->assertCanModifyLuaran($user, $publikasi);
+
+        $this->luaranService->deletePublikasi($publikasi);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Publikasi ilmiah berhasil dihapus.',
+            'data' => null,
+        ]);
     }
 
     public function indexHki(Request $request)
@@ -248,12 +375,22 @@ class LuaranSippmController extends Controller
             }
         }
 
-        if ($request->has('is_verified_lppm') && $request->input('is_verified_lppm') !== '' && $request->input('is_verified_lppm') !== 'all') {
-            $val = strtolower((string) $request->input('is_verified_lppm'));
+        $statusParam = $request->input('status_verifikasi', $request->input('is_verified_lppm'));
+        if ($statusParam !== null && $statusParam !== '' && $statusParam !== 'all') {
+            $val = strtolower((string) $statusParam);
             if (in_array($val, ['verified', 'true', '1'], true)) {
-                $query->where('is_verified_lppm', true);
+                $query->where('status_verifikasi', 'verified');
+            } elseif (in_array($val, ['rejected', 'ditolak'], true)) {
+                $query->where('status_verifikasi', 'rejected');
             } elseif (in_array($val, ['pending', 'unverified', 'false', '0'], true)) {
-                $query->where('is_verified_lppm', false);
+                $query->where('status_verifikasi', 'pending');
+            }
+        }
+
+        if ($request->filled('sdg_goal') && $request->input('sdg_goal') !== 'all') {
+            $sdgGoal = (int) $request->input('sdg_goal');
+            if ($sdgGoal >= 1 && $sdgGoal <= 17) {
+                $query->whereJsonContains('sdg_goals', $sdgGoal);
             }
         }
 
@@ -313,6 +450,8 @@ class LuaranSippmController extends Controller
             $request->merge(['jenis_luaran' => HkiDanBuku::KATEGORI_MAP[$kat] ?? 'hak_cipta']);
         }
 
+        $this->normalizeSdgRequest($request);
+
         $validated = $request->validate([
             'proposal_id' => 'nullable|exists:sippm_proposal_kegiatan,id',
             'pegawai_id' => 'required|exists:simpeg_pegawai,id',
@@ -322,6 +461,8 @@ class LuaranSippmController extends Controller
             'penerbit_lembaga' => 'required|string|max:255',
             'tgl_terbit_catat' => 'required|date',
             'file_sertifikat_buku' => 'nullable|string|max:255',
+            'sdg_goals' => 'nullable|array',
+            'sdg_goals.*' => 'integer|min:1|max:17',
         ]);
 
         $this->assertCanAttachProposal($request->user(), $validated['proposal_id'] ?? null);
@@ -335,30 +476,288 @@ class LuaranSippmController extends Controller
         ], 201);
     }
 
-    public function verifyPublikasi($id)
+    /**
+     * Menampilkan detail lengkap HKI, Paten, atau Buku beserta dokumen proposal & laporan terkait.
+     */
+    public function showHki(Request $request, int $id): JsonResponse
     {
-        Gate::authorize('sippm.luaran.verify');
+        Gate::authorize('sippm.luaran.read');
 
-        $publikasi = PublikasiIlmiah::findOrFail($id);
-        $verified = $this->luaranService->verifyPublikasi($publikasi);
+        $hki = HkiDanBuku::with($this->luaranService->detailRelations())->findOrFail($id);
+        $this->assertCanViewLuaran($request->user(), $hki);
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Publikasi ilmiah berhasil diverifikasi oleh LPPM.',
+            'message' => 'Detail HKI / Paten berhasil diambil.',
+            'data' => $hki,
+        ]);
+    }
+
+    /**
+     * Memperbarui data HKI, Paten, atau Buku beserta tautan proposal & dokumen pendukung oleh Admin LPPM atau pemilik.
+     */
+    public function updateHki(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || (! $user->can('sippm.luaran.create') && ! $this->proposalService->isLppmAdmin($user))) {
+            abort(403, 'Anda tidak memiliki hak akses untuk mengubah data HKI / Paten.');
+        }
+
+        $hki = HkiDanBuku::findOrFail($id);
+        $this->assertCanModifyLuaran($user, $hki);
+
+        if ($request->has('judul_hki') && ! $request->has('judul')) {
+            $request->merge(['judul' => $request->input('judul_hki')]);
+        }
+        if ($request->has('nomor_pendaftaran') && ! $request->has('nomor_pencatatan_isbn')) {
+            $request->merge(['nomor_pencatatan_isbn' => $request->input('nomor_pendaftaran')]);
+        }
+        if ($request->filled('proposal_id') === false && $request->has('proposal_id')) {
+            $request->merge(['proposal_id' => null]);
+        }
+        $this->normalizeSdgRequest($request);
+
+        $validated = $request->validate([
+            'proposal_id' => 'nullable|exists:sippm_proposal_kegiatan,id',
+            'pegawai_id' => 'nullable|exists:simpeg_pegawai,id',
+            'jenis_luaran' => 'required|in:paten,hak_cipta,desain_industri,rahasia_dagang,buku_ajar,buku_monograf,book_chapter',
+            'judul' => 'required|string',
+            'nomor_pencatatan_isbn' => [
+                'required',
+                'string',
+                'max:100',
+                Rule::unique('sippm_hki_dan_buku', 'nomor_pencatatan_isbn')->ignore($hki->id),
+            ],
+            'penerbit_lembaga' => 'required|string|max:255',
+            'tgl_terbit_catat' => 'required|date',
+            'keterangan' => 'nullable|string',
+            'sdg_goals' => 'nullable|array',
+            'sdg_goals.*' => 'integer|min:1|max:17',
+            'file_sertifikat_buku' => 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240',
+            'file_proposal' => 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240',
+            'file_laporan' => 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240',
+            'file_pendukung' => 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240',
+        ]);
+
+        if (! $this->proposalService->isLppmAdmin($user)) {
+            $validated['pegawai_id'] = $hki->pegawai_id;
+        } elseif (empty($validated['pegawai_id'])) {
+            $validated['pegawai_id'] = $hki->pegawai_id;
+        }
+
+        $this->assertCanAttachProposal($user, $validated['proposal_id'] ?? null);
+
+        unset(
+            $validated['file_sertifikat_buku'],
+            $validated['file_proposal'],
+            $validated['file_laporan'],
+            $validated['file_pendukung']
+        );
+
+        $updated = $this->luaranService->updateHkiDanBuku(
+            $hki,
+            $validated,
+            $this->extractUploadedFiles($request, ['file_sertifikat_buku', 'file_proposal', 'file_laporan', 'file_pendukung']),
+            $this->extractRemoveFlags($request, ['file_sertifikat_buku', 'file_proposal', 'file_laporan', 'file_pendukung'])
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Data HKI / Buku berhasil diperbarui.',
+            'data' => $updated,
+        ]);
+    }
+
+    /**
+     * Menghapus data HKI, Paten, atau Buku oleh Admin LPPM atau pegawai pemilik data.
+     */
+    public function destroyHki(Request $request, int $id): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || (! $user->can('sippm.luaran.create') && ! $this->proposalService->isLppmAdmin($user))) {
+            abort(403, 'Anda tidak memiliki hak akses untuk menghapus data HKI / Paten.');
+        }
+
+        $hki = HkiDanBuku::findOrFail($id);
+        $this->assertCanModifyLuaran($user, $hki);
+
+        $this->luaranService->deleteHkiDanBuku($hki);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Data HKI / Buku berhasil dihapus.',
+            'data' => null,
+        ]);
+    }
+
+    /**
+     * Mengambil opsi proposal kegiatan yang dapat ditautkan ke luaran Publikasi / HKI.
+     */
+    public function proposalOptions(Request $request): JsonResponse
+    {
+        Gate::authorize('sippm.luaran.read');
+
+        $user = $request->user();
+        $query = ProposalKegiatan::query()
+            ->with(['skema:id,nama', 'periode:id,tahun_anggaran', 'ketuaPegawai:id,nama_lengkap'])
+            ->orderByDesc('id');
+
+        if ($user && ! $this->proposalService->isLppmAdmin($user)) {
+            $ownPegawaiId = $this->proposalService->resolveUserPegawaiId($user);
+            $scopedProdis = $this->proposalService->isProdiReviewerAdmin($user)
+                ? ($user->getSippmScopedProdiIds() ?? collect())
+                : collect();
+
+            if (! $ownPegawaiId && $scopedProdis->isEmpty()) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->where(function ($q) use ($ownPegawaiId, $scopedProdis) {
+                    if ($ownPegawaiId) {
+                        $q->where('ketua_pegawai_id', $ownPegawaiId)
+                            ->orWhereHas('anggota', fn ($aq) => $aq->where('pegawai_id', $ownPegawaiId));
+                    }
+                    if ($scopedProdis->isNotEmpty()) {
+                        $q->orWhereIn('program_studi_id', $scopedProdis->all());
+                    }
+                });
+            }
+        }
+
+        if ($request->filled('pegawai_id') && $user && $this->proposalService->isLppmAdmin($user)) {
+            $targetPegawaiId = (int) $request->input('pegawai_id');
+            $query->where(function ($q) use ($targetPegawaiId) {
+                $q->where('ketua_pegawai_id', $targetPegawaiId)
+                    ->orWhereHas('anggota', fn ($aq) => $aq->where('pegawai_id', $targetPegawaiId));
+            });
+        }
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('judul', 'like', "%{$search}%")
+                    ->orWhere('kode_proposal', 'like', "%{$search}%")
+                    ->orWhereHas('ketuaPegawai', fn ($pq) => $pq->where('nama_lengkap', 'like', "%{$search}%"));
+            });
+        }
+
+        $items = $query->limit(30)->get()->map(fn (ProposalKegiatan $p) => [
+            'id' => $p->id,
+            'kode_proposal' => $p->kode_proposal,
+            'judul' => $p->judul,
+            'jenis_kegiatan' => $p->jenis_kegiatan,
+            'status' => $p->status,
+            'tahun_anggaran' => $p->periode?->tahun_anggaran,
+            'skema_nama' => $p->skema?->nama,
+            'ketua_nama' => $p->ketuaPegawai?->nama_lengkap,
+        ])->values();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Daftar proposal tertaut berhasil diambil.',
+            'data' => $items,
+        ]);
+    }
+
+    /**
+     * Daftar 17 Tujuan Pembangunan Berkelanjutan (SDGs) resmi.
+     */
+    public function sdgOptions(SdgClassifierService $classifier): JsonResponse
+    {
+        Gate::authorize('sippm.luaran.read');
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Daftar referensi SDGs berhasil diambil.',
+            'data' => $classifier->catalog(),
+        ]);
+    }
+
+    /**
+     * Menjalankan klasifikasi otomatis awal SDGs pada seluruh data SIPPM yang belum terpetakan.
+     */
+    public function classifySdgs(Request $request, SdgClassifierService $classifier): JsonResponse
+    {
+        Gate::authorize('sippm.luaran.verify');
+
+        $force = $request->boolean('force', false);
+        $stats = $classifier->backfillMissing($force);
+
+        try {
+            AuditLogService::record(
+                module: 'sippm',
+                action: 'update',
+                tableName: 'sippm_sdg_classifications',
+                recordId: null,
+                oldValues: ['force' => $force],
+                newValues: $stats,
+                request: $request,
+                actorId: $request->user()?->id
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log klasifikasi SDGs: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Klasifikasi otomatis SDGs selesai: {$stats['proposal_updated']} proposal, {$stats['publikasi_updated']} publikasi, {$stats['hki_updated']} HKI/buku diperbarui.",
+            'data' => $stats,
+        ]);
+    }
+
+    public function verifyPublikasi(Request $request, int $id): JsonResponse
+    {
+        Gate::authorize('sippm.luaran.verify');
+
+        $validated = $request->validate([
+            'status' => 'nullable|in:verified,rejected',
+            'catatan_verifikasi' => 'nullable|string|max:1000',
+        ]);
+
+        $status = $validated['status'] ?? 'verified';
+        $publikasi = PublikasiIlmiah::findOrFail($id);
+        $verified = $this->luaranService->verifyPublikasi(
+            $publikasi,
+            $status,
+            $validated['catatan_verifikasi'] ?? null,
+            $request->user()?->id
+        );
+
+        $msg = $status === 'rejected'
+            ? 'Publikasi ilmiah telah ditolak. Pemilik data atau admin masih dapat memperbaiki maupun menghapus data ini.'
+            : 'Publikasi ilmiah berhasil disetujui dan terverifikasi oleh LPPM.';
+
+        return response()->json([
+            'status' => 'success',
+            'message' => $msg,
             'data' => $verified,
         ]);
     }
 
-    public function verifyHki($id)
+    public function verifyHki(Request $request, int $id): JsonResponse
     {
         Gate::authorize('sippm.luaran.verify');
 
+        $validated = $request->validate([
+            'status' => 'nullable|in:verified,rejected',
+            'catatan_verifikasi' => 'nullable|string|max:1000',
+        ]);
+
+        $status = $validated['status'] ?? 'verified';
         $hki = HkiDanBuku::findOrFail($id);
-        $verified = $this->luaranService->verifyHkiDanBuku($hki);
+        $verified = $this->luaranService->verifyHkiDanBuku(
+            $hki,
+            $status,
+            $validated['catatan_verifikasi'] ?? null,
+            $request->user()?->id
+        );
+
+        $msg = $status === 'rejected'
+            ? 'Data HKI / Paten telah ditolak. Pemilik data atau admin masih dapat memperbaiki maupun menghapus data ini.'
+            : 'Data HKI / Paten berhasil disetujui dan terverifikasi oleh LPPM.';
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Data HKI / Buku berhasil diverifikasi oleh LPPM.',
+            'message' => $msg,
             'data' => $verified,
         ]);
     }
@@ -576,6 +975,101 @@ class LuaranSippmController extends Controller
         }
 
         $request->merge(['pegawai_id' => $ownPegawaiId]);
+    }
+
+    private function assertCanViewLuaran(?User $user, Model $luaran): void
+    {
+        if (! $user) {
+            abort(403, 'Anda tidak memiliki hak akses untuk melihat data luaran ini.');
+        }
+
+        if ($this->proposalService->isLppmAdmin($user)) {
+            return;
+        }
+
+        $ownPegawaiId = $this->proposalService->resolveUserPegawaiId($user);
+        if ($ownPegawaiId && (int) $luaran->getAttribute('pegawai_id') === $ownPegawaiId) {
+            return;
+        }
+
+        $proposal = $luaran->getRelationValue('proposal');
+        if ($proposal && $this->proposalService->canAccessProposal($user, $proposal)) {
+            return;
+        }
+
+        if ($this->proposalService->isProdiReviewerAdmin($user)) {
+            $scopedProdis = $user->getSippmScopedProdiIds() ?? collect();
+            $pegawaiProdiId = $luaran->getRelationValue('pegawai')?->getRelationValue('dosen')?->program_studi_id;
+            if ($pegawaiProdiId && $scopedProdis->contains((int) $pegawaiProdiId)) {
+                return;
+            }
+        }
+
+        abort(403, 'Anda tidak memiliki hak akses untuk melihat data luaran ini.');
+    }
+
+    private function assertCanModifyLuaran(User $user, Model $luaran): void
+    {
+        if ($this->proposalService->isLppmAdmin($user)) {
+            return;
+        }
+
+        $ownPegawaiId = $this->proposalService->resolveUserPegawaiId($user);
+        if ($ownPegawaiId && (int) $luaran->getAttribute('pegawai_id') === $ownPegawaiId) {
+            return;
+        }
+
+        abort(403, 'Hanya Admin LPPM atau pegawai pemilik data yang dapat mengubah atau menghapus luaran ini.');
+    }
+
+    /**
+     * @param  list<string>  $keys
+     * @return array<string, mixed>
+     */
+    private function extractUploadedFiles(Request $request, array $keys): array
+    {
+        $files = [];
+        foreach ($keys as $key) {
+            if ($request->hasFile($key)) {
+                $files[$key] = $request->file($key);
+            }
+        }
+
+        return $files;
+    }
+
+    /**
+     * @param  list<string>  $keys
+     * @return array<string, bool>
+     */
+    private function extractRemoveFlags(Request $request, array $keys): array
+    {
+        $flags = [];
+        foreach ($keys as $key) {
+            $flags[$key] = filter_var($request->input("remove_{$key}", false), FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return $flags;
+    }
+
+    private function normalizeSdgRequest(Request $request): void
+    {
+        if (! $request->has('sdg_goals')) {
+            return;
+        }
+
+        $raw = $request->input('sdg_goals');
+        if (is_string($raw)) {
+            $trimmed = trim($raw);
+            if ($trimmed === '') {
+                $request->merge(['sdg_goals' => []]);
+                return;
+            }
+            $decoded = json_decode($trimmed, true);
+            $request->merge([
+                'sdg_goals' => is_array($decoded) ? $decoded : array_filter(array_map('trim', explode(',', $trimmed))),
+            ]);
+        }
     }
 
     private function assertCanAttachProposal(?User $user, mixed $proposalId): void

@@ -226,7 +226,7 @@ Contoh representasi data:
 
 ## 3. PATCH /api/simpeg/cuti/{id}/status
 
-> Memperbarui status persetujuan atau penolakan pengajuan cuti pegawai.
+> Memperbarui status persetujuan atau penolakan pengajuan cuti/izin tidak masuk pegawai dan menyinkronkannya otomatis ke tabel presensi harian (`simpeg_presensi_pegawai` sebagai `sakit` atau `izin`).
 
 ### Headers
 

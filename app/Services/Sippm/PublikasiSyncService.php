@@ -13,15 +13,18 @@ class PublikasiSyncService
     protected ScopusIntegrationService $scopusService;
     protected SintaIntegrationService $sintaService;
     protected AuditLogService $auditLog;
+    protected ?SdgClassifierService $sdgClassifier;
 
     public function __construct(
         ScopusIntegrationService $scopusService,
         SintaIntegrationService $sintaService,
-        AuditLogService $auditLog
+        AuditLogService $auditLog,
+        ?SdgClassifierService $sdgClassifier = null
     ) {
         $this->scopusService = $scopusService;
         $this->sintaService = $sintaService;
         $this->auditLog = $auditLog;
+        $this->sdgClassifier = $sdgClassifier ?? app(SdgClassifierService::class);
     }
 
     /**
@@ -67,6 +70,15 @@ class PublikasiSyncService
 
             $publikasi = $existingQuery->first();
 
+            $sdgGoals = $this->sdgClassifier->normalizeGoals($data['sdg_goals'] ?? null);
+            if ($sdgGoals === []) {
+                $sdgGoals = $this->sdgClassifier->classify(
+                    $data['judul_artikel'] ?? null,
+                    $data['nama_jurnal_prosiding'] ?? null,
+                    $data['publisher'] ?? null
+                );
+            }
+
             $payload = [
                 'proposal_id' => $proposalId ?? $data['proposal_id'] ?? null,
                 'pegawai_id' => $pegawai->id,
@@ -81,7 +93,9 @@ class PublikasiSyncService
                 'sinta_article_id' => $data['sinta_article_id'] ?? null,
                 'citation_count' => (int) ($data['citation_count'] ?? 0),
                 'publisher' => $data['publisher'] ?? null,
+                'sdg_goals' => $sdgGoals,
                 'is_verified_lppm' => true,
+                'status_verifikasi' => 'verified',
                 'synced_at' => now(),
             ];
 

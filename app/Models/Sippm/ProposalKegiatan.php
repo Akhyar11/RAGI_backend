@@ -27,6 +27,7 @@ class ProposalKegiatan extends Model
         'judul',
         'abstrak',
         'rumpun_ilmu',
+        'sdg_goals',
         'target_tkt',
         'anggaran_diajukan',
         'anggaran_disetujui',
@@ -47,6 +48,7 @@ class ProposalKegiatan extends Model
     ];
 
     protected $casts = [
+        'sdg_goals' => 'array',
         'target_tkt' => 'integer',
         'anggaran_diajukan' => 'decimal:2',
         'anggaran_disetujui' => 'decimal:2',

@@ -667,8 +667,14 @@ Route::middleware('auth:api')->prefix('sippm')->group(function () {
     Route::post('kontrak/{id}/laporan', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'submitLaporan']);
 
     // Portofolio Luaran (Publikasi & HKI)
+    Route::get('luaran/sdg-options', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'sdgOptions']);
+    Route::post('luaran/classify-sdgs', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'classifySdgs']);
+    Route::get('luaran/proposal-options', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'proposalOptions']);
     Route::get('luaran/publikasi', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'indexPublikasi']);
     Route::post('luaran/publikasi', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'storePublikasi']);
+    Route::get('luaran/publikasi/{id}', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'showPublikasi']);
+    Route::match(['put', 'patch', 'post'], 'luaran/publikasi/{id}', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'updatePublikasi']);
+    Route::delete('luaran/publikasi/{id}', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'destroyPublikasi']);
     Route::post('luaran/publikasi/{id}/verify', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'verifyPublikasi']);
     Route::post('luaran/fetch-external', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'fetchExternalPublikasi']);
     Route::post('luaran/import-external', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'importExternalPublikasi']);
@@ -678,6 +684,9 @@ Route::middleware('auth:api')->prefix('sippm')->group(function () {
 
     Route::get('luaran/hki', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'indexHki']);
     Route::post('luaran/hki', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'storeHki']);
+    Route::get('luaran/hki/{id}', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'showHki']);
+    Route::match(['put', 'patch', 'post'], 'luaran/hki/{id}', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'updateHki']);
+    Route::delete('luaran/hki/{id}', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'destroyHki']);
     Route::post('luaran/hki/{id}/verify', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'verifyHki']);
 
     // Cross-Module Integration Endpoints (UPM IKU & SIKEU Callback)
@@ -1385,6 +1394,14 @@ Route::prefix('v1')->group(function () {
             Route::get('/lms/tryout', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'lmsTryout']);
             Route::get('/lms/forum', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'lmsForum']);
 
+            // Notifikasi & Push Notification Perangkat (Mahasiswa)
+            Route::get('/notifikasi', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'index']);
+            Route::get('/notifikasi/unread-count', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'unreadCount']);
+            Route::post('/notifikasi/read-all', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'markAllRead']);
+            Route::post('/notifikasi/{id}/read', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'markRead'])->whereNumber('id');
+            Route::post('/push-token', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'registerPushToken']);
+            Route::delete('/push-token', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'unregisterPushToken']);
+
             // SIAKAD Mobile (Profil & KTM Digital, Jadwal, KRS, KHS, & Transkrip)
             Route::get('/siakad/profil', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'siakadProfil']);
             Route::get('/siakad/jadwal', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'siakadJadwal']);
@@ -1509,6 +1526,14 @@ Route::prefix('v1')->group(function () {
                 Route::get('/referral', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'getSpmbReferral']);
                 Route::post('/referral', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'generateSpmbReferral']);
             });
+
+            // 10. Notifikasi & Push Notification Perangkat (Staff & Dosen)
+            Route::get('/notifikasi', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'index']);
+            Route::get('/notifikasi/unread-count', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'unreadCount']);
+            Route::post('/notifikasi/read-all', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'markAllRead']);
+            Route::post('/notifikasi/{id}/read', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'markRead'])->whereNumber('id');
+            Route::post('/push-token', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'registerPushToken']);
+            Route::delete('/push-token', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'unregisterPushToken']);
         });
     });
 
