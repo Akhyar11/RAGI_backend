@@ -28,14 +28,14 @@
     .total td { border: 1px solid #000 !important; padding: 3px 4px; }
     .catatan { margin-top: 14px; line-height: 1.5; }
     .wm { position: fixed; top: 28%; left: 0; width: 100%; text-align: center; opacity: 0.1; }
-    .wm img { width: {{ $kop['wide'] ? '70%' : '55%' }}; }
+    .wm img { width: 45%; }
     .footer { position: fixed; bottom: -30px; right: 0; font-size: 8px; font-family: DejaVu Sans, sans-serif; }
     .footer .pg:after { content: counter(page); }
 </style>
 </head>
 <body>
-    @if ($kop['image'])
-        <div class="wm"><img src="{{ $kop['image'] }}" alt=""></div>
+    @if ($kop['logo'])
+        <div class="wm"><img src="{{ $kop['logo'] }}" alt=""></div>
     @endif
 
     @if ($kop['image'] && $kop['wide'])

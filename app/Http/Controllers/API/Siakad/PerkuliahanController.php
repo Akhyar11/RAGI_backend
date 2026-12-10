@@ -1809,7 +1809,7 @@ class PerkuliahanController extends Controller
      * Kop surat aktif dari sistem Arsip untuk dokumen transkrip: gambar (logo/kop) sebagai data URI
      * beserta identitas institusi. `wide` = gambar berbentuk banner kop penuh, bukan logo persegi.
      *
-     * @return array{image: ?string, wide: bool, nama: ?string, alamat: ?string, kontak: ?string, website: ?string}
+     * @return array{image: ?string, logo: ?string, wide: bool, nama: ?string, alamat: ?string, kontak: ?string, website: ?string}
      */
     private function resolveKopTranskrip(): array
     {
@@ -1824,8 +1824,13 @@ class PerkuliahanController extends Controller
             $wide = $size !== false && $size[1] > 0 && ($size[0] / $size[1]) > 3;
         }
 
+        // Watermark memakai logo sistem (pengaturan IAM), bukan gambar kop.
+        $logoPath = (string) \App\Models\SystemSetting::get('system_logo_path', '');
+        $logo = $logoPath !== '' ? app(\App\Services\Storage\FileStorageService::class)->dataUri($logoPath) : null;
+
         return [
             'image' => $image,
+            'logo' => $logo,
             'wide' => $wide,
             'nama' => $kop?->nama_institusi,
             'alamat' => $kop?->alamat_institusi,
