@@ -72,7 +72,11 @@ memang punya permission tetapi bukan anggota kelas.
 | GET | `/api/v1/lms/forum/{topikId}/post` | Daftar pesan + balasan (paginated) | ✅ `lms.forum.read` |
 | POST | `/api/v1/lms/forum/{topikId}/post` | Kirim pesan / balasan (`parent_id`) | ✅ `lms.forum.create` |
 | PUT | `/api/v1/lms/forum-post/{postId}` | Edit isi pesan (penulis sendiri atau pengelola kelas) | ✅ `lms.forum.create` (pemilik) / `lms.forum.manage` |
+| PUT | `/api/v1/lms/forum/post/{postId}` | Alias edit isi pesan tanpa `topikId` | ✅ `lms.forum.create` (pemilik) / `lms.forum.manage` |
+| PUT | `/api/v1/lms/forum/{topikId}/post/{postId}` | Edit isi pesan dalam cakupan topik | ✅ `lms.forum.create` (pemilik) / `lms.forum.manage` |
 | DELETE | `/api/v1/lms/forum-post/{postId}` | Hapus pesan (penulis sendiri atau pengelola kelas) | ✅ `lms.forum.create` (pemilik) / `lms.forum.manage` |
+| DELETE | `/api/v1/lms/forum/post/{postId}` | Alias hapus pesan tanpa `topikId` | ✅ `lms.forum.create` (pemilik) / `lms.forum.manage` |
+| DELETE | `/api/v1/lms/forum/{topikId}/post/{postId}` | Hapus pesan dalam cakupan topik | ✅ `lms.forum.create` (pemilik) / `lms.forum.manage` |
 
 ---
 
@@ -774,6 +778,8 @@ diperoleh dari payload.
 
 ## [PUT] /api/v1/lms/forum-post/{postId}
 
+> Alias kompatibel mobile/Flutter: `PUT /api/v1/lms/forum/post/{postId}` dan `PUT /api/v1/lms/forum/{topikId}/post/{postId}` (memvalidasi kecocokan `topik_id`).
+
 Edit **isi** pesan. Otorisasi tingkat resource ditangani `ForumPostPolicy::update()`:
 **penulis pesan itu sendiri** (dengan `lms.forum.create`) atau **pengelola kelas**
 (dengan `lms.forum.manage`). Mahasiswa yang mencoba mengedit pesan orang lain
@@ -841,6 +847,8 @@ lebih besar dari `created_at`. Frontend memakainya untuk menampilkan penanda
 
 ## [DELETE] /api/v1/lms/forum-post/{postId}
 
+> Alias kompatibel mobile/Flutter: `DELETE /api/v1/lms/forum/post/{postId}` dan `DELETE /api/v1/lms/forum/{topikId}/post/{postId}` (memvalidasi kecocokan `topik_id`).
+
 Hapus satu pesan. Otorisasi tingkat resource ditangani `ForumPostPolicy::delete()`:
 **penulis pesan itu sendiri** (dengan `lms.forum.create`) atau **pengelola kelas**
 (dengan `lms.forum.manage`). Mahasiswa yang mencoba menghapus pesan orang lain
@@ -861,6 +869,8 @@ mendapat 403.
     "data": null
 }
 ```
+
+> Catatan: Pesan di-soft-delete (`deleted_at` + `deleted_by_name`) sehingga tetap tampil di daftar pesan (`listPost`) sebagai tombstone (`is_deleted: true`, `isi: ""`) untuk log `"<Nama> menghapus chat"` di Web & Mobile.
 
 Audit log modul `LMS` tabel `lms_forum_post` ditulis **setelah** penghapusan
 berhasil, dengan `old_values` snapshot yang diambil sebelum delete — sehingga

@@ -106,9 +106,13 @@ Route::middleware(['can:lms.forum.read'])->group(function () {
     // Hapus pesan — pemilik pesan (dengan `lms.forum.create`) atau pengelola
     // kelas (`lms.forum.manage`) ditentukan ForumPostPolicy::delete().
     Route::delete('/forum-post/{postId}', [ForumController::class, 'destroyPost']);
+    Route::delete('/forum/post/{postId}', [ForumController::class, 'destroyPost']);
+    Route::delete('/forum/{topikId}/post/{postId}', [ForumController::class, 'destroyPostInTopik']);
 
     // Edit pesan — pemilik pesan atau pengelola kelas (ForumPostPolicy::update()).
     Route::put('/forum-post/{postId}', [ForumController::class, 'updatePost']);
+    Route::put('/forum/post/{postId}', [ForumController::class, 'updatePost']);
+    Route::put('/forum/{topikId}/post/{postId}', [ForumController::class, 'updatePostInTopik']);
 });
 
 // Forum — kelola topik (dosen pengampu / kaprodi / admin, tanpa mahasiswa)

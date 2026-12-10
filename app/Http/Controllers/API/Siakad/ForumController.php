@@ -351,13 +351,48 @@ class ForumController extends Controller
      */
     public function updatePost(UpdateForumPostRequest $request, int $postId): JsonResponse
     {
-        $post = ForumPost::findOrFail($postId);
+        return $this->performUpdatePost($request, ForumPost::findOrFail($postId));
+    }
 
+    /**
+     * Edit isi pesan forum dengan cakupan topik (validasi topik_id + postId).
+     */
+    public function updatePostInTopik(UpdateForumPostRequest $request, int $topikId, int $postId): JsonResponse
+    {
+        $post = ForumPost::where('id', $postId)
+            ->where('topik_id', $topikId)
+            ->firstOrFail();
+
+        return $this->performUpdatePost($request, $post);
+    }
+
+    /**
+     * Hapus pesan. Penulis pesan sendiri atau pengelola kelas (lihat ForumPostPolicy).
+     */
+    public function destroyPost(Request $request, int $postId): JsonResponse
+    {
+        return $this->performDestroyPost(ForumPost::findOrFail($postId), (int) $request->user()->id);
+    }
+
+    /**
+     * Hapus pesan dengan cakupan topik (validasi topik_id + postId).
+     */
+    public function destroyPostInTopik(Request $request, int $topikId, int $postId): JsonResponse
+    {
+        $post = ForumPost::where('id', $postId)
+            ->where('topik_id', $topikId)
+            ->firstOrFail();
+
+        return $this->performDestroyPost($post, (int) $request->user()->id);
+    }
+
+    private function performUpdatePost(UpdateForumPostRequest $request, ForumPost $post): JsonResponse
+    {
         // Otorisasi tingkat resource: pemilik pesan atau pengelola kelas.
         Gate::authorize('update', $post);
 
         $oldValues = $post->getOriginal();
-        $post = $this->forumService->updatePost($postId, $request->validated(), (int) $request->user()->id);
+        $post = $this->forumService->updatePost($post->id, $request->validated(), (int) $request->user()->id);
 
         try {
             AuditLogService::record(
@@ -379,13 +414,8 @@ class ForumController extends Controller
         ]);
     }
 
-    /**
-     * Hapus pesan. Penulis pesan sendiri atau pengelola kelas (lihat ForumPostPolicy).
-     */
-    public function destroyPost(int $postId): JsonResponse
+    private function performDestroyPost(ForumPost $post, int $userId): JsonResponse
     {
-        $post = ForumPost::findOrFail($postId);
-
         // Otorisasi tingkat resource (pengelola kelas atau penulis pesan sendiri)
         // ditangani ForumPostPolicy; controller tidak melakukan cek ad-hoc.
         Gate::authorize('delete', $post);
@@ -393,8 +423,9 @@ class ForumController extends Controller
         // Snapshot diambil sebelum penghapusan, audit log baru ditulis setelah
         // delete benar-benar berhasil supaya tidak mencatat aksi yang gagal.
         $oldValues = $post->getOriginal();
+        $postId = $post->id;
 
-        $this->forumService->deletePost($postId);
+        $this->forumService->deletePost($postId, $userId);
 
         try {
             AuditLogService::record(

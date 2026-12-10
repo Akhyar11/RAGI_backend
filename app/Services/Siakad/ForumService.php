@@ -324,7 +324,8 @@ class ForumService
         $perPage = min(100, max(1, $perPage));
         [$sortField, $direction] = $this->normalisasiSort($sortBy, $sortOrder, self::SORT_POST);
 
-        return ForumPost::where('topik_id', $topikId)
+        return ForumPost::withTrashed()
+            ->where('topik_id', $topikId)
             ->whereNull('parent_id')
             ->with('balasan')
             ->orderBy($sortField, $direction)
@@ -351,7 +352,7 @@ class ForumService
         $beforeId = max(0, (int) ($options['before_id'] ?? 0));
         $sinceRaw = isset($options['since']) ? trim((string) $options['since']) : '';
         $serverTime = now()->toIso8601String();
-        $totalRoots = ForumPost::where('topik_id', $topikId)->whereNull('parent_id')->count();
+        $totalRoots = ForumPost::withTrashed()->where('topik_id', $topikId)->whereNull('parent_id')->count();
 
         if ($sinceRaw !== '' || $afterId > 0) {
             $sinceCarbon = null;
@@ -363,7 +364,8 @@ class ForumService
                 }
             }
 
-            $query = ForumPost::where('topik_id', $topikId)
+            $query = ForumPost::withTrashed()
+                ->where('topik_id', $topikId)
                 ->whereNull('parent_id')
                 ->where(function ($q) use ($afterId, $sinceCarbon) {
                     if ($afterId > 0) {
@@ -372,7 +374,11 @@ class ForumService
                     if ($sinceCarbon) {
                         $method = $afterId > 0 ? 'orWhere' : 'where';
                         $q->{$method}('updated_at', '>', $sinceCarbon)
-                            ->orWhereHas('balasan', fn ($b) => $b->where('updated_at', '>', $sinceCarbon));
+                            ->orWhere('deleted_at', '>', $sinceCarbon)
+                            ->orWhereHas('balasan', fn ($b) => $b->withTrashed()->where(function ($sub) use ($sinceCarbon) {
+                                $sub->where('updated_at', '>', $sinceCarbon)
+                                    ->orWhere('deleted_at', '>', $sinceCarbon);
+                            }));
                     }
                 })
                 ->with('balasan')
@@ -396,7 +402,8 @@ class ForumService
         }
 
         if ($beforeId > 0) {
-            $rows = ForumPost::where('topik_id', $topikId)
+            $rows = ForumPost::withTrashed()
+                ->where('topik_id', $topikId)
                 ->whereNull('parent_id')
                 ->where('id', '<', $beforeId)
                 ->with('balasan')
@@ -422,7 +429,8 @@ class ForumService
         }
 
         // Default efficient window (`latest`): ambil N thread terbaru, lalu urutkan kronologis.
-        $rows = ForumPost::where('topik_id', $topikId)
+        $rows = ForumPost::withTrashed()
+            ->where('topik_id', $topikId)
             ->whereNull('parent_id')
             ->with('balasan')
             ->orderByDesc('id')
@@ -475,9 +483,16 @@ class ForumService
      * Otorisasi pemilik vs pengelola kelas sudah ditangani ForumPostPolicy di
      * controller, jadi service ini murni operasi persist.
      */
-    public function deletePost(int $postId): bool
+    public function deletePost(int $postId, ?int $deletedByUserId = null): bool
     {
-        return (bool) ForumPost::findOrFail($postId)->delete();
+        $post = ForumPost::findOrFail($postId);
+        if ($deletedByUserId !== null) {
+            $post->deleted_by = $deletedByUserId;
+            $post->deleted_by_name = $this->namaPenulis($deletedByUserId);
+            $post->save();
+        }
+
+        return (bool) $post->delete();
     }
 
     /**

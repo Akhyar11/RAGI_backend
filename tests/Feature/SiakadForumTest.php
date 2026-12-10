@@ -174,8 +174,14 @@ class SiakadForumTest extends TestCase
         // Mahasiswa tidak boleh menghapus pesan orang lain -> 403 (Forbidden)
         $this->deleteJson("/api/v1/lms/forum-post/{$replyId}")->assertStatus(403);
         Passport::actingAs($this->userDosen);
-        $this->deleteJson("/api/v1/lms/forum-post/{$postId}")->assertStatus(200);
-        $this->assertDatabaseMissing('lms_forum_post', ['id' => $postId]);
+        $this->deleteJson("/api/v1/lms/forum-post/{$postId}")
+            ->assertStatus(200)
+            ->assertJsonPath('data', null);
+        $this->assertSoftDeleted('lms_forum_post', ['id' => $postId]);
+        $this->assertDatabaseHas('lms_forum_post', [
+            'id' => $postId,
+            'deleted_by_name' => 'Dosen Forum',
+        ]);
     }
 
     public function test_dosen_kelola_topik(): void
@@ -219,7 +225,7 @@ class SiakadForumTest extends TestCase
             ->json('data.id');
 
         $this->deleteJson("/api/v1/lms/forum-post/{$postId}")->assertStatus(200);
-        $this->assertDatabaseMissing('lms_forum_post', ['id' => $postId]);
+        $this->assertSoftDeleted('lms_forum_post', ['id' => $postId]);
     }
 
     public function test_permission_forum_terpisah_dari_siakad(): void
@@ -487,5 +493,84 @@ class SiakadForumTest extends TestCase
         $this->putJson("/api/v1/lms/forum-post/{$postId}", ['isi' => 'Diedit oleh dosen'])
             ->assertStatus(200)
             ->assertJsonPath('data.isi', 'Diedit oleh dosen');
+    }
+
+    public function test_edit_dan_hapus_pesan_via_route_nested_topik(): void
+    {
+        Passport::actingAs($this->userDosen);
+        $topikId = $this->postJson("/api/v1/lms/kelas/{$this->kelas->id}/forum/umum")
+            ->assertStatus(200)
+            ->json('data.id');
+        $topikLainId = $this->postJson("/api/v1/lms/kelas/{$this->kelas->id}/forum", ['judul' => 'Topik Lain'])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        Passport::actingAs($this->userMhs);
+        $postId = $this->postJson("/api/v1/lms/forum/{$topikId}/post", ['isi' => 'Pesan awal nested'])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        // topikId tidak cocok -> 404
+        $this->putJson("/api/v1/lms/forum/{$topikLainId}/post/{$postId}", ['isi' => 'Salah topik'])
+            ->assertStatus(404);
+        $this->deleteJson("/api/v1/lms/forum/{$topikLainId}/post/{$postId}")
+            ->assertStatus(404);
+
+        // Bukan pemilik -> 403
+        Passport::actingAs($this->userLuar);
+        $this->putJson("/api/v1/lms/forum/{$topikId}/post/{$postId}", ['isi' => 'Edit ilegal'])
+            ->assertStatus(403);
+        $this->deleteJson("/api/v1/lms/forum/{$topikId}/post/{$postId}")
+            ->assertStatus(403);
+
+        // Pemilik berhasil edit & hapus via route nested
+        Passport::actingAs($this->userMhs);
+        $this->putJson("/api/v1/lms/forum/{$topikId}/post/{$postId}", ['isi' => 'Pesan diubah nested'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.isi', 'Pesan diubah nested');
+
+        $this->deleteJson("/api/v1/lms/forum/{$topikId}/post/{$postId}")
+            ->assertStatus(200)
+            ->assertJsonPath('data', null);
+        $this->assertSoftDeleted('lms_forum_post', ['id' => $postId]);
+
+        // Pesan yang sudah dihapus tetap muncul sebagai tombstone di listPost dengan isi disamarkan
+        $listAfterDelete = $this->getJson("/api/v1/lms/forum/{$topikId}/post?latest=1")
+            ->assertStatus(200);
+        $this->assertTrue((bool) $listAfterDelete->json('data.0.is_deleted'));
+        $this->assertSame('Mahasiswa Forum', $listAfterDelete->json('data.0.deleted_by_name'));
+        $this->assertSame('', $listAfterDelete->json('data.0.isi'));
+
+        // Pesan yang sudah dihapus tidak bisa diedit lagi (404)
+        $this->putJson("/api/v1/lms/forum/{$topikId}/post/{$postId}", ['isi' => 'Edit setelah hapus'])
+            ->assertStatus(404);
+    }
+
+    public function test_edit_dan_hapus_pesan_via_route_alias_forum_post(): void
+    {
+        Passport::actingAs($this->userMhs);
+        $topikId = $this->postJson("/api/v1/lms/kelas/{$this->kelas->id}/forum/umum")
+            ->assertStatus(200)
+            ->json('data.id');
+        $postId = $this->postJson("/api/v1/lms/forum/{$topikId}/post", ['isi' => 'Pesan awal alias'])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        // Bukan pemilik -> 403
+        Passport::actingAs($this->userLuar);
+        $this->putJson("/api/v1/lms/forum/post/{$postId}", ['isi' => 'Edit ilegal'])
+            ->assertStatus(403);
+        $this->deleteJson("/api/v1/lms/forum/post/{$postId}")
+            ->assertStatus(403);
+
+        // Pemilik berhasil edit & hapus via route alias /forum/post/{postId}
+        Passport::actingAs($this->userMhs);
+        $this->putJson("/api/v1/lms/forum/post/{$postId}", ['isi' => 'Pesan diubah alias'])
+            ->assertStatus(200)
+            ->assertJsonPath('data.isi', 'Pesan diubah alias');
+
+        $this->deleteJson("/api/v1/lms/forum/post/{$postId}")
+            ->assertStatus(200);
+        $this->assertSoftDeleted('lms_forum_post', ['id' => $postId]);
     }
 }
