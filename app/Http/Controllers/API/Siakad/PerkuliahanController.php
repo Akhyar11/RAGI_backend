@@ -1746,6 +1746,101 @@ class PerkuliahanController extends Controller
 
     public function getTranskrip(Request $request)
     {
+        $data = $this->buildTranskrip($request);
+        if ($data instanceof \Illuminate\Http\JsonResponse) {
+            return $data;
+        }
+
+        return response()->json(['status' => 'success', 'message' => 'Transkrip akademik berhasil diambil.', 'data' => $data]);
+    }
+
+    /**
+     * Unduh transkrip akademik (PDF) mahasiswa yang login; pengelola dapat memakai `mahasiswa_id`
+     * dengan pembatasan akses yang sama seperti `getTranskrip`.
+     */
+    public function downloadTranskripPdf(Request $request)
+    {
+        $data = $this->buildTranskrip($request);
+        if ($data instanceof \Illuminate\Http\JsonResponse) {
+            return $data;
+        }
+
+        $items = collect($data['items'])
+            ->sortBy([['semester_label', 'asc'], ['kode_mk', 'asc']])
+            ->values()
+            ->all();
+
+        $options = new \Dompdf\Options();
+        $options->set('isRemoteEnabled', false);
+        $dompdf = new \Dompdf\Dompdf($options);
+        $dompdf->loadHtml(view('pdf.transkrip_akademik', [
+            'mahasiswa' => $data['mahasiswa'],
+            'items' => $items,
+            'ringkasan' => $data['ringkasan'],
+            'kop' => $this->resolveKopTranskrip(),
+        ])->render());
+        $dompdf->setPaper('A4', 'portrait');
+        $dompdf->render();
+
+        $nim = preg_replace('/[^A-Za-z0-9_-]+/', '', (string) $data['mahasiswa']->nim) ?: 'mahasiswa';
+
+        try {
+            \App\Services\AuditLogService::record(
+                module: 'SIAKAD',
+                action: 'export',
+                tableName: 'siakad_mahasiswa',
+                recordId: $data['mahasiswa']->id,
+                oldValues: [],
+                newValues: ['dokumen' => 'transkrip_akademik', 'format' => 'pdf'],
+                request: $request,
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit unduh transkrip.', ['mahasiswa_id' => $data['mahasiswa']->id ?? null]);
+        }
+
+        return response($dompdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="Transkrip_' . $nim . '.pdf"',
+            'Cache-Control' => 'no-store',
+        ]);
+    }
+
+    /**
+     * Kop surat aktif dari sistem Arsip untuk dokumen transkrip: gambar (logo/kop) sebagai data URI
+     * beserta identitas institusi. `wide` = gambar berbentuk banner kop penuh, bukan logo persegi.
+     *
+     * @return array{image: ?string, wide: bool, nama: ?string, alamat: ?string, kontak: ?string, website: ?string}
+     */
+    private function resolveKopTranskrip(): array
+    {
+        $kop = app(\App\Services\Arsip\KopSuratService::class)->getKopSuratByTahun((int) now()->year);
+        $image = $kop?->file_path
+            ? app(\App\Services\Storage\FileStorageService::class)->dataUri($kop->file_path, null, true)
+            : null;
+
+        $wide = false;
+        if ($image && str_contains($image, ',')) {
+            $size = @getimagesizefromstring((string) base64_decode(substr($image, strpos($image, ',') + 1), true));
+            $wide = $size !== false && $size[1] > 0 && ($size[0] / $size[1]) > 3;
+        }
+
+        return [
+            'image' => $image,
+            'wide' => $wide,
+            'nama' => $kop?->nama_institusi,
+            'alamat' => $kop?->alamat_institusi,
+            'kontak' => $kop?->kontak_institusi,
+            'website' => $kop?->website_institusi,
+        ];
+    }
+
+    /**
+     * Susun transkrip mahasiswa; mengembalikan array data atau JsonResponse bila akses/ data ditolak.
+     *
+     * @return array<string, mixed>|\Illuminate\Http\JsonResponse
+     */
+    private function buildTranskrip(Request $request): array|\Illuminate\Http\JsonResponse
+    {
         $user = $request->user();
         $mhs = Mahasiswa::with(['programStudi.fakultas', 'dosenWali', 'konversiTransfer.details.mataKuliahDiakui'])
             ->where('user_id', $user?->id)
@@ -1875,21 +1970,18 @@ class PerkuliahanController extends Controller
             $predikat = 'Sangat Memuaskan';
         }
 
-        return response()->json([
-            'status' => 'success',
-            'data' => [
-                'mahasiswa' => $mhs,
-                'items' => $items,
-                'ringkasan' => [
-                    'total_sks' => $totalSksDiambil,
-                    'total_sks_lulus' => $totalSksLulus,
-                    'total_mutu' => round($totalBobotMutu, 2),
-                    'ipk' => $ipk,
-                    'predikat' => $predikat,
-                    'tanggal_cetak' => now()->translatedFormat('d F Y'),
-                ]
-            ]
-        ]);
+        return [
+            'mahasiswa' => $mhs,
+            'items' => $items,
+            'ringkasan' => [
+                'total_sks' => $totalSksDiambil,
+                'total_sks_lulus' => $totalSksLulus,
+                'total_mutu' => round($totalBobotMutu, 2),
+                'ipk' => $ipk,
+                'predikat' => $predikat,
+                'tanggal_cetak' => now()->translatedFormat('d F Y'),
+            ],
+        ];
     }
 
     /**

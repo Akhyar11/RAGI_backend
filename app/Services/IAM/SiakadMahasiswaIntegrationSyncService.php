@@ -820,6 +820,34 @@ class SiakadMahasiswaIntegrationSyncService
             'nik_ayah' => $row['nik_ayah'] ?? null,
             'nama_wali' => $row['nama_wali'] ?? null,
         ];
+        // penerima_kps dan kebutuhan khusus bernilai 0 itu bermakna ("tidak"), jadi hanya dipetakan bila kunci tersedia dari Feeder.
+        if (array_key_exists('penerima_kps', $row) && $row['penerima_kps'] !== null && $row['penerima_kps'] !== '') {
+            $attributes['penerima_kps'] = in_array((string) $row['penerima_kps'], ['1', 'true'], true);
+        }
+        foreach (['mahasiswa', 'ayah', 'ibu'] as $pihak) {
+            $key = "id_kebutuhan_khusus_{$pihak}";
+            if (isset($row[$key]) && is_numeric($row[$key]) && (int) $row[$key] >= 0) {
+                $attributes["kebutuhan_khusus_{$pihak}"] = (int) $row[$key];
+            }
+        }
+        // Hanya field yang benar-benar dikirim Feeder yang dipetakan; key yang tidak ada tidak menimpa data lokal dengan null.
+        foreach (['handphone', 'nomor_kps'] as $key) {
+            if (array_key_exists($key, $row) && trim((string) $row[$key]) !== '') {
+                $attributes[$key] = trim((string) $row[$key]);
+            }
+        }
+        foreach (['ayah', 'ibu', 'wali'] as $anggota) {
+            $tanggal = $this->parsePddiktiDate($row["tanggal_lahir_{$anggota}"] ?? null);
+            if ($tanggal !== null) {
+                $attributes["tanggal_lahir_{$anggota}"] = $tanggal;
+            }
+            foreach (['pendidikan', 'pekerjaan', 'penghasilan'] as $field) {
+                $key = "nama_{$field}_{$anggota}";
+                if (array_key_exists($key, $row) && trim((string) $row[$key]) !== '') {
+                    $attributes["{$field}_{$anggota}"] = trim((string) $row[$key]);
+                }
+            }
+        }
         foreach ($attributes as $field => $value) {
             if (is_string($value)) {
                 $attributes[$field] = trim($value) !== '' ? trim($value) : null;

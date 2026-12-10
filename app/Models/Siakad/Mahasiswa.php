@@ -69,6 +69,25 @@ class Mahasiswa extends Model
         'id_feeder',
         'id_feeder_biodata',
         'id_feeder_riwayat',
+        'nomor_kk',
+        'handphone',
+        'penerima_kps',
+        'nomor_kps',
+        'tanggal_lahir_ayah',
+        'pendidikan_ayah',
+        'pekerjaan_ayah',
+        'penghasilan_ayah',
+        'tanggal_lahir_ibu',
+        'pendidikan_ibu',
+        'pekerjaan_ibu',
+        'penghasilan_ibu',
+        'tanggal_lahir_wali',
+        'pendidikan_wali',
+        'pekerjaan_wali',
+        'penghasilan_wali',
+        'kebutuhan_khusus_mahasiswa',
+        'kebutuhan_khusus_ayah',
+        'kebutuhan_khusus_ibu',
     ];
 
     protected $casts = [
@@ -78,6 +97,13 @@ class Mahasiswa extends Model
         'kelompok_ukt' => 'integer',
         'batas_semester_bayar' => 'integer',
         'izinkan_bayar_mendatang' => 'boolean',
+        'penerima_kps' => 'boolean',
+        'tanggal_lahir_ayah' => 'date',
+        'tanggal_lahir_ibu' => 'date',
+        'tanggal_lahir_wali' => 'date',
+        'kebutuhan_khusus_mahasiswa' => 'integer',
+        'kebutuhan_khusus_ayah' => 'integer',
+        'kebutuhan_khusus_ibu' => 'integer',
     ];
 
     protected $appends = ['ipk'];

@@ -72,7 +72,7 @@ class SpmbKonversiService
                     'kelompok_ukt' => $kelompokUkt,
                     'jalur_masuk' => $jalurKelasNama,
                     'kelas' => $kelas,
-                ]);
+                ] + $this->biodataDariPendaftaran($pendaftaran));
             } else {
                 $updateMhs = [];
                 if (empty($mahasiswa->nim)) {
@@ -90,6 +90,12 @@ class SpmbKonversiService
                 foreach (['nik', 'nomor_paspor', 'negara_penerbit_paspor', 'negara_kewarganegaraan', 'kode_negara_kewarganegaraan', 'kewarganegaraan', 'negara_domisili'] as $identityField) {
                     if (!empty($pendaftaran->{$identityField}) && $mahasiswa->{$identityField} !== $pendaftaran->{$identityField}) {
                         $updateMhs[$identityField] = $pendaftaran->{$identityField};
+                    }
+                }
+                // Biodata keluarga/alamat dari SPMB hanya mengisi kolom yang masih kosong; data Feeder/mahasiswa tidak ditimpa.
+                foreach ($this->biodataDariPendaftaran($pendaftaran) as $field => $value) {
+                    if ($this->kosong($mahasiswa->{$field})) {
+                        $updateMhs[$field] = $value;
                     }
                 }
                 $feederNationalityCode = $this->getFeederNationalityCode($pendaftaran);
@@ -275,5 +281,39 @@ class SpmbKonversiService
         }
 
         return $prefix . str_pad((string) $nextSeq, $seqLen, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Biodata dari pendaftaran SPMB yang relevan untuk profil mahasiswa (data orang tua/wali, alamat, agama).
+     * Nilai kosong dibuang. Pekerjaan/penghasilan di SPMB berupa teks bebas dan disimpan apa adanya.
+     *
+     * @return array<string, mixed>
+     */
+    private function biodataDariPendaftaran(PendaftaranCalonMhs $pendaftaran): array
+    {
+        $map = [
+            'agama' => $pendaftaran->agama,
+            'handphone' => $pendaftaran->no_hp,
+            'provinsi' => $pendaftaran->provinsi,
+            'kota' => $pendaftaran->kota_kabupaten,
+            'kecamatan' => $pendaftaran->kecamatan,
+            'kode_pos' => $pendaftaran->kode_pos,
+            'nama_ayah' => $pendaftaran->nama_ayah,
+            'pekerjaan_ayah' => $pendaftaran->pekerjaan_ayah,
+            'penghasilan_ayah' => $pendaftaran->penghasilan_ayah ?? $pendaftaran->penghasilan_ortu,
+            'nama_ibu_kandung' => $pendaftaran->nama_ibu,
+            'pekerjaan_ibu' => $pendaftaran->pekerjaan_ibu,
+            'penghasilan_ibu' => $pendaftaran->penghasilan_ibu ?? $pendaftaran->penghasilan_ortu,
+            'nama_wali' => $pendaftaran->nama_wali,
+            'pekerjaan_wali' => $pendaftaran->pekerjaan_wali,
+            'penghasilan_wali' => $pendaftaran->penghasilan_wali,
+        ];
+
+        return array_filter($map, fn ($value): bool => !$this->kosong($value));
+    }
+
+    private function kosong(mixed $value): bool
+    {
+        return $value === null || (is_string($value) && trim($value) === '');
     }
 }

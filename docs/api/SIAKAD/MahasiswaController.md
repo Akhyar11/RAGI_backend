@@ -3,6 +3,7 @@
 > **Modul**: SIAKAD / **Base URL**: `/api/v1/siakad/mahasiswa` / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat/Diperbarui**: 2026-09-25
 > **Diperbarui**: 2026-10-01 — NIM prefix per prodi (`prefix_nim`)
 > **Diperbarui**: 2026-10-07 — pemisah `kelas` mahasiswa + plotting PA per kelas (`assign-pa-kelas`)
+> **Diperbarui**: 2026-12-10 — biodata keluarga lengkap (`profil`), referensi biodata, akses `mahasiswa_id` dibatasi permission
 
 Data mahasiswa, pembuatan NIM, sinkronisasi SPMB/Feeder, konversi transfer, dan penugasan Pembimbing Akademik. Validasi `program_studi_id` mengacu ke `siakad_program_studi`.
 
@@ -20,6 +21,7 @@ Data mahasiswa, pembuatan NIM, sinkronisasi SPMB/Feeder, konversi transfer, dan 
 |---|---|---|---|
 | GET | `/api/v1/siakad/mahasiswa/profil` | Profil mahasiswa login | ✅ |
 | PUT | `/api/v1/siakad/mahasiswa/profil` | Perbarui profil mahasiswa | ✅ |
+| GET | `/api/v1/siakad/mahasiswa/profil/referensi` | Opsi master form biodata (pendidikan, pekerjaan, penghasilan, kebutuhan khusus, dll) | ✅ |
 | POST | `/api/v1/siakad/mahasiswa/profil/sync-feeder` | Kirim profil ke Neo Feeder | ✅ |
 | GET | `/api/v1/siakad/mahasiswa` | Daftar mahasiswa berpaginasi | ✅ |
 | POST | `/api/v1/siakad/mahasiswa` | Tambah mahasiswa | ✅ |
@@ -41,6 +43,49 @@ Data mahasiswa, pembuatan NIM, sinkronisasi SPMB/Feeder, konversi transfer, dan 
 | DELETE | `/api/v1/siakad/mahasiswa/{id}` | Hapus mahasiswa (soft delete) | ✅ |
 
 ---
+
+## [GET|PUT] /api/v1/siakad/mahasiswa/profil
+
+Biodata mahasiswa pemilik akun (dicari lewat `user_id`, lalu `nim` = username). Respons `GET` memuat relasi `programStudi.fakultas`, `dosenWali` (Pembimbing Akademik), `konversiTransfer`, dan `user`, serta kolom `kelas`.
+
+**Akses mahasiswa lain**: parameter/body `mahasiswa_id` hanya diterima bila berbeda dari mahasiswa milik akun **dan** pemanggil memiliki permission `siakad.mahasiswa.manage`; selain itu `403`. Mahasiswa tidak dapat membaca atau mengubah biodata mahasiswa lain.
+
+### Body `PUT` (semua opsional, `nullable`)
+
+| Kelompok | Field |
+|---|---|
+| Pribadi | `tempat_lahir`, `tanggal_lahir`, `jenis_kelamin` (`L`/`P`), `agama`, `nik`, `nomor_kk`, `nisn`, `telepon`, `handphone`, `email`, `penerima_kps` (boolean), `nomor_kps` |
+| Alamat | `alamat`, `rt`, `rw`, `dusun`, `kelurahan`, `kecamatan`, `kota`, `provinsi`, `kode_pos`, `jenis_tinggal`, `alat_transportasi` |
+| Ayah / Ibu / Wali | `nama_ayah`, `nik_ayah`, `nama_ibu_kandung`, `nik_ibu`, `nama_wali`; untuk `ayah`, `ibu`, `wali`: `tanggal_lahir_{x}` (date), `pendidikan_{x}`, `pekerjaan_{x}`, `penghasilan_{x}` (teks nama referensi, maks 100) |
+| Kebutuhan khusus | `kebutuhan_khusus_mahasiswa`, `kebutuhan_khusus_ayah`, `kebutuhan_khusus_ibu`: integer bitmask Neo Feeder (`0` = tidak ada). Bit tidak dikenal master → `422` |
+
+Perubahan dicatat di audit log (`SIAKAD`, `update`, `siakad_mahasiswa`) berisi nilai lama/baru; kegagalan audit tidak menggagalkan request.
+
+### Response Sukses (200 OK)
+
+```json
+{ "status": "success", "message": "Biodata mahasiswa berhasil diperbarui.", "data": { "id": 5714, "nim": "B22001", "nomor_kk": "3309170804110075", "penerima_kps": true, "pekerjaan_ayah": "Petani", "kebutuhan_khusus_mahasiswa": 2304 } }
+```
+
+### Response Error
+
+```json
+{ "status": "error", "message": "Data mahasiswa tidak ditemukan." }
+```
+`403` bila `mahasiswa_id` mahasiswa lain tanpa permission; `422` untuk validasi (mis. `{"message":"Kode kebutuhan khusus tidak dikenal.","errors":{"kebutuhan_khusus_ibu":["Kode kebutuhan khusus tidak dikenal."]}}`).
+
+### Sumber data
+
+Sync PDDIKTI mahasiswa (`GetBiodataMahasiswa`) mengisi field ini; field sumber kosong tidak menimpa data lokal. Untuk mahasiswa hasil konversi SPMB, data orang tua/wali pendaftaran disalin ke kolom yang masih kosong. Kontrak kolom: `docs/specs/api-contract.md` (Biodata keluarga mahasiswa).
+
+## [GET] /api/v1/siakad/mahasiswa/profil/referensi
+
+Opsi master untuk form biodata dari `siakad_ref_biodata` (hanya `is_active`), dikelompokkan per tipe: `pendidikan`, `pekerjaan`, `penghasilan`, `jenis_tinggal`, `alat_transportasi`, `agama`, `kebutuhan_khusus`. Untuk `kebutuhan_khusus`, `nilai` adalah bit bitmask Feeder.
+
+```json
+{ "status": "success", "message": "Referensi biodata berhasil diambil.", "data": { "pekerjaan": [{ "kode": "3", "nama": "Petani", "nilai": null }], "kebutuhan_khusus": [{ "kode": "A", "nama": "Tuna netra", "nilai": 1 }] } }
+```
+Data awal diisi `SiakadRefBiodataSeeder` (idempoten; jalankan `php artisan db:seed --class=SiakadRefBiodataSeeder`).
 
 ## [GET] /api/v1/siakad/mahasiswa
 

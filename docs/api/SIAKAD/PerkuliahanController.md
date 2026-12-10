@@ -38,6 +38,7 @@ Kelas, KRS, nilai, transkrip, pertemuan & absensi. Validasi `program_studi_id` m
 | GET | `/api/v1/siakad/perkuliahan/nilai` | Daftar nilai | ✅ |
 | PUT | `/api/v1/siakad/perkuliahan/nilai/{id}` | Perbarui nilai | ✅ |
 | GET | `/api/v1/siakad/perkuliahan/transkrip` | Transkrip mahasiswa | ✅ |
+| GET | `/api/v1/siakad/perkuliahan/transkrip/pdf` | Unduh transkrip mahasiswa (PDF) | ✅ |
 | GET | `/api/v1/siakad/perkuliahan/kelas/{kelasId}/pertemuan` | Daftar pertemuan | ✅ |
 | POST | `/api/v1/siakad/perkuliahan/kelas/{kelasId}/pertemuan` | Tambah pertemuan (Super Admin saja; dipanggil UI LMS) | ✅ `lms.manage-perkuliahan` |
 | GET | `/api/v1/siakad/perkuliahan/pertemuan/{pertemuanId}/absensi` | Daftar absensi | ✅ |
@@ -510,6 +511,12 @@ Rincian konversi berstatus `ditolak` atau usulan yang belum mencapai status fina
 ```
 
 ---
+
+## [GET] /api/v1/siakad/perkuliahan/transkrip/pdf
+
+Unduh transkrip nilai mahasiswa dalam PDF (`Content-Type: application/pdf`, `Content-Disposition: attachment; filename="Transkrip_{NIM}.pdf"`). Data dan pembatasan akses identik dengan `GET /transkrip` (mahasiswa login hanya miliknya; `mahasiswa_id` hanya untuk pengelola yang berhak). Header dan watermark memakai kop surat aktif dari sistem Arsip (`core_arsip_kop_surat`, versi sesuai tahun berjalan); bila belum ada kop aktif, PDF tanpa kop/watermark. Dokumen ini cetak mandiri, bukan transkrip resmi BAAK.
+
+Error: `404 {"status":"error","message":"Mahasiswa tidak ditemukan."}`.
 
 ## [GET] /api/v1/siakad/perkuliahan/transkrip
 

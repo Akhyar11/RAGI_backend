@@ -42,6 +42,7 @@ Route::prefix('feeder-sync')->group(function () {
 Route::prefix('mahasiswa')->group(function () {
     Route::get('/profil', [MahasiswaController::class, 'getProfil']);
     Route::put('/profil', [MahasiswaController::class, 'updateProfil']);
+    Route::get('/profil/referensi', [MahasiswaController::class, 'getProfilReferensi']);
     Route::post('/profil/sync-feeder', [MahasiswaController::class, 'syncProfilToFeeder']);
     Route::get('/', [MahasiswaController::class, 'index']);
     Route::post('/', [MahasiswaController::class, 'store']);
@@ -192,6 +193,7 @@ Route::prefix('perkuliahan')->group(function () {
     Route::get('/nilai', [PerkuliahanController::class, 'listNilai']);
     Route::put('/nilai/{id}', [PerkuliahanController::class, 'updateNilai']);
     Route::get('/transkrip', [PerkuliahanController::class, 'getTranskrip']);
+    Route::get('/transkrip/pdf', [PerkuliahanController::class, 'downloadTranskripPdf']);
     Route::get('/nilai-koreksi', [NilaiKoreksiController::class, 'index']);
     Route::post('/nilai-koreksi', [NilaiKoreksiController::class, 'store']);
     Route::patch('/nilai-koreksi/{id}/approve', [NilaiKoreksiController::class, 'approve']);

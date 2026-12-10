@@ -144,6 +144,30 @@ Aturan:
 - Sync KRS historis dan nilai historis memetakan `id_registrasi_mahasiswa` ke mahasiswa lewat tabel ini (fallback `id_feeder_riwayat` untuk data lama), sehingga KRS/nilai semua registrasi masuk ke satu mahasiswa.
 - Migration mengisi tabel dari `siakad_mahasiswa.id_feeder_riwayat` yang sudah ada. Registrasi lain terisi setelah sync mahasiswa dijalankan ulang.
 
+### Biodata keluarga mahasiswa (`siakad_mahasiswa`) dan master referensi (`siakad_ref_biodata`)
+
+Halaman Biodata Mahasiswa (`/siakad/profil`) memuat data keluarga selengkap Neo Feeder (`GetBiodataMahasiswa`). Kolom baru pada `siakad_mahasiswa`:
+
+| Kolom | Tipe | Sumber Feeder / keterangan |
+|---|---|---|
+| `nomor_kk` | string(30) null | tidak ada di Feeder; diisi manual |
+| `handphone` | string(30) null | `handphone` |
+| `penerima_kps` | boolean, default false | `penerima_kps` |
+| `nomor_kps` | string(50) null | `nomor_kps` |
+| `tanggal_lahir_{ayah,ibu,wali}` | date null | `tanggal_lahir_{ayah,ibu,wali}` |
+| `pendidikan_{ayah,ibu,wali}` | string(100) null | `nama_pendidikan_*`; nilai = `siakad_ref_biodata.nama` tipe `pendidikan` |
+| `pekerjaan_{ayah,ibu,wali}` | string(100) null | `nama_pekerjaan_*`; tipe `pekerjaan` |
+| `penghasilan_{ayah,ibu,wali}` | string(100) null | `nama_penghasilan_*`; tipe `penghasilan` |
+| `kebutuhan_khusus_{mahasiswa,ayah,ibu}` | unsigned int, default 0 | `id_kebutuhan_khusus_*` (bitmask) |
+
+Kebutuhan khusus memakai bitmask Neo Feeder: `A=1, B=2, C=4, C1=8, D=16, D1=32, E=64, F=128, H=256, I=512, J=1024, K=2048, N=4096, O=8192, P=16384, Q=32768`; `0` = tidak ada. Nilai gabungan dijumlahkan (mis. `2304` = H+K). Nilai pendidikan/pekerjaan/penghasilan disimpan sebagai teks nama referensi (selaras dengan `agama`, `jenis_tinggal`), sehingga data SPMB berupa teks bebas tetap dapat disimpan.
+
+Tabel master `siakad_ref_biodata` (diisi `SiakadRefBiodataSeeder`, idempoten): `id`, `tipe` (`pendidikan`, `pekerjaan`, `penghasilan`, `jenis_tinggal`, `alat_transportasi`, `agama`, `kebutuhan_khusus`), `kode` (ID Feeder atau kode huruf), `nama`, `nilai` (bit untuk `kebutuhan_khusus`), `urutan`, `is_active`; unik (`tipe`, `kode`).
+
+Sumber data: sync PDDIKTI `siakad_mahasiswa` (biodata) mengisi kolom ini; field sumber kosong tidak menimpa data lokal. Mahasiswa hasil konversi SPMB: data orang tua/wali dari `spmb_pendaftaran_calon_mhs` disalin hanya ke kolom yang masih kosong.
+
+Endpoint (`/api/v1/siakad`): `GET /mahasiswa/profil` dan `PUT /mahasiswa/profil` kini hanya untuk mahasiswa pemilik akun; parameter `mahasiswa_id` hanya diterima untuk pemegang permission `siakad.mahasiswa.manage` (sebelumnya pengguna mana pun dapat membaca/mengubah biodata mahasiswa lain). `GET /mahasiswa/profil/referensi` mengembalikan opsi master per tipe (`data.{tipe}[]` berisi `kode`, `nama`, `nilai`).
+
 Migration `2026_11_25_110000_add_unique_id_feeder_identity_columns` (data dahulu, lalu indeks):
 1. `''` pada kolom identitas diubah menjadi NULL (NULL boleh berulang pada unique index).
 2. Grup baris dengan nilai sama dideduplikasi. Baris bertahan: tidak soft-delete, lalu `is_active` aktif, lalu `id` terkecil.

@@ -1200,30 +1200,38 @@ class MahasiswaController extends Controller
         ]);
     }
 
+    private const PROFIL_RELATIONS = ['programStudi.fakultas', 'dosenWali', 'konversiTransfer.details.mataKuliahDiakui', 'user'];
+
+    /**
+     * Mahasiswa pemilik akun. Mahasiswa lain hanya dapat diakses lewat `mahasiswa_id` oleh pemegang
+     * permission `siakad.mahasiswa.manage`; pengguna biasa tidak boleh membaca/mengubah biodata orang lain.
+     */
+    private function resolveProfilMahasiswa(Request $request, array $with = []): ?Mahasiswa
+    {
+        $user = $request->user();
+        $own = null;
+        if ($user) {
+            $own = Mahasiswa::with($with)->where('user_id', $user->id)->first();
+            if (!$own && !empty($user->username)) {
+                $own = Mahasiswa::with($with)->where('nim', $user->username)->first();
+            }
+        }
+
+        if ($request->filled('mahasiswa_id') && (!$own || (int) $request->input('mahasiswa_id') !== (int) $own->id)) {
+            $this->authorize('siakad.mahasiswa.manage');
+
+            return Mahasiswa::with($with)->find((int) $request->input('mahasiswa_id'));
+        }
+
+        return $own;
+    }
+
     /**
      * Dapatkan profil & biodata lengkap mahasiswa (Self-Service)
      */
     public function getProfil(Request $request)
     {
-        $user = $request->user();
-        $mhs = null;
-
-        if ($user) {
-            $mhs = Mahasiswa::with(['programStudi.fakultas', 'dosenWali', 'konversiTransfer.details.mataKuliahDiakui', 'user'])
-                ->where('user_id', $user->id)
-                ->first();
-
-            if (!$mhs && !empty($user->username)) {
-                $mhs = Mahasiswa::with(['programStudi.fakultas', 'dosenWali', 'konversiTransfer.details.mataKuliahDiakui', 'user'])
-                    ->where('nim', $user->username)
-                    ->first();
-            }
-        }
-
-        if (!$mhs && $request->filled('mahasiswa_id')) {
-            $mhs = Mahasiswa::with(['programStudi.fakultas', 'dosenWali', 'konversiTransfer.details.mataKuliahDiakui', 'user'])
-                ->find($request->mahasiswa_id);
-        }
+        $mhs = $this->resolveProfilMahasiswa($request, self::PROFIL_RELATIONS);
 
         if (!$mhs) {
             return response()->json([
@@ -1239,23 +1247,39 @@ class MahasiswaController extends Controller
     }
 
     /**
+     * Opsi master untuk form biodata (pendidikan, pekerjaan, penghasilan, kebutuhan khusus, dll).
+     */
+    public function getProfilReferensi(Request $request)
+    {
+        // Daftar pilihan hanya untuk mahasiswa pemilik profil atau pengelola data mahasiswa.
+        if (!$this->resolveProfilMahasiswa($request)) {
+            $this->authorize('siakad.mahasiswa.manage');
+        }
+
+        $options = \App\Models\Siakad\RefBiodata::query()
+            ->where('is_active', true)
+            ->orderBy('tipe')->orderBy('urutan')->orderBy('id')
+            ->get(['tipe', 'kode', 'nama', 'nilai'])
+            ->groupBy('tipe')
+            ->map(fn ($rows) => $rows->map(fn ($row) => [
+                'kode' => $row->kode,
+                'nama' => $row->nama,
+                'nilai' => $row->nilai,
+            ])->values());
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Referensi biodata berhasil diambil.',
+            'data' => $options,
+        ]);
+    }
+
+    /**
      * Update biodata mahasiswa mandiri (Self-Service)
      */
     public function updateProfil(Request $request)
     {
-        $user = $request->user();
-        $mhs = null;
-
-        if ($user) {
-            $mhs = Mahasiswa::where('user_id', $user->id)->first();
-            if (!$mhs && !empty($user->username)) {
-                $mhs = Mahasiswa::where('nim', $user->username)->first();
-            }
-        }
-
-        if (!$mhs && $request->filled('mahasiswa_id')) {
-            $mhs = Mahasiswa::find($request->mahasiswa_id);
-        }
+        $mhs = $this->resolveProfilMahasiswa($request);
 
         if (!$mhs) {
             return response()->json([
@@ -1264,15 +1288,28 @@ class MahasiswaController extends Controller
             ], 404);
         }
 
-        $validated = $request->validate([
+        // Bit yang sah untuk kebutuhan khusus diambil dari master, bukan dihardcode.
+        $maskKebutuhanKhusus = (int) \App\Models\Siakad\RefBiodata::query()
+            ->where('tipe', 'kebutuhan_khusus')->where('is_active', true)->sum('nilai');
+        $kebutuhanKhusus = ['nullable', 'integer', 'min:0', function (string $attribute, mixed $value, \Closure $fail) use ($maskKebutuhanKhusus): void {
+            if (((int) $value & ~$maskKebutuhanKhusus) !== 0) {
+                $fail('Kode kebutuhan khusus tidak dikenal.');
+            }
+        }];
+
+        $rules = [
             'tempat_lahir' => 'nullable|string|max:100',
             'tanggal_lahir' => 'nullable|date',
             'jenis_kelamin' => 'nullable|in:L,P',
             'agama' => 'nullable|string|max:50',
             'nik' => 'nullable|string|max:20',
+            'nomor_kk' => 'nullable|string|max:30',
             'nisn' => 'nullable|string|max:30',
             'telepon' => 'nullable|string|max:30',
+            'handphone' => 'nullable|string|max:30',
             'email' => 'nullable|email|max:100',
+            'penerima_kps' => 'nullable|boolean',
+            'nomor_kps' => 'nullable|string|max:50',
             'alamat' => 'nullable|string',
             'rt' => 'nullable|string|max:10',
             'rw' => 'nullable|string|max:10',
@@ -1289,12 +1326,58 @@ class MahasiswaController extends Controller
             'nama_ayah' => 'nullable|string|max:150',
             'nik_ayah' => 'nullable|string|max:30',
             'nama_wali' => 'nullable|string|max:150',
-        ]);
+            'kebutuhan_khusus_mahasiswa' => $kebutuhanKhusus,
+            'kebutuhan_khusus_ayah' => $kebutuhanKhusus,
+            'kebutuhan_khusus_ibu' => $kebutuhanKhusus,
+        ];
+        foreach (['ayah', 'ibu', 'wali'] as $anggota) {
+            $rules["tanggal_lahir_{$anggota}"] = 'nullable|date';
+            $rules["pendidikan_{$anggota}"] = 'nullable|string|max:100';
+            $rules["pekerjaan_{$anggota}"] = 'nullable|string|max:100';
+            $rules["penghasilan_{$anggota}"] = 'nullable|string|max:100';
+        }
+        $validated = $request->validate($rules);
 
-        $mhs->update($validated);
+        $oldValues = $mhs->getOriginal();
+        $emailLama = $mhs->user?->email;
+        DB::transaction(function () use ($mhs, $validated): void {
+            $mhs->update($validated);
+            if (!empty($validated['email']) && $mhs->user) {
+                $mhs->user->update(['email' => $validated['email']]);
+            }
+        });
+        $newValues = $mhs->getChanges();
 
-        if (!empty($validated['email']) && $mhs->user) {
-            $mhs->user->update(['email' => $validated['email']]);
+        if ($mhs->user && $emailLama !== $mhs->user->email) {
+            try {
+                AuditLogService::record(
+                    module: 'SIAKAD',
+                    action: 'update',
+                    tableName: 'core_users',
+                    recordId: $mhs->user->id,
+                    oldValues: ['email' => $emailLama],
+                    newValues: ['email' => $mhs->user->email],
+                    request: $request,
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Gagal mencatat audit perubahan email akun mahasiswa.', ['user_id' => $mhs->user->id]);
+            }
+        }
+
+        if ($newValues !== []) {
+            try {
+                AuditLogService::record(
+                    module: 'SIAKAD',
+                    action: 'update',
+                    tableName: 'siakad_mahasiswa',
+                    recordId: $mhs->id,
+                    oldValues: array_intersect_key($oldValues, $newValues),
+                    newValues: $newValues,
+                    request: $request,
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Gagal mencatat audit perubahan biodata mahasiswa.', ['mahasiswa_id' => $mhs->id]);
+            }
         }
 
         return response()->json([

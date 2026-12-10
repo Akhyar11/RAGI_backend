@@ -211,6 +211,23 @@ return [
     ],
 
     // ── MODUL SIAKAD (MENU DENGAN PEMBATASAN LEVEL ROLE & PERMISSION) ─────
+    // Grup tunggal sidebar mahasiswa (Dashboard, Biodata, Jadwal, KRS, Nilai); peran lain memakai grup lamanya.
+    [
+        'name' => 'AKADEMIK',
+        'url' => '#akademik_mahasiswa',
+        'icon' => 'FaGraduationCap',
+        'module' => 'siakad',
+        'order_index' => 1,
+        'role_slugs' => ['mahasiswa'],
+        'children' => [
+            ['name' => 'Dashboard', 'url' => '/siakad', 'icon' => 'FaGraduationCap', 'module' => 'siakad', 'permission_slug' => 'siakad.dashboard.read', 'role_slugs' => ['mahasiswa'], 'order_index' => 1],
+            ['name' => 'Biodata Mahasiswa', 'url' => '/siakad/profil', 'icon' => 'FaUser', 'module' => 'siakad', 'role_slugs' => ['mahasiswa'], 'order_index' => 2],
+            ['name' => 'Jadwal Perkuliahan', 'url' => '/siakad/perkuliahan/kelas', 'icon' => 'FaCalendarCheck', 'module' => 'siakad', 'permission_slug' => 'siakad.kelas.read', 'role_slugs' => ['mahasiswa'], 'order_index' => 3],
+            // Portal pengisian KRS mandiri; admin/superadmin otomatis ikut lewat MenuSeeder.
+            ['name' => 'KRS Mandiri', 'url' => '/siakad/krs', 'icon' => 'FaClipboardCheck', 'module' => 'siakad', 'permission_slug' => 'siakad.krs.read', 'role_slugs' => ['mahasiswa', 'admin_siakad'], 'order_index' => 4],
+            ['name' => 'Nilai', 'url' => '/siakad/nilai', 'icon' => 'FaAward', 'module' => 'siakad', 'permission_slug' => 'siakad.nilai.read', 'role_slugs' => ['mahasiswa'], 'order_index' => 5],
+        ]
+    ],
     [
         'name' => 'DASHBOARD AKADEMIK',
         'url' => '#dashboard_siakad',
@@ -236,7 +253,6 @@ return [
             ['name' => 'Jadwal Perkuliahan', 'url' => '/siakad/perkuliahan/kelas', 'icon' => 'FaCalendarCheck', 'module' => 'siakad', 'permission_slug' => 'siakad.kelas.read', 'order_index' => 1],
             ['name' => 'Kartu Ujian UTS/UAS', 'url' => '/siakad/kartu-ujian', 'icon' => 'FaFileCheck', 'module' => 'siakad', 'permission_slug' => 'siakad.krs.read', 'order_index' => 2],
             // Portal pengisian KRS mandiri mahasiswa; admin/superadmin otomatis ikut lewat MenuSeeder.
-            ['name' => 'KRS Mandiri', 'url' => '/siakad/krs', 'icon' => 'FaClipboardCheck', 'module' => 'siakad', 'permission_slug' => 'siakad.krs.read', 'role_slugs' => ['mahasiswa', 'admin_siakad'], 'order_index' => 3],
         ]
     ],
     [
