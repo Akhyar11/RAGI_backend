@@ -74,6 +74,12 @@ Route::middleware('auth:api')->group(function () {
 
 Route::get('modules/themes', [ModuleController::class, 'publicThemes']);
 
+// Endpoint publik read-only untuk website resmi (metadata publikasi per SDG, tanpa dokumen).
+Route::middleware(['public.website', 'throttle:60,1'])->prefix('public/sdgs')->group(function () {
+    Route::get('/summary', [App\Http\Controllers\Sippm\PublicSdgPublikasiController::class, 'summary']);
+    Route::get('/{goal}/publikasi', [App\Http\Controllers\Sippm\PublicSdgPublikasiController::class, 'publikasi'])->whereNumber('goal');
+});
+
 // Master Referensi Global Endpoint (Bisa diakses seluruh modul)
 Route::get('referensi/{tipe}', [App\Http\Controllers\System\MasterReferensiController::class, 'getByTipe']);
 Route::get('v1/referensi/{tipe}', [App\Http\Controllers\System\MasterReferensiController::class, 'getByTipe']);

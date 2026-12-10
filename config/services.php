@@ -39,6 +39,11 @@ return [
         'api_key' => env('SCOPUS_API_KEY'),
     ],
 
+    'public_website' => [
+        // Key khusus konsumen website resmi (endpoint publik read-only SDGs). Wajib diisi di server.
+        'key' => env('PUBLIC_WEBSITE_API_KEY'),
+    ],
+
     'sinta' => [
         'api_token' => env('SINTA_API_TOKEN'),
     ],
