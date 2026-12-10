@@ -3,7 +3,10 @@
 namespace App\Services\Arsip;
 
 use App\Models\Arsip\SuratMasuk;
+use App\Models\Module;
 use App\Services\AuditLogService;
+use App\Services\Notification\MobilePushService;
+use App\Services\Notifications\SystemNotificationService;
 use App\Services\Storage\FileStorageService;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -154,6 +157,11 @@ class SuratMasukService
                 'tanggal_surat' => $data['tanggal_surat'],
                 'tanggal_terima' => $tanggalTerima->toDateString(),
                 'perihal' => trim((string) $data['perihal']),
+                'nama_acara' => ! empty($data['nama_acara']) ? trim((string) $data['nama_acara']) : null,
+                'tanggal_acara' => $data['tanggal_acara'] ?? null,
+                'jam_mulai_acara' => $data['jam_mulai_acara'] ?? null,
+                'jam_selesai_acara' => $data['jam_selesai_acara'] ?? null,
+                'lokasi_acara' => ! empty($data['lokasi_acara']) ? trim((string) $data['lokasi_acara']) : null,
                 'sifat_surat' => $data['sifat_surat'] ?? SuratMasuk::SIFAT_BIASA,
                 'isi_ringkas' => $data['isi_ringkas'] ?? null,
                 'file_surat_path' => $filePath,
@@ -168,6 +176,10 @@ class SuratMasukService
             ]);
 
             $this->recordAudit('create_surat_masuk', $surat->id, [], $surat->getAttributes());
+
+            if ($hasDisposisi) {
+                $this->scheduleDisposisiNotification($surat->id);
+            }
 
             return $surat->load([
                 'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
@@ -200,6 +212,21 @@ class SuratMasukService
                 'perihal' => array_key_exists('perihal', $data)
                     ? trim((string) $data['perihal'])
                     : $surat->perihal,
+                'nama_acara' => array_key_exists('nama_acara', $data)
+                    ? (! empty($data['nama_acara']) ? trim((string) $data['nama_acara']) : null)
+                    : $surat->nama_acara,
+                'tanggal_acara' => array_key_exists('tanggal_acara', $data)
+                    ? ($data['tanggal_acara'] ?: null)
+                    : $surat->tanggal_acara?->format('Y-m-d'),
+                'jam_mulai_acara' => array_key_exists('jam_mulai_acara', $data)
+                    ? ($data['jam_mulai_acara'] ?: null)
+                    : $surat->jam_mulai_acara,
+                'jam_selesai_acara' => array_key_exists('jam_selesai_acara', $data)
+                    ? ($data['jam_selesai_acara'] ?: null)
+                    : $surat->jam_selesai_acara,
+                'lokasi_acara' => array_key_exists('lokasi_acara', $data)
+                    ? (! empty($data['lokasi_acara']) ? trim((string) $data['lokasi_acara']) : null)
+                    : $surat->lokasi_acara,
                 'sifat_surat' => $data['sifat_surat'] ?? $surat->sifat_surat,
                 'isi_ringkas' => array_key_exists('isi_ringkas', $data)
                     ? $data['isi_ringkas']
@@ -214,6 +241,7 @@ class SuratMasukService
                 $payload['file_surat_path'] = $newPath;
             }
 
+            $pegawaiAssignedOrChanged = false;
             if (array_key_exists('disposisi_pegawai_id', $data)) {
                 $newPegawaiId = ! empty($data['disposisi_pegawai_id']) ? (int) $data['disposisi_pegawai_id'] : null;
                 if ($newPegawaiId === null) {
@@ -227,6 +255,7 @@ class SuratMasukService
                     $payload['tindak_lanjut_at'] = null;
                 } else {
                     $pegawaiChanged = (int) $surat->disposisi_pegawai_id !== $newPegawaiId;
+                    $pegawaiAssignedOrChanged = $pegawaiChanged || $surat->disposisi_pegawai_id === null;
                     $payload['disposisi_pegawai_id'] = $newPegawaiId;
                     $payload['disposisi_by'] = $userId;
                     $payload['disposisi_at'] = $pegawaiChanged ? now() : ($surat->disposisi_at ?? now());
@@ -252,6 +281,10 @@ class SuratMasukService
 
             $this->recordAudit('update_surat_masuk', $surat->id, $oldValues, $newValues);
 
+            if ($pegawaiAssignedOrChanged) {
+                $this->scheduleDisposisiNotification($surat->id);
+            }
+
             return $surat->load([
                 'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
                 'disposisiPegawai.unitKerja:id,nama',
@@ -265,9 +298,9 @@ class SuratMasukService
     /**
      * Menunjuk atau memperbarui pegawai penerima disposisi / penugasan surat masuk.
      */
-    public function assignDisposisi(int $id, int $pegawaiId, ?string $catatan, int $actorId): SuratMasuk
+    public function assignDisposisi(int $id, int $pegawaiId, ?string $catatan, int $actorId, array $acaraData = []): SuratMasuk
     {
-        return DB::transaction(function () use ($id, $pegawaiId, $catatan, $actorId) {
+        return DB::transaction(function () use ($id, $pegawaiId, $catatan, $actorId, $acaraData) {
             $surat = SuratMasuk::findOrFail($id);
             $oldValues = $surat->getOriginal();
 
@@ -281,6 +314,17 @@ class SuratMasukService
                 'status_disposisi' => SuratMasuk::STATUS_DIDISPOSISIKAN,
             ];
 
+            foreach (['nama_acara', 'lokasi_acara'] as $textCol) {
+                if (array_key_exists($textCol, $acaraData)) {
+                    $updateData[$textCol] = ! empty($acaraData[$textCol]) ? trim((string) $acaraData[$textCol]) : null;
+                }
+            }
+            foreach (['tanggal_acara', 'jam_mulai_acara', 'jam_selesai_acara'] as $col) {
+                if (array_key_exists($col, $acaraData)) {
+                    $updateData[$col] = $acaraData[$col] ?: null;
+                }
+            }
+
             if ($pegawaiChanged) {
                 $updateData['pegawai_dibaca_at'] = null;
                 $updateData['catatan_tindak_lanjut'] = null;
@@ -292,6 +336,7 @@ class SuratMasukService
             $surat->refresh();
 
             $this->recordAudit('disposisi_surat_masuk', $surat->id, $oldValues, $newValues);
+            $this->scheduleDisposisiNotification($surat->id);
 
             return $surat->load([
                 'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
@@ -360,6 +405,77 @@ class SuratMasukService
             $surat->delete();
 
             $this->recordAudit('delete_surat_masuk', $id, $oldValues, ['deleted_by' => $actorId]);
+        });
+    }
+
+    private function scheduleDisposisiNotification(int $suratId): void
+    {
+        DB::afterCommit(function () use ($suratId): void {
+            try {
+                $surat = SuratMasuk::with(['disposisiPegawai.user', 'disposisiBy'])->find($suratId);
+                if (! $surat || ! $surat->disposisiPegawai || ! $surat->disposisiPegawai->user) {
+                    return;
+                }
+
+                $user = $surat->disposisiPegawai->user;
+                $acara = trim((string) ($surat->nama_acara ?: $surat->perihal));
+                $title = "Disposisi Tugas: {$acara}";
+
+                $parts = [];
+                $pemberi = $surat->disposisiBy?->name;
+                $parts[] = $pemberi
+                    ? "Anda mendapat disposisi dari {$pemberi} untuk mengikuti: {$acara}."
+                    : "Anda mendapat disposisi penugasan untuk mengikuti: {$acara}.";
+
+                if ($surat->tanggal_acara) {
+                    $tglStr = Carbon::parse($surat->tanggal_acara)->translatedFormat('d M Y');
+                    $jamMulai = $surat->jam_mulai_acara ? substr((string) $surat->jam_mulai_acara, 0, 5) : null;
+                    $jamSelesai = $surat->jam_selesai_acara ? substr((string) $surat->jam_selesai_acara, 0, 5) : null;
+                    $jamStr = $jamMulai
+                        ? ($jamSelesai ? " pukul {$jamMulai} - {$jamSelesai}" : " pukul {$jamMulai}")
+                        : '';
+                    $parts[] = "Jadwal: {$tglStr}{$jamStr}.";
+                }
+
+                if (! empty($surat->lokasi_acara)) {
+                    $parts[] = "Lokasi: {$surat->lokasi_acara}.";
+                }
+
+                if (! empty($surat->disposisi_catatan)) {
+                    $parts[] = "Catatan: {$surat->disposisi_catatan}";
+                }
+
+                $message = implode(' ', $parts);
+                $moduleId = Module::query()->where('code', 'simpeg')->value('id');
+                $priority = in_array($surat->sifat_surat, [SuratMasuk::SIFAT_PENTING, SuratMasuk::SIFAT_SEGERA, SuratMasuk::SIFAT_RAHASIA], true)
+                    ? 'high'
+                    : 'normal';
+
+                app(SystemNotificationService::class)->create($user, [
+                    'module_id' => $moduleId,
+                    'type' => 'disposisi_surat_masuk',
+                    'title' => $title,
+                    'message' => $message,
+                    'url' => '/simpeg/nomor-surat/surat-masuk',
+                    'entity_type' => 'surat_masuk',
+                    'entity_id' => $surat->id,
+                    'priority' => $priority,
+                    'dedup_key' => "disposisi_sm_{$surat->id}_{$surat->disposisi_pegawai_id}_" . ($surat->disposisi_at?->timestamp ?? time()),
+                ]);
+
+                app(MobilePushService::class)->sendToUsers(
+                    [$user->id],
+                    $title,
+                    $message,
+                    [
+                        'type' => 'disposisi_surat_masuk',
+                        'surat_masuk_id' => (string) $surat->id,
+                        'route' => '/simpeg/disposisi',
+                    ]
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Gagal mengirim notifikasi disposisi surat masuk: ' . $e->getMessage());
+            }
         });
     }
 

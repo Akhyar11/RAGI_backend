@@ -42,7 +42,8 @@
 | GET | `/api/v1/mobile/mahasiswa/sikeu/pembayaran` | Riwayat transaksi pembayaran & nomor kwitansi resmi | ✅ `sikeu.tagihan.read` |
 | GET | `/api/v1/mobile/mahasiswa/sikeu/beasiswa` | Riwayat penerimaan beasiswa mahasiswa | ✅ `sikeu.tagihan.read` |
 | GET | `/api/v1/mobile/mahasiswa/sikeu/dispensasi` | Riwayat pengajuan dispensasi cicilan/penundaan pembayaran & peringatan tunggakan | ✅ `sikeu.dispensasi.read` |
-| POST | `/api/v1/mobile/mahasiswa/sikeu/checkout-batch` | Buat transaksi Payment Gateway gabungan untuk beberapa tagihan sekaligus | ✅ `sikeu.pembayaran.create` |
+| POST | `/api/v1/mobile/mahasiswa/sikeu/checkout-batch` | Buat transaksi Payment Gateway gabungan (mendukung pilihan `gateway_name` termasuk `bsn_h2h` multi-tagihan) | ✅ `sikeu.pembayaran.create` |
+| DELETE | `/api/v1/mobile/mahasiswa/sikeu/tagihan/{id}` | Batalkan invoice mandiri / billing H2H yang belum dibayar agar komponen kembali tersedia | ✅ `sikeu.pembayaran.create` |
 | GET | `/api/v1/mobile/mahasiswa/sikeu/komponen-pembayaran` | Komponen pembayaran wajib (semester berjalan) & mendatang berdasarkan angkatan/prodi | ✅ `sikeu.tagihan.read` |
 | POST | `/api/v1/mobile/mahasiswa/sikeu/buat-tagihan` | Buat tagihan & invoice mandiri dari komponen `setting_tarif_ids` yang dipilih mahasiswa | ✅ `sikeu.pembayaran.create` |
 | GET | `/api/v1/mobile/mahasiswa/sikeu/payment-channels` | Kanal pembayaran aktif yang dikonfigurasi admin (Midtrans / Xendit / BSN H2H) | ✅ `sikeu.tagihan.read` |
@@ -1508,9 +1509,12 @@ Tidak memerlukan request body (opsional payload kosong `{}`).
 
 ```json
 {
-    "tagihan_ids": [1, 2]
+    "tagihan_ids": [1, 2],
+    "gateway_name": "bsn_h2h"
 }
 ```
+
+Field `gateway_name` bersifat opsional (`bsn_h2h`, `xendit`, `midtrans`). Jika dikosongkan, sistem memakai gateway default yang aktif. Untuk `bsn_h2h`, 1 atau lebih tagihan dapat dibayar dalam 1 transaksi dengan 1x biaya admin (default Rp 1.500).
 
 ### Response Sukses (201 Created)
 
@@ -1579,3 +1583,31 @@ Mengambil detail status presensi dan status pengajuan izin/sakit milik mahasiswa
 ### GET `/api/v1/mobile/mahasiswa/lms/kelas/{kelasId}/rekap-absensi`
 
 Mengambil rekap kehadiran pribadi mahasiswa (`hadir`, `sakit`, `izin`, `alfa`, `persen_kehadiran`, `memenuhi_syarat`) pada kelas tertentu.
+
+---
+
+## DELETE `/api/v1/mobile/mahasiswa/sikeu/tagihan/{id}`
+
+> Membatalkan invoice mandiri (`INV-MHS-...`) atau billing H2H (`VA-...`) yang berstatus `belum_bayar`, `total_bayar = 0`, dan belum memiliki pembayaran pending/lunas agar komponen biaya kembali tersedia di daftar komponen.
+
+### Response Sukses (200 OK)
+
+```json
+{
+    "status": "success",
+    "message": "Invoice mandiri berhasil dibatalkan. Komponen kini tersedia kembali untuk dipilih.",
+    "data": null
+}
+```
+
+### Response Error (422 Unprocessable Entity)
+
+```json
+{
+    "status": "error",
+    "message": "Invoice yang sudah dibayar atau sedang diproses tidak dapat dibatalkan.",
+    "errors": {
+        "tagihan": ["Invoice yang sudah dibayar atau sedang diproses tidak dapat dibatalkan."]
+    }
+}
+```

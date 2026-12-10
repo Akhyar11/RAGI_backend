@@ -49,6 +49,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         \App\Models\Sikeu\PaymentCheckout::observe(\App\Observers\Sikeu\PaymentCheckoutObserver::class);
+        \App\Models\Sikeu\Pembayaran::observe(\App\Observers\Sikeu\PembayaranObserver::class);
         foreach ([
             \App\Models\Spmb\PendaftaranCalonMhs::class => 'applicationSaved',
             \App\Models\Spmb\HasilSeleksi::class => 'resultSaved',

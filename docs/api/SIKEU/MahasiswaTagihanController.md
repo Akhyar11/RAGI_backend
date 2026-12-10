@@ -14,6 +14,10 @@
 | GET | `/api/v1/sikeu/mahasiswa/rekening-tujuan` | Rekening kampus tujuan transfer manual — hanya bank_manual BNI/BSN aktif bernomor rekening (tanpa saldo) | ✅ Mahasiswa |
 | POST | `/api/v1/sikeu/pembayaran/manual-init` | Inisiasi transfer manual: kunci nominal + kode unik 1-499 per tagihan (`nominal_transfer = jumlah + kode`). Idempoten: kombinasi tagihan + rekening + nominal yang sama mengembalikan kode yang sudah ada (`reused: true`); ganti rekening/nominal → kode baru | ✅ Mahasiswa |
 | POST | `/api/v1/sikeu/pembayaran/manual-upload` | Unggah bukti transfer manual — mode `pembayaran_id` (lampirkan ke inisiasi) atau legacy (`tagihan_id` + rekening + nominal, kode unik dibuat otomatis) | ✅ Mahasiswa |
+| GET | `/api/v1/sikeu/mahasiswa/payment-channels` | Daftar seluruh kanal pembayaran aktif (multi-channel: Midtrans, Xendit, BSN H2H) beserta biaya admin masing-masing | ✅ Mahasiswa |
+| GET | `/api/v1/sikeu/mahasiswa/akses-pembayaran` | Daftar mahasiswa & pengaturan batas semester pembayaran mandiri | ✅ `sikeu.tagihan.read` |
+| PUT | `/api/v1/sikeu/mahasiswa/{id}/akses-pembayaran` | Perbarui batas semester bayar & izin bayar mendatang per mahasiswa | ✅ `sikeu.tagihan.update` |
+| POST | `/api/v1/sikeu/mahasiswa/akses-pembayaran/bulk` | Terapkan batas semester bayar & izin bayar mendatang secara massal | ✅ `sikeu.tagihan.update` |
 
 > **Penguncian menunggu validasi**: tagihan yang punya pembayaran manual `pending` berbukti dikunci untuk pembayaran lain (`pay-bills`, `manual-init`, `manual-upload` → 422) sampai disetujui/ditolak. `myBills` menyertakan `pending_verification` dan `last_rejection` (alasan penolakan keuangan).
 
@@ -65,8 +69,7 @@ Field `h2h_base_amount`, `h2h_admin_fee`, dan `h2h_total_bridge` merepresentasik
 
 ## GET /api/v1/sikeu/mahasiswa/payment-channels
 
-> Mengambil daftar kanal pembayaran yang tersedia untuk mahasiswa, difilter berdasarkan konfigurasi `PaymentGatewayConfig` yang aktif (`bsn_h2h`, `xendit`, `midtrans`, `rekening_manual`).
-> Response hanya berisi gateway aktif yang dipilih admin. `fee` adalah biaya admin termasuk PPN jika dibebankan ke mahasiswa; nilainya 0 jika biaya ditanggung kampus atau tidak dikonfigurasi.
+> Mengambil seluruh daftar kanal pembayaran yang berstatus aktif (`midtrans`, `xendit`, `bsn_h2h`). Setiap kanal menyertakan `gateway_name` dan `fee` (biaya admin termasuk PPN jika `charge_fee_to_payer` aktif, atau `0` jika ditanggung kampus).
 
 ### Headers
 
@@ -84,18 +87,130 @@ Field `h2h_base_amount`, `h2h_admin_fee`, dan `h2h_total_bridge` merepresentasik
     "message": "Daftar saluran pembayaran berhasil diambil.",
     "data": [
         {
+            "id": "XENDIT",
+            "gateway_name": "xendit",
+            "name": "Xendit Checkout",
+            "code": "XENDIT",
+            "type": "CHECKOUT",
+            "category": "instant",
+            "prefix": "XENDIT",
+            "logo_color": "from-blue-700 to-indigo-800",
+            "badge": "Utama",
+            "description": "Pilih metode pembayaran yang tersedia pada halaman checkout Xendit.",
+            "fee": 4500,
+            "is_active": true,
+            "is_direct_gateway": true,
+            "checkout_label": "Lanjut ke Xendit"
+        },
+        {
             "id": "BSN",
-            "name": "Bank BSN (Virtual Account H2H)",
+            "gateway_name": "bsn_h2h",
+            "name": "BTN Syariah H2H",
             "code": "BSN",
             "type": "VIRTUAL_ACCOUNT",
             "category": "va",
-            "prefix": "90012",
+            "prefix": "H2H",
             "logo_color": "from-teal-700 to-emerald-800",
-            "badge": "Otomatis Realtime",
-            "description": "VA Host-to-Host BSN (CUSTID = No. Pendaftaran), verifikasi otomatis & masuk saldo BSN",
-            "fee": 0,
-            "is_active": true
+            "badge": "Billing H2H",
+            "description": "Terbitkan billing resmi untuk 1 atau lebih tagihan dalam 1 transaksi via BTN Syariah.",
+            "fee": 1500,
+            "is_active": true,
+            "is_direct_gateway": true,
+            "checkout_label": "Terbitkan billing H2H"
         }
     ]
+}
+```
+
+---
+
+## GET /api/v1/sikeu/mahasiswa/akses-pembayaran
+
+> Daftar mahasiswa beserta pengaturan `batas_semester_bayar` dan `izinkan_bayar_mendatang` (mendukung filter `search`, `angkatan`, `program_studi_id`, `per_page`).
+
+### Response Sukses (200 OK)
+
+```json
+{
+    "status": "success",
+    "message": "Data akses pembayaran mahasiswa berhasil dimuat.",
+    "data": [
+        {
+            "id": 2672,
+            "nim": "B23064",
+            "nama_lengkap": "SILVI HINDUN MAYROHMAH",
+            "angkatan": 2023,
+            "program_studi_id": 9,
+            "batas_semester_bayar": 7,
+            "izinkan_bayar_mendatang": false
+        }
+    ],
+    "meta": {
+        "current_page": 1,
+        "per_page": 15,
+        "total": 1,
+        "last_page": 1
+    }
+}
+```
+
+---
+
+## PUT /api/v1/sikeu/mahasiswa/{id}/akses-pembayaran
+
+> Memperbarui `batas_semester_bayar` (nullable, 1–14) dan `izinkan_bayar_mendatang` (boolean) untuk satu mahasiswa.
+
+### Response Sukses (200 OK)
+
+```json
+{
+    "status": "success",
+    "message": "Batas semester pembayaran untuk SILVI HINDUN MAYROHMAH berhasil diperbarui.",
+    "data": {
+        "id": 2672,
+        "nim": "B23064",
+        "nama_lengkap": "SILVI HINDUN MAYROHMAH",
+        "batas_semester_bayar": 7,
+        "izinkan_bayar_mendatang": false
+    }
+}
+```
+
+### Response Error (422 Unprocessable Entity)
+
+```json
+{
+    "status": "error",
+    "message": "Data yang diberikan tidak valid.",
+    "errors": {
+        "izinkan_bayar_mendatang": ["The izinkan bayar mendatang field is required."]
+    }
+}
+```
+
+---
+
+## POST /api/v1/sikeu/mahasiswa/akses-pembayaran/bulk
+
+> Menerapkan pengaturan `batas_semester_bayar` dan `izinkan_bayar_mendatang` secara massal berdasarkan `angkatan`, `program_studi_id`, atau `mahasiswa_ids`.
+
+### Response Sukses (200 OK)
+
+```json
+{
+    "status": "success",
+    "message": "Batas semester pembayaran berhasil diterapkan ke 120 mahasiswa.",
+    "data": {
+        "updated_count": 120
+    }
+}
+```
+
+### Response Error (422 Unprocessable Entity)
+
+```json
+{
+    "status": "error",
+    "message": "Pilih minimal Angkatan, Program Studi, atau daftar mahasiswa."
 }
 ```

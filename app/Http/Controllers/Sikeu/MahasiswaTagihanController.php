@@ -196,69 +196,82 @@ class MahasiswaTagihanController extends Controller
 
     /**
      * GET /api/v1/sikeu/mahasiswa/payment-channels
-     * List available payment channels for student filtered by active PaymentGatewayConfig
+     * List all active payment channels for student configured in PaymentGatewayConfig
      */
     public function paymentChannels()
     {
-        $gateway = \App\Models\Sikeu\PaymentGatewayConfig::active();
-        $adminFee = $gateway && $gateway->charge_fee_to_payer
-            ? round($gateway->computeVaFee())
-            : 0.0;
+        $activeGateways = \App\Models\Sikeu\PaymentGatewayConfig::where('is_active', true)
+            ->whereIn('gateway_name', [
+                \App\Models\Sikeu\PaymentGatewayConfig::MIDTRANS,
+                \App\Models\Sikeu\PaymentGatewayConfig::XENDIT,
+                \App\Models\Sikeu\PaymentGatewayConfig::H2H,
+            ])
+            ->orderByDesc('is_default')
+            ->orderBy('id')
+            ->get();
 
-        $channel = match ($gateway?->gateway_name) {
-            \App\Models\Sikeu\PaymentGatewayConfig::MIDTRANS => [
-                'id' => 'MIDTRANS',
-                'name' => 'Midtrans Snap',
-                'code' => 'MIDTRANS',
-                'type' => 'SNAP',
-                'category' => 'instant',
-                'prefix' => 'SNAP',
-                'logo_color' => 'from-blue-600 to-indigo-700',
-                'badge' => 'Gateway aktif',
-                'description' => 'Pilih VA, QRIS, e-wallet, atau kartu pada halaman pembayaran Midtrans.',
-                'fee' => $adminFee,
-                'is_active' => true,
-                'is_direct_gateway' => true,
-                'checkout_label' => 'Bayar via Midtrans Snap',
-            ],
-            \App\Models\Sikeu\PaymentGatewayConfig::XENDIT => [
-                'id' => 'XENDIT',
-                'name' => 'Xendit Checkout',
-                'code' => 'XENDIT',
-                'type' => 'CHECKOUT',
-                'category' => 'instant',
-                'prefix' => 'XENDIT',
-                'logo_color' => 'from-blue-700 to-indigo-800',
-                'badge' => 'Gateway aktif',
-                'description' => 'Pilih metode pembayaran yang tersedia pada halaman checkout Xendit.',
-                'fee' => $adminFee,
-                'is_active' => true,
-                'is_direct_gateway' => true,
-                'checkout_label' => 'Lanjut ke Xendit',
-            ],
-            \App\Models\Sikeu\PaymentGatewayConfig::H2H => [
-                'id' => 'BSN',
-                'name' => 'BTN Syariah H2H',
-                'code' => 'BSN',
-                'type' => 'VIRTUAL_ACCOUNT',
-                'category' => 'va',
-                'prefix' => 'H2H',
-                'logo_color' => 'from-teal-700 to-emerald-800',
-                'badge' => 'Billing H2H',
-                'description' => 'Terbitkan billing resmi untuk satu tagihan dan bayar melalui BTN Syariah.',
-                'fee' => $adminFee,
-                'is_active' => true,
-                'is_direct_gateway' => true,
-                'checkout_label' => 'Terbitkan billing H2H',
-            ],
-            default => null,
-        };
-        $channels = $channel ? [$channel] : [];
+        $channels = $activeGateways->map(function (\App\Models\Sikeu\PaymentGatewayConfig $gateway) {
+            $adminFee = $gateway->charge_fee_to_payer
+                ? round($gateway->computeVaFee())
+                : 0.0;
+
+            return match ($gateway->gateway_name) {
+                \App\Models\Sikeu\PaymentGatewayConfig::MIDTRANS => [
+                    'id' => 'MIDTRANS',
+                    'gateway_name' => \App\Models\Sikeu\PaymentGatewayConfig::MIDTRANS,
+                    'name' => 'Midtrans Snap',
+                    'code' => 'MIDTRANS',
+                    'type' => 'SNAP',
+                    'category' => 'instant',
+                    'prefix' => 'SNAP',
+                    'logo_color' => 'from-blue-600 to-indigo-700',
+                    'badge' => $gateway->is_default ? 'Utama' : 'Gateway aktif',
+                    'description' => 'Pilih VA, QRIS, e-wallet, atau kartu pada halaman pembayaran Midtrans.',
+                    'fee' => $adminFee,
+                    'is_active' => true,
+                    'is_direct_gateway' => true,
+                    'checkout_label' => 'Bayar via Midtrans Snap',
+                ],
+                \App\Models\Sikeu\PaymentGatewayConfig::XENDIT => [
+                    'id' => 'XENDIT',
+                    'gateway_name' => \App\Models\Sikeu\PaymentGatewayConfig::XENDIT,
+                    'name' => 'Xendit Checkout',
+                    'code' => 'XENDIT',
+                    'type' => 'CHECKOUT',
+                    'category' => 'instant',
+                    'prefix' => 'XENDIT',
+                    'logo_color' => 'from-blue-700 to-indigo-800',
+                    'badge' => $gateway->is_default ? 'Utama' : 'Gateway aktif',
+                    'description' => 'Pilih metode pembayaran yang tersedia pada halaman checkout Xendit.',
+                    'fee' => $adminFee,
+                    'is_active' => true,
+                    'is_direct_gateway' => true,
+                    'checkout_label' => 'Lanjut ke Xendit',
+                ],
+                \App\Models\Sikeu\PaymentGatewayConfig::H2H => [
+                    'id' => 'BSN',
+                    'gateway_name' => \App\Models\Sikeu\PaymentGatewayConfig::H2H,
+                    'name' => 'BTN Syariah H2H',
+                    'code' => 'BSN',
+                    'type' => 'VIRTUAL_ACCOUNT',
+                    'category' => 'va',
+                    'prefix' => 'H2H',
+                    'logo_color' => 'from-teal-700 to-emerald-800',
+                    'badge' => 'Billing H2H',
+                    'description' => 'Terbitkan billing resmi untuk 1 atau lebih tagihan dalam 1 transaksi via BTN Syariah.',
+                    'fee' => $adminFee,
+                    'is_active' => true,
+                    'is_direct_gateway' => true,
+                    'checkout_label' => 'Terbitkan billing H2H',
+                ],
+                default => null,
+            };
+        })->filter()->values()->all();
 
         return response()->json([
             'status' => 'success',
-            'message' => $gateway && ! $channel
-                ? 'Gateway aktif belum didukung untuk checkout tagihan mahasiswa.'
+            'message' => empty($channels)
+                ? 'Belum ada payment gateway aktif untuk checkout tagihan mahasiswa.'
                 : 'Daftar saluran pembayaran berhasil diambil.',
             'data' => $channels,
         ]);
@@ -1231,5 +1244,171 @@ class MahasiswaTagihanController extends Controller
                 'message' => 'Gagal mengunggah bukti: ' . $e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * GET /api/v1/sikeu/mahasiswa/akses-pembayaran
+     * Daftar mahasiswa beserta batas semester pembayaran mandiri (untuk Bagian Keuangan).
+     */
+    public function aksesPembayaranIndex(Request $request)
+    {
+        \Illuminate\Support\Facades\Gate::authorize('sikeu.tagihan.update');
+
+        $perPage = min(100, max(1, $request->integer('per_page', 15)));
+        $query = Mahasiswa::with('programStudi:id,kode,nama');
+
+        if ($request->filled('search')) {
+            $s = trim((string) $request->search);
+            $query->where(function ($q) use ($s) {
+                $q->where('nim', 'like', "%{$s}%")
+                  ->orWhere('nama_lengkap', 'like', "%{$s}%");
+            });
+        }
+
+        if ($request->filled('angkatan')) {
+            $query->where('angkatan', $request->integer('angkatan'));
+        }
+
+        if ($request->filled('program_studi_id')) {
+            $query->where('program_studi_id', $request->integer('program_studi_id'));
+        }
+
+        $data = $query->orderBy('angkatan', 'desc')->orderBy('nim')->paginate($perPage);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Data akses semester pembayaran mahasiswa berhasil dimuat',
+            'data' => collect($data->items())->map(fn (Mahasiswa $m) => [
+                'id' => $m->id,
+                'nim' => $m->nim,
+                'nama_lengkap' => $m->nama_lengkap,
+                'angkatan' => $m->angkatan,
+                'program_studi' => $m->programStudi ? [
+                    'id' => $m->programStudi->id,
+                    'kode' => $m->programStudi->kode,
+                    'nama' => $m->programStudi->nama,
+                ] : null,
+                'batas_semester_bayar' => $m->batas_semester_bayar,
+                'izinkan_bayar_mendatang' => (bool) ($m->izinkan_bayar_mendatang ?? false),
+            ])->values(),
+            'meta' => [
+                'current_page' => $data->currentPage(),
+                'per_page' => $data->perPage(),
+                'total' => $data->total(),
+                'last_page' => $data->lastPage(),
+                'from' => $data->firstItem(),
+                'to' => $data->lastItem(),
+            ],
+        ]);
+    }
+
+    /**
+     * PUT /api/v1/sikeu/mahasiswa/{id}/akses-pembayaran
+     * Atur batas semester pembayaran mandiri untuk 1 mahasiswa.
+     */
+    public function updateAksesPembayaran(Request $request, int $id)
+    {
+        \Illuminate\Support\Facades\Gate::authorize('sikeu.tagihan.update');
+
+        $validated = $request->validate([
+            'batas_semester_bayar' => ['nullable', 'integer', 'min:1', 'max:14'],
+            'izinkan_bayar_mendatang' => ['required', 'boolean'],
+        ]);
+
+        $mhs = Mahasiswa::findOrFail($id);
+        $oldValues = $mhs->getOriginal();
+
+        $mhs->update([
+            'batas_semester_bayar' => $validated['batas_semester_bayar'] ?? null,
+            'izinkan_bayar_mendatang' => (bool) $validated['izinkan_bayar_mendatang'],
+        ]);
+
+        try {
+            \App\Services\AuditLogService::record(
+                action: 'update',
+                module: 'sikeu',
+                tableName: $mhs->getTable(),
+                recordId: $mhs->id,
+                oldValues: $oldValues,
+                newValues: $mhs->getChanges(),
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log update akses pembayaran: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Batas semester pembayaran untuk {$mhs->nama_lengkap} berhasil diperbarui.",
+            'data' => [
+                'id' => $mhs->id,
+                'nim' => $mhs->nim,
+                'nama_lengkap' => $mhs->nama_lengkap,
+                'batas_semester_bayar' => $mhs->batas_semester_bayar,
+                'izinkan_bayar_mendatang' => (bool) $mhs->izinkan_bayar_mendatang,
+            ],
+        ]);
+    }
+
+    /**
+     * POST /api/v1/sikeu/mahasiswa/akses-pembayaran/bulk
+     * Atur batas semester pembayaran mandiri secara massal berdasarkan angkatan/prodi atau daftar mahasiswa.
+     */
+    public function bulkUpdateAksesPembayaran(Request $request)
+    {
+        \Illuminate\Support\Facades\Gate::authorize('sikeu.tagihan.update');
+
+        $validated = $request->validate([
+            'angkatan' => ['nullable', 'integer'],
+            'program_studi_id' => ['nullable', 'integer'],
+            'mahasiswa_ids' => ['nullable', 'array'],
+            'mahasiswa_ids.*' => ['integer'],
+            'batas_semester_bayar' => ['nullable', 'integer', 'min:1', 'max:14'],
+            'izinkan_bayar_mendatang' => ['required', 'boolean'],
+        ]);
+
+        $query = Mahasiswa::query();
+        if (! empty($validated['mahasiswa_ids'])) {
+            $query->whereIn('id', $validated['mahasiswa_ids']);
+        } else {
+            if (empty($validated['angkatan']) && empty($validated['program_studi_id'])) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Pilih minimal Angkatan, Program Studi, atau daftar mahasiswa.',
+                ], 422);
+            }
+            if (! empty($validated['angkatan'])) {
+                $query->where('angkatan', $validated['angkatan']);
+            }
+            if (! empty($validated['program_studi_id'])) {
+                $query->where('program_studi_id', $validated['program_studi_id']);
+            }
+        }
+
+        $affected = $query->update([
+            'batas_semester_bayar' => $validated['batas_semester_bayar'] ?? null,
+            'izinkan_bayar_mendatang' => (bool) $validated['izinkan_bayar_mendatang'],
+        ]);
+
+        try {
+            \App\Services\AuditLogService::record(
+                action: 'bulk_update',
+                module: 'sikeu',
+                tableName: 'siakad_mahasiswa',
+                recordId: null,
+                oldValues: null,
+                newValues: [
+                    'filter' => $validated,
+                    'affected_count' => $affected,
+                ],
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log bulk update akses pembayaran: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Batas semester pembayaran berhasil diterapkan ke {$affected} mahasiswa.",
+            'data' => ['updated_count' => $affected],
+        ]);
     }
 }

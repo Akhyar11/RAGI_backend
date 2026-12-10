@@ -615,4 +615,145 @@ class H2hBankNativeTest extends TestCase
         $this->assertEquals('lunas', $tagihanH2h->fresh()->status);
         $this->assertEquals('lunas', $tagihanXendit->fresh()->status);
     }
+
+    public function test_multi_channel_payment_channels_and_h2h_batch_1500_fee(): void
+    {
+        PaymentGatewayConfig::updateOrCreate(
+            ['gateway_name' => PaymentGatewayConfig::H2H],
+            [
+                'environment' => 'sandbox',
+                'is_active' => true,
+                'is_default' => false,
+                'va_fee' => 1500,
+                'vat_percent' => 0,
+                'charge_fee_to_payer' => true,
+            ]
+        );
+        PaymentGatewayConfig::updateOrCreate(
+            ['gateway_name' => PaymentGatewayConfig::XENDIT],
+            [
+                'environment' => 'sandbox',
+                'is_active' => true,
+                'is_default' => true,
+                'api_key_encrypted' => 'xnd_test_key',
+                'va_fee' => 4500,
+                'vat_percent' => 0,
+                'charge_fee_to_payer' => true,
+            ]
+        );
+
+        $user = \App\Models\User::factory()->create();
+        $prodi = \App\Models\Siakad\ProgramStudi::first() ?? \App\Models\Siakad\ProgramStudi::create([
+            'kode_prodi' => 'TI-BATCH',
+            'nama' => 'Teknik Informatika Batch',
+            'jenjang' => 'S1',
+        ]);
+        $mhs = \App\Models\Siakad\Mahasiswa::create([
+            'user_id' => $user->id,
+            'program_studi_id' => $prodi->id,
+            'nim' => '20269901',
+            'nama_lengkap' => 'Mahasiswa Batch H2H',
+            'angkatan' => 2026,
+            'email' => $user->email,
+            'status_mahasiswa' => 'aktif',
+        ]);
+
+        // 1. Endpoint payment-channels mengembalikan semua channel aktif beserta fee masing-masing
+        \Laravel\Passport\Passport::actingAs($user);
+        $channelsRes = $this->getJson('/api/v1/sikeu/mahasiswa/payment-channels');
+        $channelsRes->assertStatus(200);
+        $channels = collect($channelsRes->json('data'));
+        $this->assertNotNull($channels->firstWhere('code', 'XENDIT'));
+        $this->assertNotNull($channels->firstWhere('code', 'BSN'));
+        $this->assertEquals(4500, $channels->firstWhere('code', 'XENDIT')['fee']);
+        $this->assertEquals(1500, $channels->firstWhere('code', 'BSN')['fee']);
+
+        // 2. Buat 2 tagihan terpisah lalu checkout batch lewat bsn_h2h
+        $t1 = TagihanMahasiswa::create([
+            'mahasiswa_id' => $mhs->id,
+            'nomor_tagihan' => 'TAG-B1-'.uniqid(),
+            'total_tagihan' => 1000000,
+            'total_bayar' => 0,
+            'total_potongan' => 0,
+            'total_denda' => 0,
+            'status' => 'belum_bayar',
+            'source_system' => 'SIAKAD',
+        ]);
+        $t2 = TagihanMahasiswa::create([
+            'mahasiswa_id' => $mhs->id,
+            'nomor_tagihan' => 'TAG-B2-'.uniqid(),
+            'total_tagihan' => 500000,
+            'total_bayar' => 0,
+            'total_potongan' => 0,
+            'total_denda' => 0,
+            'status' => 'belum_bayar',
+            'source_system' => 'SIAKAD',
+        ]);
+
+        $checkoutService = app(\App\Services\Sikeu\MahasiswaCheckoutService::class);
+        $batch = $checkoutService->checkoutGatewayBatch($mhs, [$t1->id, $t2->id], $user->email, 'bsn_h2h');
+
+        $this->assertEquals('bsn_h2h', $batch['gateway_name']);
+        $this->assertEquals(1500000, $batch['base_amount']);
+        $this->assertEquals(1500, $batch['admin_fee']);
+        $this->assertEquals(1501500, $batch['amount']);
+        $custid = $batch['h2h']['hasil']['custid'];
+        $idTagihan = $batch['h2h']['hasil']['id_tagihan'];
+
+        // 3. Inquiry H2H mengembalikan total gabungan + 1x admin 1500
+        $tgl = '20261210111000';
+        $inqRes = $this->postJson('/api/v1/h2h/btns', [
+            'action' => 'inquiry',
+            'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => '6017',
+            'kodeTerminal' => 'ATM_01',
+            'nomorPembayaran' => $custid,
+            'totalNominal' => '0',
+            'tanggalTransaksi' => $tgl,
+            'idTransaksi' => 'INQ-B-'.uniqid(),
+            'checksum' => sha1($custid.$this->secretKey.$tgl),
+        ]);
+        $inqRes->assertStatus(200)
+            ->assertJson([
+                'rc' => '00',
+                'idTagihan' => $idTagihan,
+                'totalNominal' => '1501500',
+            ]);
+
+        UnitKas::firstOrCreate(
+            ['bank_name' => 'BSN'],
+            [
+                'nama_kas' => 'Bank BTN Syariah H2H',
+                'tipe_kas' => 'operasional',
+                'kanal' => 'bank_h2h',
+                'akun_keuangan_id' => AkunKeuangan::where('kode_akun', JurnalSikeuService::AKUN_KAS_BANK)->value('id'),
+                'saldo_awal' => 0,
+                'saldo_saat_ini' => 0,
+                'status' => 1,
+            ]
+        );
+
+        // 4. Payment H2H melunasi kedua tagihan dengan 1x fee 1500
+        $jurnal = 'JRN-B-'.uniqid();
+        $payRes = $this->postJson('/api/v1/h2h/btns', [
+            'action' => 'payment',
+            'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => '6017',
+            'kodeTerminal' => 'ATM_01',
+            'nomorPembayaran' => $custid,
+            'idTagihan' => $idTagihan,
+            'totalNominal' => '1501500',
+            'tanggalTransaksi' => $tgl,
+            'idTransaksi' => 'PAY-B-'.uniqid(),
+            'nomorJurnalPembukuan' => $jurnal,
+            'checksum' => sha1($custid.$this->secretKey.$tgl.'1501500'.$jurnal),
+        ]);
+        $payRes->assertStatus(200)->assertJson(['rc' => '00']);
+
+        $this->assertEquals('lunas', $t1->fresh()->status);
+        $this->assertEquals('lunas', $t2->fresh()->status);
+        $this->assertEquals(1500, (float) \App\Models\Sikeu\Pembayaran::whereIn('tagihan_id', [$t1->id, $t2->id])->sum('fee_amount'));
+    }
 }

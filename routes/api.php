@@ -899,6 +899,9 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
     Route::get('mahasiswa/invoice/{id}', [App\Http\Controllers\Sikeu\MahasiswaTagihanController::class, 'generateInvoice']);
     Route::post('mahasiswa/invoice-batch', [App\Http\Controllers\Sikeu\MahasiswaTagihanController::class, 'generateBatchInvoice']);
     Route::get('mahasiswa/riwayat-pembayaran', [App\Http\Controllers\Sikeu\MahasiswaTagihanController::class, 'myPaymentHistory']);
+    Route::get('mahasiswa/akses-pembayaran', [App\Http\Controllers\Sikeu\MahasiswaTagihanController::class, 'aksesPembayaranIndex']);
+    Route::put('mahasiswa/{id}/akses-pembayaran', [App\Http\Controllers\Sikeu\MahasiswaTagihanController::class, 'updateAksesPembayaran']);
+    Route::post('mahasiswa/akses-pembayaran/bulk', [App\Http\Controllers\Sikeu\MahasiswaTagihanController::class, 'bulkUpdateAksesPembayaran']);
     Route::post('mahasiswa/pay-bills', [App\Http\Controllers\Sikeu\MahasiswaTagihanController::class, 'payBills']);
     Route::post('pembayaran/manual-upload', [App\Http\Controllers\Sikeu\MahasiswaTagihanController::class, 'uploadBuktiManual']);
     Route::post('pembayaran/manual-init', [App\Http\Controllers\Sikeu\MahasiswaTagihanController::class, 'manualInit']);
@@ -1423,6 +1426,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/sikeu/dispensasi', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuDispensasi']);
             Route::get('/sikeu/komponen-pembayaran', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuKomponenPembayaran']);
             Route::post('/sikeu/buat-tagihan', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuBuatTagihan']);
+            Route::delete('/sikeu/tagihan/{id}', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuBatalkanTagihan'])->whereNumber('id');
             Route::get('/sikeu/payment-channels', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuPaymentChannels']);
             Route::post('/sikeu/invoice-batch', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuInvoiceBatch']);
             Route::post('/sikeu/tagihan/{id}/terbitkan-h2h', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuTerbitkanH2h'])->whereNumber('id');
@@ -1501,6 +1505,10 @@ Route::prefix('v1')->group(function () {
                 Route::get('/sk-pegawai', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'listMobileSkPegawai']);
                 Route::post('/sk-pegawai', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'storeMobileSkPegawai']);
                 Route::get('/kompetensi', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'listMobileKompetensi']);
+                Route::get('/disposisi', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'listMobileDisposisi']);
+                Route::get('/disposisi/{id}', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'showMobileDisposisi'])->whereNumber('id');
+                Route::post('/disposisi/{id}/tindak-lanjut', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'tindakLanjutMobileDisposisi'])->whereNumber('id');
+                Route::get('/disposisi/{id}/download', [App\Http\Controllers\API\Mobile\MobileStaffController::class, 'downloadMobileDisposisi'])->whereNumber('id');
             });
 
             // 6. Modul SINAPRA: Lapor Kerusakan & Peminjaman Fasilitas

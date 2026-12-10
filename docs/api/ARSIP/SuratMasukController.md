@@ -348,9 +348,16 @@ Controller ini mengelola pencatatan surat eksternal yang masuk ke kampus Politek
 ```json
 {
   "disposisi_pegawai_id": 12,
-  "disposisi_catatan": "Mohon menghadiri undangan sebagai perwakilan kampus dan kirim notulen."
+  "disposisi_catatan": "Mohon menghadiri undangan sebagai perwakilan kampus dan kirim notulen.",
+  "nama_acara": "Rapat Koordinasi LLDIKTI",
+  "tanggal_acara": "2026-12-15",
+  "jam_mulai_acara": "09:00",
+  "jam_selesai_acara": "12:00",
+  "lokasi_acara": "Aula Gedung A"
 }
 ```
+
+Field jadwal acara (`nama_acara`, `tanggal_acara`, `jam_mulai_acara`, `jam_selesai_acara`, `lokasi_acara`) bersifat opsional.
 
 ### Response Sukses (200 OK)
 

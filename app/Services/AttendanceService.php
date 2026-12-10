@@ -7,6 +7,7 @@ use App\Models\OfficeLocation;
 use App\Models\Simpeg\IzinJamKerja;
 use App\Models\Simpeg\Pegawai;
 use App\Models\SystemSetting;
+use App\Services\Simpeg\DisposisiCoverageService;
 use App\Services\Simpeg\IzinJamKerjaCoverageService;
 use Carbon\Carbon;
 use Illuminate\Validation\ValidationException;
@@ -17,12 +18,18 @@ class AttendanceService
         protected GeofenceService $geofenceService,
         protected PythonFaceService $faceService,
         protected PresensiSettingService $presensiSettingService,
-        protected ?IzinJamKerjaCoverageService $izinCoverage = null
+        protected ?IzinJamKerjaCoverageService $izinCoverage = null,
+        protected ?DisposisiCoverageService $disposisiCoverage = null
     ) {}
 
     protected function izinCoverage(): IzinJamKerjaCoverageService
     {
         return $this->izinCoverage ?? app(IzinJamKerjaCoverageService::class);
+    }
+
+    protected function disposisiCoverage(): DisposisiCoverageService
+    {
+        return $this->disposisiCoverage ?? app(DisposisiCoverageService::class);
     }
 
     /**
@@ -171,14 +178,24 @@ class AttendanceService
                 : (int) SystemSetting::get('max_late_clock_in_minutes', 240));
 
         $approvedIzins = $this->izinCoverage()->getApprovedForDate($employee->id, $today);
+        $activeDisposisis = $this->disposisiCoverage()->getActiveForDate($employee->id, $today);
         $effectiveScheduledStart = ($schedule && !$schedule->is_day_off && $schedule->start_time)
             ? Carbon::parse("{$today} {$schedule->start_time}")
             : Carbon::parse("{$today} 08:00:00");
-        $arrivalAllowedUntil = $this->izinCoverage()->getLatestArrivalDeadline(
+        $izinArrivalAllowedUntil = $this->izinCoverage()->getLatestArrivalDeadline(
             $approvedIzins,
             $today,
             $effectiveScheduledStart
         );
+        $disposisiArrivalAllowedUntil = $this->disposisiCoverage()->getLatestArrivalDeadline(
+            $activeDisposisis,
+            $today,
+            $effectiveScheduledStart
+        );
+        $arrivalAllowedUntil = $izinArrivalAllowedUntil;
+        if ($disposisiArrivalAllowedUntil && (! $arrivalAllowedUntil || $disposisiArrivalAllowedUntil->greaterThan($arrivalAllowedUntil))) {
+            $arrivalAllowedUntil = $disposisiArrivalAllowedUntil;
+        }
         $isCoveredByArrivalIzin = $arrivalAllowedUntil !== null && $now->lessThanOrEqualTo($arrivalAllowedUntil);
 
         // Aturan E: Batas Pembukaan Presensi Masuk (Tidak boleh scan terlalu pagi sebelum shift dibuka)
@@ -236,6 +253,9 @@ class AttendanceService
         $matchedArrivalIzin = empty($rejectionReasons)
             ? $this->izinCoverage()->findMatchingArrivalIzin($approvedIzins, $today, $now, $effectiveScheduledStart)
             : null;
+        $matchedArrivalDisposisi = (empty($rejectionReasons) && ! $matchedArrivalIzin)
+            ? $this->disposisiCoverage()->findMatchingArrivalDisposisi($activeDisposisis, $today, $now, $effectiveScheduledStart)
+            : null;
 
         if (!empty($rejectionReasons)) {
             $status = 'ditolak';
@@ -250,7 +270,7 @@ class AttendanceService
             $lateThreshold = $scheduledStart->copy()->addMinutes($lateToleranceMinutes);
 
             if ($now->greaterThan($lateThreshold)) {
-                if ($matchedArrivalIzin) {
+                if ($matchedArrivalIzin || $matchedArrivalDisposisi) {
                     $status = 'hadir';
                     $lateMinutes = 0;
                 } else {
@@ -329,6 +349,13 @@ class AttendanceService
                 $attendanceData['approved_by'] = $matchedArrivalIzin->approved_by;
                 $attendanceData['approved_at'] = $matchedArrivalIzin->approved_at ?? $now;
                 $attendanceData['notes'] = "Hadir ({$jenisNama} disetujui s/d {$batasJam}, masuk {$now->format('H:i:s')}).";
+            } elseif ($matchedArrivalDisposisi) {
+                $acaraNama = trim((string) ($matchedArrivalDisposisi->nama_acara ?: $matchedArrivalDisposisi->perihal));
+                $jamAcara = substr((string) $matchedArrivalDisposisi->jam_mulai_acara, 0, 5);
+                $attendanceData['is_approved_by_admin'] = true;
+                $attendanceData['approved_by'] = $matchedArrivalDisposisi->disposisi_by;
+                $attendanceData['approved_at'] = $matchedArrivalDisposisi->disposisi_at ?? $now;
+                $attendanceData['notes'] = "Hadir (Kelonggaran Disposisi {$matchedArrivalDisposisi->nomor_agenda}: {$acaraNama} pkl {$jamAcara}, masuk {$now->format('H:i:s')}).";
             } else {
                 $attendanceData['notes'] = $requiresApproval
                     ? 'Presensi masuk pada hari libur terjadwal (butuh persetujuan HR).'

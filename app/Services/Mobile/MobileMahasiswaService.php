@@ -883,6 +883,9 @@ class MobileMahasiswaService
         $kodePeriode = strtolower((string) ($periode?->kode ?? $periode?->nama ?? ''));
         $isGenap = str_contains($kodePeriode, 'genap') || str_ends_with($kodePeriode, '2');
         $semesterBerjalan = max(1, (($tahunMulai - $angkatan) * 2) + ($isGenap ? 2 : 1));
+        $batasSemesterBayar = $mahasiswa->batas_semester_bayar !== null ? (int) $mahasiswa->batas_semester_bayar : null;
+        $effectiveMaxSemester = $batasSemesterBayar ?? $semesterBerjalan;
+        $izinkanMendatang = (bool) ($mahasiswa->izinkan_bayar_mendatang ?? false);
 
         $tarifs = \App\Models\Sikeu\SettingTarif::with('masterBiaya')
             ->where(function ($q) use ($angkatan) {
@@ -894,6 +897,20 @@ class MobileMahasiswaService
 
         $grouped = $tarifs->groupBy('master_biaya_id');
         $masterBiayas = \App\Models\Sikeu\MasterBiaya::where('is_active', true)->get();
+
+        // Cek tagihan yang sudah terbit/lunas milik mahasiswa agar tidak dobel
+        $existingDetails = \App\Models\Sikeu\DetailTagihan::query()
+            ->join('sikeu_tagihan_mahasiswa as tm', 'tm.id', '=', 'sikeu_detail_tagihan.tagihan_id')
+            ->where('tm.mahasiswa_id', $mahasiswa->id)
+            ->whereNotNull('sikeu_detail_tagihan.master_biaya_id')
+            ->orderByDesc('tm.id')
+            ->get([
+                'sikeu_detail_tagihan.master_biaya_id',
+                'tm.id as tagihan_id',
+                'tm.nomor_tagihan',
+                'tm.status as tagihan_status',
+            ])
+            ->groupBy('master_biaya_id');
 
         $wajib = [];
         $mendatang = [];
@@ -910,6 +927,16 @@ class MobileMahasiswaService
                 continue;
             }
 
+            $detailMatch = $existingDetails->get($mb->id)?->first();
+            $statusBayar = 'belum_bayar';
+            $tagihanId = null;
+            $kodeTagihan = null;
+            if ($detailMatch) {
+                $tagihanId = (int) $detailMatch->tagihan_id;
+                $kodeTagihan = $detailMatch->nomor_tagihan;
+                $statusBayar = $detailMatch->tagihan_status === 'lunas' ? 'lunas' : 'terbit';
+            }
+
             $sem = $selected->semester !== null ? (int) $selected->semester : null;
             $entry = [
                 'setting_tarif_id' => $selected->id,
@@ -921,11 +948,14 @@ class MobileMahasiswaService
                 'semester' => $sem,
                 'is_recurring' => (bool) $mb->is_recurring,
                 'keterangan' => $selected->keterangan,
+                'status_bayar' => $statusBayar,
+                'tagihan_id' => $tagihanId,
+                'kode_tagihan' => $kodeTagihan,
             ];
 
-            if ($sem === null || $sem <= $semesterBerjalan) {
+            if ($sem === null || $sem <= $effectiveMaxSemester) {
                 $wajib[] = $entry;
-            } else {
+            } elseif ($izinkanMendatang) {
                 $mendatang[] = $entry;
             }
         }
@@ -935,6 +965,9 @@ class MobileMahasiswaService
         return [
             'angkatan' => $angkatan,
             'semester_berjalan' => $semesterBerjalan,
+            'batas_semester_bayar' => $batasSemesterBayar,
+            'effective_max_semester' => $effectiveMaxSemester,
+            'izinkan_bayar_mendatang' => $izinkanMendatang,
             'pembayaran_wajib' => $wajib,
             'pembayaran_mendatang' => $mendatang,
         ];

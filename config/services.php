@@ -88,6 +88,7 @@ return [
         'h2h' => [
             'mode' => env('SIKEU_H2H_MODE', 'bridge'),
             'base_url' => env('H2H_BTNS_BASE_URL', 'http://127.0.0.1:3002'),
+            'bridge_url' => env('H2H_BRIDGE_URL', env('H2H_BTNS_BASE_URL')),
             'prefixes' => [
                 'mahasiswa' => ['13'],
                 'calon_mhs' => ['01'],

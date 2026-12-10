@@ -4083,16 +4083,6 @@ Response berupa biner PDF (bukan JSON):
 - `GET /api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/izin` — daftar pengajuan izin/sakit mahasiswa + signed URL surat.
 - `PATCH /api/v1/mobile/staff/perkuliahan/izin/{izinId}/proses` — setujui/tolak izin (`status_id`, `catatan_dosen`); bila disetujui otomatis memperbarui `siakad_absensi_mahasiswa`.
 - `GET /api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/rekap-absensi` — rekap persentase kehadiran mahasiswa satu kelas.
-- **422 Unprocessable Entity**:
-  ```json
-  {
-      "status": "error",
-      "message": "Data yang diberikan tidak valid.",
-      "errors": {
-          "nama_dokumen": ["The nama dokumen must not be greater than 255 characters."]
-      }
-  }
-  ```
 
 ---
 
@@ -4146,6 +4136,116 @@ Response berupa biner PDF (bukan JSON):
 - `GET /api/v1/mobile/staff/perkuliahan/pertemuan/{pertemuanId}/izin` — daftar pengajuan izin/sakit mahasiswa + signed URL surat.
 - `PATCH /api/v1/mobile/staff/perkuliahan/izin/{izinId}/proses` — setujui/tolak izin (`status_id`, `catatan_dosen`); bila disetujui otomatis memperbarui `siakad_absensi_mahasiswa`.
 - `GET /api/v1/mobile/staff/perkuliahan/kelas/{kelasId}/rekap-absensi` — rekap persentase kehadiran mahasiswa satu kelas.
+
+---
+
+## 55. API Disposisi Surat Masuk SIMPEG (Mobile Staff)
+
+| Method | Endpoint | Fungsi | Auth |
+|---|---|---|---|
+| GET | `/api/v1/mobile/staff/simpeg/disposisi` | Daftar disposisi tugas/surat masuk pegawai | ✅ `simpeg.presensi.read` |
+| GET | `/api/v1/mobile/staff/simpeg/disposisi/{id}` | Detail disposisi beserta catatan & jadwal acara | ✅ `simpeg.presensi.read` |
+| POST | `/api/v1/mobile/staff/simpeg/disposisi/{id}/tindak-lanjut` | Kirim tindak lanjut disposisi | ✅ `simpeg.presensi.update` |
+| GET | `/api/v1/mobile/staff/simpeg/disposisi/{id}/download` | Ambil Signed URL unduh berkas surat masuk | ✅ `simpeg.presensi.read` |
+
+### Query Parameters (`GET /api/v1/mobile/staff/simpeg/disposisi`)
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `search` | string | ❌ | — | Cari nomor agenda, nomor surat, asal surat, perihal, atau catatan |
+| `status` | string | ❌ | — | Filter status disposisi: `didisposisikan`, `diproses`, `selesai` |
+| `sort_order` | string | ❌ | `desc` | Arah urutan: `asc` / `desc` |
+| `per_page` | integer | ❌ | `15` | Jumlah data per halaman (maks. 100) |
+| `page` | integer | ❌ | `1` | Halaman yang diminta |
+
+### Request Body (`POST /api/v1/mobile/staff/simpeg/disposisi/{id}/tindak-lanjut`)
+
+```json
+{
+    "status_disposisi": "selesai",
+    "catatan_tindak_lanjut": "Sudah menghadiri rapat koordinasi dan menyusun notulen."
+}
+```
+
+### Response Sukses (200 OK)
+
+**List (`GET /api/v1/mobile/staff/simpeg/disposisi`)**
+```json
+{
+    "status": "success",
+    "message": "Daftar disposisi penugasan berhasil dimuat.",
+    "data": [
+        {
+            "id": 12,
+            "nomor_agenda": "SM/ARSIP/2026/0012",
+            "perihal": "Undangan Rapat Koordinasi",
+            "status_disposisi": "didisposisikan",
+            "nama_acara": "Rapat Koordinasi LLDIKTI",
+            "tanggal_acara": "2026-12-15"
+        }
+    ],
+    "meta": {
+        "current_page": 1,
+        "per_page": 15,
+        "total": 1,
+        "last_page": 1,
+        "unread_count": 1
+    }
+}
+```
+
+**Detail (`GET /api/v1/mobile/staff/simpeg/disposisi/{id}`)**
+```json
+{
+    "status": "success",
+    "message": "Detail disposisi berhasil dimuat.",
+    "data": {
+        "id": 12,
+        "nomor_agenda": "SM/ARSIP/2026/0012",
+        "perihal": "Undangan Rapat Koordinasi",
+        "status_disposisi": "didisposisikan",
+        "disposisi_catatan": "Mohon menghadiri rapat sebagai perwakilan kampus.",
+        "nama_acara": "Rapat Koordinasi LLDIKTI",
+        "tanggal_acara": "2026-12-15",
+        "jam_mulai_acara": "09:00",
+        "jam_selesai_acara": "12:00",
+        "lokasi_acara": "Aula Gedung A"
+    }
+}
+```
+
+**Tindak Lanjut (`POST /api/v1/mobile/staff/simpeg/disposisi/{id}/tindak-lanjut`)**
+```json
+{
+    "status": "success",
+    "message": "Tindak lanjut disposisi berhasil diperbarui.",
+    "data": {
+        "id": 12,
+        "status_disposisi": "selesai",
+        "catatan_tindak_lanjut": "Sudah menghadiri rapat koordinasi dan menyusun notulen."
+    }
+}
+```
+
+**Download (`GET /api/v1/mobile/staff/simpeg/disposisi/{id}/download`)**
+```json
+{
+    "status": "success",
+    "message": "Tautan unduh berkas surat masuk berhasil dibuat.",
+    "data": {
+        "nomor_agenda": "SM/ARSIP/2026/0012",
+        "download_url": "https://api.example.com/storage/private/...",
+        "expires_in_minutes": 15
+    }
+}
+```
+
+### Response Error
+
+- **401 Unauthorized**: `{"status": "error", "message": "Unauthenticated."}`
+- **403 Forbidden**: `{"status": "error", "message": "This action is unauthorized."}`
+- **404 Not Found**: `{"status": "error", "message": "Disposisi tidak ditemukan."}`
+- **422 Unprocessable Entity**: `{"status": "error", "message": "Status tindak lanjut wajib dipilih.", "errors": {"status_disposisi": ["Status tindak lanjut wajib dipilih."]}}`
 
 
 

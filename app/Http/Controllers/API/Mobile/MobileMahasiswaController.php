@@ -739,6 +739,23 @@ class MobileMahasiswaController extends Controller
     }
 
     /**
+     * DELETE /api/v1/mobile/mahasiswa/sikeu/tagihan/{id}
+     * Batalkan invoice mandiri yang belum dibayar agar komponen kembali tersedia.
+     */
+    public function sikeuBatalkanTagihan(Request $request, int $id): JsonResponse
+    {
+        Gate::authorize('sikeu.pembayaran.create');
+        $mhs = $this->mobileService->resolveAuthenticatedMahasiswa($request->user()->id);
+        $this->checkoutService->cancelTagihanMandiri($mhs, $id);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Invoice mandiri berhasil dibatalkan. Komponen kini tersedia kembali untuk dipilih.',
+            'data' => null,
+        ]);
+    }
+
+    /**
      * GET /api/v1/mobile/mahasiswa/sikeu/payment-channels
      * Kanal pembayaran aktif yang dikonfigurasi admin (Midtrans / Xendit / BSN H2H).
      */
@@ -834,11 +851,13 @@ class MobileMahasiswaController extends Controller
         $validated = $request->validate([
             'tagihan_ids'   => ['required', 'array', 'min:1'],
             'tagihan_ids.*' => ['integer', 'exists:sikeu_tagihan_mahasiswa,id'],
+            'gateway_name'  => ['nullable', 'string', 'max:40'],
         ]);
         $data = $this->checkoutService->checkoutGatewayBatch(
             $mhs,
             $validated['tagihan_ids'],
             $request->user()->email,
+            $validated['gateway_name'] ?? null,
         );
 
         return response()->json([

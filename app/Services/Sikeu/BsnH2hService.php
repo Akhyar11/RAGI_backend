@@ -28,7 +28,17 @@ class BsnH2hService
 
     public static function isNativeMode(): bool
     {
-        return config('services.sikeu.h2h.mode', 'bridge') === 'native';
+        if (config('services.sikeu.h2h.mode', 'bridge') === 'native') {
+            return true;
+        }
+
+        // Jika tidak ada base_url bridge di menu maupun konfigurasi bridge_url di services.php,
+        // gunakan mode native agar tidak gagal menembak localhost:3002.
+        $cfg = self::config();
+        $hasDbBridge = $cfg && ! empty($cfg->base_url);
+        $hasEnvBridge = ! empty(config('services.sikeu.h2h.bridge_url'));
+
+        return ! $hasDbBridge && ! $hasEnvBridge;
     }
 
     /**
@@ -312,9 +322,15 @@ class BsnH2hService
             'billing_detail' => $details,
         ];
 
-        $res = Http::timeout(20)
-            ->withHeaders(['sopingi-sikeu' => self::bridgeToken()])
-            ->post(self::bridgeUrl().'/sikeu/billing', $payload);
+        try {
+            $res = Http::timeout(20)
+                ->withHeaders(['sopingi-sikeu' => self::bridgeToken()])
+                ->post(self::bridgeUrl().'/sikeu/billing', $payload);
+        } catch (\Illuminate\Http\Client\ConnectionException $e) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'gateway' => 'Server Bridge H2H BTN Syariah tidak dapat dihubungi ('.self::bridgeUrl().'). Pastikan service bridge berjalan atau aktifkan mode native.',
+            ]);
+        }
 
         if (! $res->successful()) {
             throw new \RuntimeException('Bridge H2H menolak billing (HTTP '.$res->status().'): '.$res->body());

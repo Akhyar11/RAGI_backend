@@ -110,7 +110,9 @@ class PayrollCalculationService
         }
 
         $izinCoverage = app(IzinJamKerjaCoverageService::class);
+        $disposisiCoverage = app(DisposisiCoverageService::class);
         $izinMap = [];
+        $disposisiMap = [];
         if ($presensiLogs->isNotEmpty()) {
             $dates = $presensiLogs->map(fn ($l) => Carbon::parse($l->tanggal)->toDateString())->sort()->values();
             $izinMap = $izinCoverage->getApprovedMapForRange(
@@ -118,15 +120,24 @@ class PayrollCalculationService
                 (string) $dates->last(),
                 (int) $pegawai->id
             );
+            $disposisiMap = $disposisiCoverage->getActiveMapForRange(
+                (string) $dates->first(),
+                (string) $dates->last(),
+                [(int) $pegawai->id]
+            );
         }
 
-        $hariTerlambat = $presensiLogs->filter(function ($log) use ($izinCoverage, $izinMap, $pegawai) {
+        $hariTerlambat = $presensiLogs->filter(function ($log) use ($izinCoverage, $izinMap, $disposisiCoverage, $disposisiMap, $pegawai) {
             $dateStr = Carbon::parse($log->tanggal)->toDateString();
             $dayIzins = $izinMap[$pegawai->id][$dateStr] ?? collect();
+            $dayDisposisis = $disposisiMap[$pegawai->id][$dateStr] ?? collect();
 
             if (!empty($log->jam_masuk)) {
                 $jamMasuk = substr((string) $log->jam_masuk, 0, 8);
                 if ($izinCoverage->findMatchingArrivalIzin($dayIzins, $dateStr, Carbon::parse("{$dateStr} {$jamMasuk}"))) {
+                    return false;
+                }
+                if ($disposisiCoverage->findMatchingArrivalDisposisi($dayDisposisis, $dateStr, Carbon::parse("{$dateStr} {$jamMasuk}"))) {
                     return false;
                 }
                 if ($log->status_kehadiran === 'terlambat') {

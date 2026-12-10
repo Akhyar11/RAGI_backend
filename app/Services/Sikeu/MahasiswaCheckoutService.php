@@ -8,6 +8,7 @@ use App\Models\Sikeu\PaymentCheckout;
 use App\Models\Sikeu\PaymentGatewayConfig;
 use App\Models\Sikeu\Pembayaran;
 use App\Models\Sikeu\TagihanMahasiswa;
+use App\Models\Sikeu\VirtualAccount;
 use App\Services\AuditLogService;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
@@ -228,6 +229,17 @@ class MahasiswaCheckoutService
         $tagihan = TagihanMahasiswa::where('mahasiswa_id', $mhs->id)->findOrFail($tagihanId);
         $oldValues = $tagihan->getOriginal();
 
+        // Jika sebelumnya tagihan pernah diarahkan ke gateway lain (Xendit/Midtrans) dan belum lunas,
+        // izinkan berpindah ke kanal H2H.
+        if ($tagihan->payment_gateway_config_id && $tagihan->payment_gateway_name !== PaymentGatewayConfig::H2H) {
+            $h2hConfig = PaymentGatewayConfig::where('gateway_name', PaymentGatewayConfig::H2H)->first();
+            $tagihan->update([
+                'payment_gateway_config_id' => $h2hConfig?->id,
+                'payment_gateway_name' => PaymentGatewayConfig::H2H,
+                'payment_gateway_environment' => $h2hConfig?->environment,
+            ]);
+        }
+
         $hasil = BsnH2hService::terbitkanBilling($tagihan, $force);
         $tagihanFresh = $tagihan->fresh();
         $newValues = array_intersect_key($tagihanFresh->getAttributes(), array_diff_assoc($tagihanFresh->getAttributes(), $oldValues));
@@ -265,7 +277,7 @@ class MahasiswaCheckoutService
     /**
      * Buat transaksi Payment Gateway gabungan (Midtrans Snap / Xendit) untuk >= 1 tagihan mahasiswa.
      */
-    public function checkoutGatewayBatch(Mahasiswa $mhs, array $tagihanIds, ?string $userEmail = null): array
+    public function checkoutGatewayBatch(Mahasiswa $mhs, array $tagihanIds, ?string $userEmail = null, ?string $gatewayName = null): array
     {
         $cleanIds = array_values(array_unique(array_filter(array_map('intval', $tagihanIds), fn ($id) => $id > 0)));
         if (empty($cleanIds)) {
@@ -281,13 +293,13 @@ class MahasiswaCheckoutService
             throw ValidationException::withMessages(['tagihan_ids' => 'Sebagian tagihan yang dipilih tidak ditemukan.']);
         }
 
-        return $this->executeGatewayCheckout($mhs, $tagihans, $userEmail);
+        return $this->executeGatewayCheckout($mhs, $tagihans, $userEmail, $gatewayName);
     }
 
     /**
      * Eksekusi checkout Payment Gateway untuk 1 atau lebih tagihan mahasiswa.
      */
-    protected function executeGatewayCheckout(Mahasiswa $mhs, \Illuminate\Support\Collection $tagihans, ?string $userEmail = null): array
+    protected function executeGatewayCheckout(Mahasiswa $mhs, \Illuminate\Support\Collection $tagihans, ?string $userEmail = null, ?string $gatewayName = null): array
     {
         $itemDetails = [];
         $sortedIds = [];
@@ -323,14 +335,11 @@ class MahasiswaCheckoutService
         $firstTagihan = $tagihans->first();
         $isBatch = count($sortedIds) > 1;
 
-        $active = PaymentGatewayConfig::active();
-        if (! $active) {
-            throw ValidationException::withMessages(['gateway' => 'Belum ada Payment Gateway aktif yang dikonfigurasi admin.']);
-        }
+        $active = $this->resolveActiveGateway($gatewayName);
 
         if ($active->gateway_name === PaymentGatewayConfig::H2H) {
             if ($isBatch) {
-                throw ValidationException::withMessages(['tagihan_ids' => 'Kanal H2H hanya dapat menerbitkan billing untuk satu tagihan per transaksi.']);
+                return $this->terbitkanH2hBatch($mhs, $tagihans, $active, $totalSisa, $sortedIds);
             }
             $h2hResult = $this->terbitkanH2h($mhs, $firstTagihan->id);
             return [
@@ -557,6 +566,157 @@ class MahasiswaCheckoutService
         ];
     }
 
+    protected function resolveActiveGateway(?string $gatewayName): PaymentGatewayConfig
+    {
+        if ($gatewayName !== null && trim($gatewayName) !== '') {
+            $normalized = match (strtoupper(trim($gatewayName))) {
+                'BSN', 'BSN_H2H', 'H2H' => PaymentGatewayConfig::H2H,
+                'XENDIT' => PaymentGatewayConfig::XENDIT,
+                'MIDTRANS' => PaymentGatewayConfig::MIDTRANS,
+                default => strtolower(trim($gatewayName)),
+            };
+
+            $selected = PaymentGatewayConfig::where('gateway_name', $normalized)
+                ->where('is_active', true)
+                ->first();
+
+            if (! $selected) {
+                throw ValidationException::withMessages([
+                    'gateway' => 'Kanal pembayaran yang dipilih sedang tidak aktif atau belum dikonfigurasi.',
+                ]);
+            }
+
+            return $selected;
+        }
+
+        $active = PaymentGatewayConfig::active();
+        if (! $active) {
+            throw ValidationException::withMessages(['gateway' => 'Belum ada Payment Gateway aktif yang dikonfigurasi admin.']);
+        }
+
+        return $active;
+    }
+
+    /**
+     * Terbitkan billing H2H BTN Syariah untuk gabungan beberapa tagihan (1x biaya admin per transaksi).
+     */
+    protected function terbitkanH2hBatch(
+        Mahasiswa $mhs,
+        \Illuminate\Support\Collection $tagihans,
+        PaymentGatewayConfig $active,
+        int $totalSisa,
+        array $sortedIds
+    ): array {
+        $firstTagihan = $tagihans->first();
+        $fee = $active->charge_fee_to_payer
+            ? (int) round($active->computeVaFee())
+            : 0;
+        $grossAmount = $totalSisa + $fee;
+
+        $existingCandidates = PaymentCheckout::where('tagihan_id', $firstTagihan->id)
+            ->where('gateway_name', PaymentGatewayConfig::H2H)
+            ->where('status', 'pending')
+            ->where('amount', $grossAmount)
+            ->where('expires_at', '>', now())
+            ->whereNotNull('provider_id')
+            ->latest('id')
+            ->get();
+
+        $existing = $existingCandidates->first(function (PaymentCheckout $c) use ($sortedIds) {
+            $storedIds = is_array($c->tagihan_ids) ? array_map('intval', $c->tagihan_ids) : [];
+            sort($storedIds);
+
+            return $storedIds === $sortedIds;
+        });
+
+        if ($existing) {
+            $custid = (string) $existing->token;
+            $idTagihan = (string) $existing->provider_id;
+
+            return [
+                'gateway_name' => PaymentGatewayConfig::H2H,
+                'order_id' => $existing->order_id,
+                'tagihan_ids' => $sortedIds,
+                'base_amount' => (float) $totalSisa,
+                'admin_fee' => (float) ($existing->admin_fee ?? $fee),
+                'amount' => (float) $existing->amount,
+                'expires_at' => $existing->expires_at,
+                'h2h' => [
+                    'hasil' => [
+                        'id_billing' => $custid.$idTagihan,
+                        'id_tagihan' => $idTagihan,
+                        'custid' => $custid,
+                        'nominal' => (float) $totalSisa,
+                        'va_fee' => (int) round((float) ($existing->admin_fee ?? $fee)),
+                        'total_bridge' => (float) $existing->amount,
+                        'reused' => true,
+                        'mode' => BsnH2hService::isNativeMode() ? 'native' : 'bridge',
+                        'is_batch' => true,
+                    ],
+                ],
+            ];
+        }
+
+        $identitas = BsnH2hService::custIdUntukTagihan($firstTagihan);
+        $custid = $identitas['custid'];
+        $orderId = 'H2HB-'.$mhs->id.'-'.time();
+
+        $attempt = PaymentCheckout::create([
+            'tagihan_id' => $firstTagihan->id,
+            'tagihan_ids' => $sortedIds,
+            'payment_gateway_config_id' => $active->id,
+            'gateway_name' => PaymentGatewayConfig::H2H,
+            'environment' => $active->environment,
+            'order_id' => $orderId,
+            'amount' => $grossAmount,
+            'admin_fee' => $fee,
+            'token' => $custid,
+            'status' => 'pending',
+            'expires_at' => now()->addDay(),
+        ]);
+
+        $idTagihan = date('Ymd').str_pad((string) $attempt->id, 12, '0', STR_PAD_LEFT);
+        $idBilling = $custid.$idTagihan;
+        $attempt->update(['provider_id' => $idTagihan]);
+
+        $nomorLabel = $tagihans->pluck('nomor_tagihan')->implode(', ');
+        try {
+            AuditLogService::record(
+                action: 'terbitkan_billing_h2h_batch',
+                module: 'sikeu',
+                tableName: $attempt->getTable(),
+                recordId: $attempt->id,
+                oldValues: null,
+                newValues: $attempt->getAttributes(),
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log terbitkan billing H2H batch: '.$e->getMessage());
+        }
+
+        return [
+            'gateway_name' => PaymentGatewayConfig::H2H,
+            'order_id' => $orderId,
+            'tagihan_ids' => $sortedIds,
+            'base_amount' => (float) $totalSisa,
+            'admin_fee' => (float) $fee,
+            'amount' => (float) $grossAmount,
+            'expires_at' => $attempt->expires_at,
+            'h2h' => [
+                'hasil' => [
+                    'id_billing' => $idBilling,
+                    'id_tagihan' => $idTagihan,
+                    'custid' => $custid,
+                    'nominal' => (float) $totalSisa,
+                    'va_fee' => $fee,
+                    'total_bridge' => (float) $grossAmount,
+                    'reused' => false,
+                    'mode' => BsnH2hService::isNativeMode() ? 'native' : 'bridge',
+                    'is_batch' => true,
+                ],
+            ],
+        ];
+    }
+
     /**
      * Buat tagihan & invoice mandiri dari daftar SettingTarif yang dipilih mahasiswa.
      */
@@ -571,6 +731,19 @@ class MahasiswaCheckoutService
             throw ValidationException::withMessages([
                 'setting_tarif_ids' => ['Komponen tarif yang dipilih tidak ditemukan.'],
             ]);
+        }
+
+        // Validasi pembatasan semester pembayaran yang diatur Bagian Keuangan
+        if (! (bool) ($mhs->izinkan_bayar_mendatang ?? false)) {
+            $maxSem = $mhs->batas_semester_bayar !== null
+                ? (int) $mhs->batas_semester_bayar
+                : max(1, (((int) date('Y') - (int) ($mhs->angkatan ?: date('Y'))) * 2) + 1);
+            $restricted = $tarifs->first(fn ($t) => $t->semester !== null && (int) $t->semester > $maxSem);
+            if ($restricted) {
+                throw ValidationException::withMessages([
+                    'setting_tarif_ids' => ["Komponen semester {$restricted->semester} belum dibuka oleh Bagian Keuangan (batas aktif: Semester {$maxSem})."],
+                ]);
+            }
         }
 
         $totalNominal = (float) $tarifs->sum('nominal');
@@ -625,5 +798,67 @@ class MahasiswaCheckoutService
         $invoice = $this->generateBatchInvoice($mhs->id, [$tagihan->id], strtoupper($bankCode));
 
         return $invoice + ['tagihan_id' => $tagihan->id];
+    }
+
+    /**
+     * Batalkan tagihan/invoice mandiri yang belum dibayar oleh mahasiswa.
+     */
+    public function cancelTagihanMandiri(Mahasiswa $mhs, int $tagihanId): void
+    {
+        \Illuminate\Support\Facades\DB::transaction(function () use ($mhs, $tagihanId) {
+            $tagihan = TagihanMahasiswa::where('mahasiswa_id', $mhs->id)
+                ->lockForUpdate()
+                ->findOrFail($tagihanId);
+
+            $isCancellable = str_starts_with((string) $tagihan->nomor_tagihan, 'INV-MHS-')
+                || str_starts_with((string) $tagihan->nomor_tagihan, 'VA-')
+                || ! empty($tagihan->h2h_billing_id);
+
+            if (! $isCancellable) {
+                throw ValidationException::withMessages([
+                    'tagihan' => 'Hanya invoice mandiri atau billing H2H yang belum dibayar yang dapat dibatalkan.',
+                ]);
+            }
+
+            if ($tagihan->status !== 'belum_bayar' || (float) $tagihan->total_bayar > 0) {
+                throw ValidationException::withMessages([
+                    'tagihan' => 'Invoice yang sudah dibayar atau sedang diproses tidak dapat dibatalkan.',
+                ]);
+            }
+
+            if (Pembayaran::where('tagihan_id', $tagihan->id)->whereIn('status', ['success', 'pending'])->exists()) {
+                throw ValidationException::withMessages([
+                    'tagihan' => 'Invoice sedang menunggu verifikasi atau sudah memiliki pembayaran.',
+                ]);
+            }
+
+            $oldValues = $tagihan->getOriginal();
+
+            PaymentCheckout::where('tagihan_id', $tagihan->id)
+                ->where('status', '!=', 'paid')
+                ->delete();
+
+            // Jika tagihan ini termasuk dalam checkout batch lain yang masih pending, batalkan checkout tersebut
+            PaymentCheckout::whereIn('status', ['pending', 'creating'])
+                ->whereJsonContains('tagihan_ids', (int) $tagihan->id)
+                ->update(['status' => 'cancelled']);
+
+            VirtualAccount::where('tagihan_id', $tagihan->id)->delete();
+            DetailTagihan::where('tagihan_id', $tagihan->id)->delete();
+            $tagihan->delete();
+
+            try {
+                AuditLogService::record(
+                    action: 'cancel_tagihan_mandiri',
+                    module: 'sikeu',
+                    tableName: 'sikeu_tagihan_mahasiswa',
+                    recordId: $tagihanId,
+                    oldValues: $oldValues,
+                    newValues: null,
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Gagal mencatat audit log pembatalan tagihan mandiri: '.$e->getMessage());
+            }
+        });
     }
 }

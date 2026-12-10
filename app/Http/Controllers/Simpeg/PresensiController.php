@@ -21,6 +21,7 @@ use App\Services\AttendanceService;
 use App\Services\AuditLogService;
 use App\Services\FingerprintSyncService;
 use App\Services\Simpeg\CutiPresensiSyncService;
+use App\Services\Simpeg\DisposisiCoverageService;
 use App\Services\Simpeg\IzinJamKerjaCoverageService;
 use App\Services\Simpeg\PresensiBundleService;
 use App\Services\Storage\FileStorageService;
@@ -281,9 +282,15 @@ class PresensiController extends Controller
                 }
 
                 $izinCoverage = app(IzinJamKerjaCoverageService::class);
+                $disposisiCoverage = app(DisposisiCoverageService::class);
                 $izinMap = $izinCoverage->getApprovedMapForRange(
                     $startDate->toDateString(),
                     $endDate->toDateString()
+                );
+                $disposisiMap = $disposisiCoverage->getActiveMapForRange(
+                    $startDate->toDateString(),
+                    $endDate->toDateString(),
+                    $pegawaiIds
                 );
                 $cutiMap = app(CutiPresensiSyncService::class)->getApprovedMapForRange(
                     $startDate->toDateString(),
@@ -315,6 +322,7 @@ class PresensiController extends Controller
                         $rec = $presensiMap[$pegawai->id][$dateStr] ?? null;
                         $cutiInfo = $cutiMap[$pegawai->id][$dateStr] ?? null;
                         $dayIzins = $izinMap[$pegawai->id][$dateStr] ?? collect();
+                        $dayDisposisis = $disposisiMap[$pegawai->id][$dateStr] ?? collect();
 
                         if ($rec) {
                             $st = strtolower($rec->status_kehadiran ?? 'hadir');
@@ -364,8 +372,15 @@ class PresensiController extends Controller
                                             $dateStr,
                                             Carbon::parse("{$dateStr} {$jamMasuk}")
                                         );
-                                        if ($matchedInIzin) {
-                                            // Izin datang terlambat yang telah disetujui -> tampil hijau (tepat waktu / hadir sah)
+                                        $matchedInDisposisi = ! $matchedInIzin
+                                            ? $disposisiCoverage->findMatchingArrivalDisposisi(
+                                                $dayDisposisis,
+                                                $dateStr,
+                                                Carbon::parse("{$dateStr} {$jamMasuk}")
+                                            )
+                                            : null;
+                                        if ($matchedInIzin || $matchedInDisposisi) {
+                                            // Izin datang terlambat / disposisi tugas -> tampil hijau (tepat waktu / hadir sah)
                                             $inStatus = 'on_time';
                                             $inExcusedByIzin = true;
                                             $minutesLate = 0;

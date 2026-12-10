@@ -6,6 +6,7 @@ use App\Exceptions\Sikeu\H2hBankException;
 use App\Models\Sikeu\DetailTagihan;
 use App\Models\Sikeu\H2hInquiry;
 use App\Models\Sikeu\H2hReversal;
+use App\Models\Sikeu\PaymentCheckout;
 use App\Models\Sikeu\PaymentGatewayConfig;
 use App\Models\Sikeu\Pembayaran;
 use App\Models\Sikeu\TagihanMahasiswa;
@@ -19,6 +20,21 @@ class H2hBankService
     {
         return DB::transaction(function () use ($payload): array {
             $nomorPembayaran = trim((string) $payload['nomorPembayaran']);
+
+            $batchCheckout = PaymentCheckout::query()
+                ->where('gateway_name', PaymentGatewayConfig::H2H)
+                ->where('token', $nomorPembayaran)
+                ->where('status', 'pending')
+                ->whereNotNull('provider_id')
+                ->where('expires_at', '>', now())
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
+
+            if ($batchCheckout && is_array($batchCheckout->tagihan_ids) && count($batchCheckout->tagihan_ids) > 1) {
+                return $this->inquiryBatch($payload, $batchCheckout);
+            }
+
             $tagihan = $this->resolveActiveTagihan($nomorPembayaran);
 
             if (! $tagihan) {
@@ -105,6 +121,17 @@ class H2hBankService
             $idTagihan = (string) $payload['idTagihan'];
             $nomorJurnal = (string) $payload['nomorJurnalPembukuan'];
             $grossAmount = (float) $payload['totalNominal'];
+
+            $batchCheckout = PaymentCheckout::query()
+                ->where('gateway_name', PaymentGatewayConfig::H2H)
+                ->where('token', $nomorPembayaran)
+                ->where('provider_id', $idTagihan)
+                ->lockForUpdate()
+                ->first();
+
+            if ($batchCheckout && is_array($batchCheckout->tagihan_ids) && count($batchCheckout->tagihan_ids) > 1) {
+                return $this->applyBatchPayment($payload, $batchCheckout);
+            }
 
             $tagihan = TagihanMahasiswa::query()
                 ->where('h2h_custid', $nomorPembayaran)
@@ -511,5 +538,190 @@ class H2hBankService
         }
 
         return $rincian;
+    }
+
+    private function inquiryBatch(array $payload, PaymentCheckout $batchCheckout): array
+    {
+        $nomorPembayaran = trim((string) $payload['nomorPembayaran']);
+        $tagihanIds = array_values(array_unique(array_map('intval', $batchCheckout->tagihan_ids)));
+        $tagihans = TagihanMahasiswa::whereIn('id', $tagihanIds)->orderBy('id')->lockForUpdate()->get();
+
+        if ($tagihans->count() !== count($tagihanIds)) {
+            throw new H2hBankException('Sebagian tagihan dalam billing gabungan tidak ditemukan', '14', 404);
+        }
+
+        $totalBase = 0.0;
+        $rincian = [];
+        foreach ($tagihans as $tagihan) {
+            $this->assertPayable($tagihan);
+            $sisa = $this->sisaTagihan($tagihan);
+            if ($sisa <= 0) {
+                throw new H2hBankException('Sebagian tagihan sudah dibayar', '88', 400);
+            }
+            $totalBase += $sisa;
+            $rincian[] = [
+                'kode_rincian' => 'Tagihan '.$tagihan->nomor_tagihan,
+                'nominal' => (string) (int) round($sisa),
+            ];
+        }
+
+        $fee = (float) ($batchCheckout->admin_fee ?? BsnH2hService::VA_FEE);
+        if ($fee > 0) {
+            $rincian[] = [
+                'kode_rincian' => 'Biaya Administrasi H2H',
+                'nominal' => (string) (int) round($fee),
+            ];
+        }
+
+        $idTagihan = (string) $batchCheckout->provider_id;
+        $existingInquiry = H2hInquiry::where('id_transaksi', (string) $payload['idTransaksi'])
+            ->lockForUpdate()
+            ->first();
+        if ($existingInquiry
+            && ($existingInquiry->nomor_pembayaran !== $nomorPembayaran || $existingInquiry->id_tagihan !== $idTagihan)) {
+            throw new H2hBankException('ID transaksi inquiry telah digunakan untuk referensi lain', '30', 400);
+        }
+
+        H2hInquiry::updateOrCreate(
+            ['id_transaksi' => (string) $payload['idTransaksi']],
+            [
+                'tanggal_transaksi' => $this->bankDate((string) $payload['tanggalTransaksi']),
+                'id_tagihan' => $idTagihan,
+                'nomor_pembayaran' => $nomorPembayaran,
+                'kode_bank' => (string) $payload['kodeBank'],
+                'kode_biller' => (string) $payload['kodeBiller'],
+                'kode_channel' => (string) $payload['kodeChannel'],
+                'kode_terminal' => (string) $payload['kodeTerminal'],
+                'checksum' => (string) $payload['checksum'],
+            ]
+        );
+
+        $firstTagihan = $tagihans->first();
+
+        return [
+            'nomorPembayaran' => $nomorPembayaran,
+            'idPelanggan' => $nomorPembayaran,
+            'nama' => $this->resolveIdentitasMahasiswa($firstTagihan)['nama'],
+            'idTagihan' => $idTagihan,
+            'totalNominal' => (string) (int) round($totalBase + $fee),
+            'rc' => '00',
+            'msg' => 'Inquiry Success',
+            'informasi' => $this->informasiMahasiswa($firstTagihan),
+            'rincian' => $rincian,
+            '_audit' => [
+                'record_id' => (int) $firstTagihan->id,
+                'old_values' => [],
+                'new_values' => ['batch_checkout_id' => $batchCheckout->id],
+            ],
+        ];
+    }
+
+    private function applyBatchPayment(array $payload, PaymentCheckout $batchCheckout): array
+    {
+        $nomorPembayaran = trim((string) $payload['nomorPembayaran']);
+        $idTagihan = (string) $payload['idTagihan'];
+        $nomorJurnal = (string) $payload['nomorJurnalPembukuan'];
+        $grossAmount = (float) $payload['totalNominal'];
+
+        $tagihanIds = array_values(array_unique(array_map('intval', $batchCheckout->tagihan_ids)));
+        $tagihans = TagihanMahasiswa::whereIn('id', $tagihanIds)->orderBy('id')->lockForUpdate()->get();
+
+        if ($tagihans->count() !== count($tagihanIds)) {
+            throw new H2hBankException('Sebagian tagihan dalam billing gabungan tidak ditemukan', '14', 404);
+        }
+
+        $firstKode = $nomorJurnal.'-'.$tagihans->first()->id;
+        $existingPayment = Pembayaran::whereIn('kode_transaksi', [$nomorJurnal, $firstKode])->lockForUpdate()->first();
+        if ($existingPayment) {
+            if ($batchCheckout->status === 'paid') {
+                return [
+                    'payment' => $existingPayment,
+                    'tagihan' => $tagihans->first(),
+                    'principal' => max(0, (float) $batchCheckout->amount - (float) $batchCheckout->admin_fee),
+                    'fee' => (float) $batchCheckout->admin_fee,
+                    'gross' => $grossAmount,
+                    'already_processed' => true,
+                ];
+            }
+            throw new H2hBankException('Transaksi pembayaran sudah dibatalkan', '88', 400);
+        }
+
+        $totalSisa = 0.0;
+        $sisaPerTagihan = [];
+        foreach ($tagihans as $tagihan) {
+            $this->assertPayable($tagihan);
+            $sisa = $this->sisaTagihan($tagihan);
+            if ($sisa <= 0) {
+                throw new H2hBankException('Sebagian tagihan sudah dibayar', '88', 400);
+            }
+            $sisaPerTagihan[$tagihan->id] = $sisa;
+            $totalSisa += $sisa;
+        }
+
+        $fee = (float) ($batchCheckout->admin_fee ?? BsnH2hService::VA_FEE);
+        if (abs($grossAmount - ($totalSisa + $fee)) > 0.009) {
+            throw new H2hBankException('Nominal pembayaran tidak sesuai dengan tagihan gabungan', '13', 400);
+        }
+
+        $unitKas = JurnalSikeuService::resolveUnitKasUntukChannel('VA_BSN', 'BSN')
+            ?? UnitKas::where('bank_name', 'BSN')->orWhere('kanal', 'bank_h2h')->lockForUpdate()->first();
+        if (! $unitKas) {
+            throw new \RuntimeException('Unit kas penerima pembayaran H2H belum dikonfigurasi.');
+        }
+
+        $waktuBayar = $this->bankDate((string) $payload['tanggalTransaksi']);
+        $firstPayment = null;
+
+        foreach ($tagihans->values() as $idx => $tagihan) {
+            $baseAmount = $sisaPerTagihan[$tagihan->id];
+            $itemFee = $idx === 0 ? $fee : 0.0;
+            $payment = Pembayaran::create([
+                'tagihan_id' => $tagihan->id,
+                'unit_kas_id' => $unitKas->id,
+                'kode_transaksi' => $nomorJurnal.'-'.$tagihan->id,
+                'jumlah_bayar' => $baseAmount,
+                'fee_amount' => $itemFee,
+                'waktu_bayar' => $waktuBayar,
+                'channel_bayar' => 'VA_BSN',
+                'bank_pengirim' => 'BSN',
+                'status' => 'success',
+                'diverifikasi_oleh' => null,
+                'catatan' => 'H2H BTNS Batch ('.$batchCheckout->order_id.'); id_transaksi '.(string) $payload['idTransaksi'].'; fee bank '.$itemFee,
+            ]);
+            if ($idx === 0) {
+                $firstPayment = $payment;
+            }
+
+            $newTotalBayar = (float) $tagihan->total_bayar + $baseAmount;
+            $tagihan->update([
+                'total_bayar' => $newTotalBayar,
+                'status' => $this->statusTagihan($newTotalBayar, (float) $tagihan->total_tagihan + (float) $tagihan->total_denda - (float) $tagihan->total_potongan),
+            ]);
+            $unallocated = DetailTagihan::alokasikan($tagihan, $baseAmount);
+            if ($unallocated > 0.009 && $tagihan->details()->exists()) {
+                throw new \RuntimeException('Detail tagihan tidak mencukupi untuk mengalokasikan pembayaran.');
+            }
+            $unitKas->increment('saldo_saat_ini', $baseAmount);
+            JurnalSikeuService::jurnalPembayaranKasir($payment, 'VA_BSN', $tagihan, $unitKas);
+        }
+
+        $batchCheckout->update(['status' => 'paid']);
+
+        H2hInquiry::where('nomor_pembayaran', $nomorPembayaran)
+            ->where('id_tagihan', $idTagihan)
+            ->whereNull('paid_at')
+            ->latest()
+            ->first()
+            ?->update(['paid_at' => $waktuBayar]);
+
+        return [
+            'payment' => $firstPayment,
+            'tagihan' => $tagihans->first(),
+            'old_tagihan' => [],
+            'principal' => $totalSisa,
+            'fee' => $fee,
+            'gross' => $grossAmount,
+            'already_processed' => false,
+        ];
     }
 }

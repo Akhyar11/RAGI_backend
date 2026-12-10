@@ -2,6 +2,7 @@
 
 namespace App\Services\Mobile;
 
+use App\Models\Arsip\SuratMasuk;
 use App\Models\Simpeg\DokumenPegawai;
 use App\Models\Simpeg\GajiPegawai;
 use App\Models\Simpeg\IzinJamKerja;
@@ -843,6 +844,154 @@ class MobileStaffSimpegService
 
         return [
             'audit' => $this->mobileAudit('simpeg_dokumen_pegawai', $id, null, $oldValues, 'delete_efile'),
+        ];
+    }
+
+    // SIMPEG: Disposisi Surat Masuk Pegawai
+
+    public function getMobileDisposisi(User $user, ?Request $request = null): array
+    {
+        $pegawai = $this->resolvePegawai($user);
+        $perPage = min(100, max(1, (int) ($request?->integer('per_page', 15) ?? 15)));
+        $sortOrder = strtolower((string) ($request?->query('sort_order', 'desc'))) === 'asc' ? 'asc' : 'desc';
+
+        if (! $pegawai) {
+            return $this->emptyMobilePaginator($perPage);
+        }
+
+        $query = SuratMasuk::with(['disposisiBy:id,name,email'])
+            ->where('disposisi_pegawai_id', $pegawai->id)
+            ->where('status_disposisi', '!=', SuratMasuk::STATUS_BELUM_DISPOSISI);
+
+        if ($request?->filled('status')) {
+            $query->where('status_disposisi', $request->status);
+        }
+
+        if ($request?->filled('search')) {
+            $search = trim((string) $request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('nomor_agenda', 'like', "%{$search}%")
+                    ->orWhere('nomor_surat_asal', 'like', "%{$search}%")
+                    ->orWhere('asal_surat', 'like', "%{$search}%")
+                    ->orWhere('perihal', 'like', "%{$search}%")
+                    ->orWhere('nama_acara', 'like', "%{$search}%")
+                    ->orWhere('disposisi_catatan', 'like', "%{$search}%");
+            });
+        }
+
+        $paginator = $query->orderByRaw('COALESCE(disposisi_at, created_at) ' . ($sortOrder === 'asc' ? 'ASC' : 'DESC'))
+            ->paginate($perPage);
+
+        $unreadCount = SuratMasuk::where('disposisi_pegawai_id', $pegawai->id)
+            ->where('status_disposisi', '!=', SuratMasuk::STATUS_BELUM_DISPOSISI)
+            ->whereNull('pegawai_dibaca_at')
+            ->count();
+
+        $items = $paginator->getCollection()->map(fn (SuratMasuk $s) => $this->formatDisposisiItem($s))->values()->all();
+
+        $meta = $this->formatMeta($paginator);
+        $meta['unread_count'] = $unreadCount;
+
+        return ['items' => $items, 'meta' => $meta];
+    }
+
+    public function getMobileDisposisiDetail(User $user, int $id): array
+    {
+        $pegawai = $this->resolvePegawai($user);
+        if (! $pegawai) {
+            throw new \DomainException('Akun Anda belum terhubung dengan data pegawai.');
+        }
+
+        $surat = SuratMasuk::with(['disposisiBy:id,name,email'])
+            ->where('disposisi_pegawai_id', $pegawai->id)
+            ->find($id);
+
+        if (! $surat) {
+            throw new \DomainException('Data disposisi tidak ditemukan.');
+        }
+
+        if ($surat->pegawai_dibaca_at === null) {
+            $surat->update(['pegawai_dibaca_at' => now()]);
+            $surat->refresh();
+        }
+
+        return $this->formatDisposisiItem($surat);
+    }
+
+    public function getMobileDisposisiDownloadUrl(User $user, int $id): array
+    {
+        $pegawai = $this->resolvePegawai($user);
+        if (! $pegawai) {
+            throw new \DomainException('Akun Anda belum terhubung dengan data pegawai.');
+        }
+
+        $surat = SuratMasuk::where('disposisi_pegawai_id', $pegawai->id)->find($id);
+        if (! $surat) {
+            throw new \DomainException('Data disposisi tidak ditemukan.');
+        }
+        if (empty($surat->file_surat_path)) {
+            throw new \DomainException('Berkas scan surat masuk belum diunggah.');
+        }
+
+        return [
+            'nomor_agenda' => $surat->nomor_agenda,
+            'download_url' => $this->fileStorageService->signedUrl($surat->file_surat_path),
+            'expires_in_minutes' => 15,
+        ];
+    }
+
+    public function submitMobileDisposisiTindakLanjut(User $user, int $id, string $statusDisposisi, ?string $catatan = null): array
+    {
+        $pegawai = $this->resolvePegawai($user);
+        if (! $pegawai) {
+            throw new \DomainException('Akun Anda belum terhubung dengan data pegawai.');
+        }
+
+        $surat = SuratMasuk::where('disposisi_pegawai_id', $pegawai->id)->find($id);
+        if (! $surat) {
+            throw new \DomainException('Data disposisi tidak ditemukan.');
+        }
+
+        $updated = app(\App\Services\Arsip\SuratMasukService::class)->submitTindakLanjut(
+            $surat->id,
+            $statusDisposisi,
+            $catatan,
+            $user->id
+        );
+
+        return $this->formatDisposisiItem($updated);
+    }
+
+    private function formatDisposisiItem(SuratMasuk $s): array
+    {
+        $acara = trim((string) ($s->nama_acara ?: $s->perihal));
+        $jamMulai = $s->jam_mulai_acara ? substr((string) $s->jam_mulai_acara, 0, 5) : null;
+        $jamSelesai = $s->jam_selesai_acara ? substr((string) $s->jam_selesai_acara, 0, 5) : null;
+
+        return [
+            'id' => $s->id,
+            'nomor_agenda' => $s->nomor_agenda,
+            'nomor_surat_asal' => $s->nomor_surat_asal,
+            'asal_surat' => $s->asal_surat,
+            'tanggal_surat' => $s->tanggal_surat?->format('Y-m-d'),
+            'tanggal_terima' => $s->tanggal_terima?->format('Y-m-d'),
+            'perihal' => $s->perihal,
+            'nama_acara' => $acara,
+            'tanggal_acara' => $s->tanggal_acara?->format('Y-m-d'),
+            'jam_mulai_acara' => $jamMulai,
+            'jam_selesai_acara' => $jamSelesai,
+            'lokasi_acara' => $s->lokasi_acara,
+            'sifat_surat' => $s->sifat_surat,
+            'isi_ringkas' => $s->isi_ringkas,
+            'disposisi_by_name' => $s->disposisiBy?->name,
+            'disposisi_at' => $s->disposisi_at?->toIso8601String(),
+            'disposisi_catatan' => $s->disposisi_catatan,
+            'status_disposisi' => $s->status_disposisi,
+            'pegawai_dibaca_at' => $s->pegawai_dibaca_at?->toIso8601String(),
+            'catatan_tindak_lanjut' => $s->catatan_tindak_lanjut,
+            'tindak_lanjut_at' => $s->tindak_lanjut_at?->toIso8601String(),
+            'has_file' => $s->has_file,
+            'file_surat_url' => $s->file_surat_url,
         ];
     }
 }

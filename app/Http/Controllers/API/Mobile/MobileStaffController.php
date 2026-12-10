@@ -1841,4 +1841,113 @@ class MobileStaffController extends Controller
             ], 422);
         }
     }
+
+    /** GET /api/v1/mobile/staff/simpeg/disposisi */
+    public function listMobileDisposisi(Request $request): JsonResponse
+    {
+        Gate::authorize('simpeg.presensi.read');
+        $result = $this->simpegService->getMobileDisposisi($request->user(), $request);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Daftar disposisi penugasan berhasil dimuat.',
+            'data' => $result['items'],
+            'meta' => $result['meta'],
+        ]);
+    }
+
+    /** GET /api/v1/mobile/staff/simpeg/disposisi/{id} */
+    public function showMobileDisposisi(Request $request, int $id): JsonResponse
+    {
+        Gate::authorize('simpeg.presensi.read');
+        try {
+            $item = $this->simpegService->getMobileDisposisiDetail($request->user(), $id);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Detail disposisi berhasil dimuat.',
+                'data' => $item,
+            ]);
+        } catch (\DomainException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 404);
+        }
+    }
+
+    /** POST /api/v1/mobile/staff/simpeg/disposisi/{id}/tindak-lanjut */
+    public function tindakLanjutMobileDisposisi(Request $request, int $id): JsonResponse
+    {
+        Gate::authorize('simpeg.presensi.update');
+        $validator = Validator::make($request->all(), [
+            'status_disposisi' => ['required', Rule::in(['diproses', 'selesai'])],
+            'catatan_tindak_lanjut' => ['nullable', 'string', 'max:2000'],
+        ], [
+            'status_disposisi.required' => 'Status tindak lanjut wajib dipilih.',
+            'status_disposisi.in' => 'Status tindak lanjut hanya boleh diproses atau selesai.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $validated = $validator->validated();
+            $item = $this->simpegService->submitMobileDisposisiTindakLanjut(
+                $request->user(),
+                $id,
+                $validated['status_disposisi'],
+                $validated['catatan_tindak_lanjut'] ?? null
+            );
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Tindak lanjut disposisi berhasil diperbarui.',
+                'data' => $item,
+            ]);
+        } catch (\DomainException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /** GET /api/v1/mobile/staff/simpeg/disposisi/{id}/download */
+    public function downloadMobileDisposisi(Request $request, int $id): JsonResponse
+    {
+        Gate::authorize('simpeg.presensi.read');
+        try {
+            $data = $this->simpegService->getMobileDisposisiDownloadUrl($request->user(), $id);
+
+            try {
+                \App\Services\AuditLogService::record(
+                    action: 'download',
+                    module: 'simpeg',
+                    tableName: 'core_arsip_surat_masuk',
+                    recordId: $id,
+                    oldValues: null,
+                    newValues: ['nomor_agenda' => $data['nomor_agenda'] ?? null],
+                );
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log unduh disposisi: ' . $e->getMessage());
+            }
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Tautan unduh berkas surat masuk berhasil dibuat.',
+                'data' => $data,
+            ]);
+        } catch (\DomainException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 404);
+        }
+    }
 }

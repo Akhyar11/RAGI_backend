@@ -236,7 +236,14 @@ class SuratMasukController extends Controller
             $id,
             (int) $validated['disposisi_pegawai_id'],
             $validated['disposisi_catatan'] ?? null,
-            $user->id
+            $user->id,
+            array_intersect_key($validated, array_flip([
+                'nama_acara',
+                'tanggal_acara',
+                'jam_mulai_acara',
+                'jam_selesai_acara',
+                'lokasi_acara',
+            ]))
         );
 
         return response()->json([

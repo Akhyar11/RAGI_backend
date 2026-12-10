@@ -60,6 +60,8 @@ class Mahasiswa extends Model
         'tanggal_masuk',
         'jalur_masuk',
         'kelompok_ukt',
+        'batas_semester_bayar',
+        'izinkan_bayar_mendatang',
         'jenis_pendaftaran',
         'status',
         'dosen_wali_id',
@@ -74,6 +76,8 @@ class Mahasiswa extends Model
         'tanggal_masuk' => 'date',
         'angkatan' => 'integer',
         'kelompok_ukt' => 'integer',
+        'batas_semester_bayar' => 'integer',
+        'izinkan_bayar_mendatang' => 'boolean',
     ];
 
     protected $appends = ['ipk'];
