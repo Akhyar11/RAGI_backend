@@ -5,7 +5,6 @@ namespace App\Services\IAM;
 use App\Models\Role;
 use App\Models\Siakad\Dosen;
 use App\Models\Siakad\Mahasiswa;
-use App\Models\Siakad\MahasiswaStatus;
 use App\Models\Simpeg\Pegawai;
 use App\Models\User;
 use App\Services\AuditLogService;
@@ -134,7 +133,8 @@ class MahasiswaSsoAccountService
             return ['status' => 'skipped', 'reason' => 'Email akun tidak dapat dibentuk secara unik.'];
         }
 
-        $isActive = strtoupper((string) $student->status) !== MahasiswaStatus::NON_AKTIF;
+        // Akun login selalu aktif: status akademik (lulus, mutasi, non-aktif) tidak boleh mengunci akses login mahasiswa.
+        $isActive = true;
         $phone = trim((string) $student->telepon);
 
         $user = User::create([

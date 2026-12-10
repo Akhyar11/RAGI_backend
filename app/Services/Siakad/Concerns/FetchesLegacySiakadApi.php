@@ -243,7 +243,7 @@ trait FetchesLegacySiakadApi
     {
         $feeder = $this->cleanString($idRegistrasiFeeder);
         if ($feeder !== null) {
-            $id = $this->resolveSingleId(Mahasiswa::query()->where('id_feeder_riwayat', $feeder));
+            $id = \App\Models\Siakad\MahasiswaRegistrasi::studentIdsByRegistration([$feeder])[$feeder] ?? null;
             if ($id !== null) {
                 return $id;
             }

@@ -7,6 +7,7 @@ use App\Models\IamApiIntegration;
 use App\Models\Siakad\Khs;
 use App\Models\Siakad\KrsDetail;
 use App\Models\Siakad\Mahasiswa;
+use App\Models\Siakad\MahasiswaRegistrasi;
 use App\Models\Siakad\MataKuliah;
 use App\Models\Siakad\SkalaNilai;
 use App\Models\Siakad\TahunAkademik;
@@ -43,7 +44,7 @@ class NilaiHistorisIntegrationSyncService implements QueuedPddiktiSyncService
     private const MAX_DETAIL_ITEMS = 100;
     private const KHS_CHUNK = 100;
     private const ORDER = 'id_registrasi_mahasiswa,id_matkul,id_kelas_kuliah';
-    private const REASON_STUDENT_UNMAPPED = 'Registrasi mahasiswa Feeder belum dipetakan ke siakad_mahasiswa.id_feeder_riwayat.';
+    private const REASON_STUDENT_UNMAPPED = 'Registrasi mahasiswa Feeder belum dipetakan ke siakad_mahasiswa_registrasi (jalankan sync mahasiswa).';
     private const REASON_COURSE_UNMAPPED = 'Mata kuliah Feeder belum dipetakan ke siakad_mata_kuliah.id_feeder.';
     private const REASON_NO_KRS = 'KRS historis belum ditarik untuk mahasiswa/periode/mata kuliah ini.';
     private const REASON_NOT_FINAL = 'Nilai belum final di Feeder.';
@@ -162,6 +163,7 @@ class NilaiHistorisIntegrationSyncService implements QueuedPddiktiSyncService
             'updated' => 0,
             'unchanged' => 0,
             'collapsed' => 0,
+            'angka_kosong' => 0,
             'synced' => 0,
             'skipped' => 0,
             'failed' => 0,
@@ -198,10 +200,14 @@ class NilaiHistorisIntegrationSyncService implements QueuedPddiktiSyncService
         return $result;
     }
 
+    /** @var array<string, float> bobot tertinggi per kunci registrasi|mata kuliah pada periode berjalan, lintas batch. */
+    private array $periodBest = [];
+
     private function importPeriod(TahunAkademik $period, int $position, int $periodTotal, array &$result, ?string $progressId): void
     {
         $offset = 0;
         $ended = false;
+        $this->periodBest = [];
         for ($page = 0; $page < self::MAX_PAGES_PER_PERIOD; $page++) {
             $batch = $this->fetchBatch((string) $period->id_feeder, $offset);
             DB::transaction(function () use ($batch, $offset, $period, &$result): void {
@@ -250,6 +256,13 @@ class NilaiHistorisIntegrationSyncService implements QueuedPddiktiSyncService
                 continue;
             }
             $key = $parsed['reg'] . '|' . $parsed['matkul'];
+            // Kunci yang sama pada batch sebelumnya (kelas teori/praktik terpotong batas halaman): bobot tertinggi menang.
+            // Baris bobot lebih rendah yang sudah tersimpan di batch sebelumnya direkonsiliasi lewat jalur update di bawah
+            // (nilai pddikti berubah -> diperbarui), jadi hasil akhir tetap bobot tertinggi tanpa menahan seluruh periode di memori.
+            if (isset($this->periodBest[$key]) && $parsed['bobot'] <= $this->periodBest[$key] && !isset($candidates[$key])) {
+                $result['collapsed']++;
+                continue;
+            }
             if (isset($candidates[$key])) {
                 $result['collapsed']++;
                 if ($parsed['bobot'] <= $candidates[$key]['bobot']) {
@@ -257,14 +270,29 @@ class NilaiHistorisIntegrationSyncService implements QueuedPddiktiSyncService
                 }
             }
             $candidates[$key] = $parsed + ['index' => $offset + $index, 'row' => $row];
+            $this->periodBest[$key] = max($this->periodBest[$key] ?? $parsed['bobot'], $parsed['bobot']);
         }
         if ($candidates === []) {
             return;
         }
 
         // 2. Pemetaan mahasiswa, mata kuliah, KRS, dan detail (whereIn per batch).
-        $students = Mahasiswa::query()->whereIn('id_feeder_riwayat', array_unique(array_column($candidates, 'reg')))
-            ->get(['id', 'id_feeder_riwayat', 'program_studi_id'])->keyBy('id_feeder_riwayat');
+        $studentIdByReg = MahasiswaRegistrasi::studentIdsByRegistration(array_column($candidates, 'reg'));
+        $studentRows = Mahasiswa::query()->whereIn('id', array_unique(array_values($studentIdByReg)))
+            ->get(['id', 'program_studi_id'])->keyBy('id');
+        // Prodi diambil dari registrasi yang bersangkutan (bukan prodi registrasi utama) agar sesuai mata kuliah pada registrasi itu.
+        $registrationProdi = MahasiswaRegistrasi::query()->whereIn('id_registrasi_feeder', array_keys($studentIdByReg))
+            ->pluck('program_studi_id', 'id_registrasi_feeder')->all();
+        $students = collect();
+        foreach ($studentIdByReg as $reg => $studentId) {
+            if ($studentRows->has($studentId)) {
+                $row = clone $studentRows->get($studentId);
+                if (!empty($registrationProdi[$reg])) {
+                    $row->program_studi_id = (int) $registrationProdi[$reg];
+                }
+                $students->put((string) $reg, $row);
+            }
+        }
         $courses = MataKuliah::query()->whereIn('id_feeder', array_unique(array_column($candidates, 'matkul')))
             ->pluck('id', 'id_feeder')->all();
 
@@ -303,6 +331,9 @@ class NilaiHistorisIntegrationSyncService implements QueuedPddiktiSyncService
             if ($detailId === null) {
                 $this->skip($result, $candidate['index'], $candidate['row'], self::REASON_NO_KRS);
                 continue;
+            }
+            if ($candidate['angka_kosong']) {
+                $result['angka_kosong']++;
             }
             $targets[$detailId] = $candidate + ['detail' => $detailId, 'student_id' => (int) $student->id, 'prodi_id' => $student->program_studi_id];
         }
@@ -382,7 +413,7 @@ class NilaiHistorisIntegrationSyncService implements QueuedPddiktiSyncService
     }
 
     /**
-     * @return array{reg: string, matkul: string, angka: float, huruf: string, bobot: float}|string alasan skip bila string
+     * @return array{reg: string, matkul: string, angka: float, huruf: string, bobot: float, angka_kosong: bool}|string alasan skip bila string
      */
     private function parseRow(mixed $row, string $periodId): array|string
     {
@@ -404,11 +435,13 @@ class NilaiHistorisIntegrationSyncService implements QueuedPddiktiSyncService
         if ($huruf === '' || $huruf === 'T' || $indeks === null || trim((string) $indeks) === '') {
             return self::REASON_NOT_FINAL;
         }
-        if (!is_numeric($indeks) || !is_numeric($angka) || mb_strlen($huruf) > 2) {
+        // Periode lama Feeder sering hanya punya huruf+indeks (nilai_angka NULL). Itu nilai sah: IPS/IPK memakai bobot_mutu.
+        $angkaKosong = $angka === null || (is_string($angka) && trim($angka) === '');
+        if (!is_numeric($indeks) || (!$angkaKosong && !is_numeric($angka)) || mb_strlen($huruf) > 2) {
             return self::REASON_INVALID;
         }
         $bobot = (float) $indeks;
-        $angka = (float) $angka;
+        $angka = $angkaKosong ? 0.0 : (float) $angka;
         if ($bobot < 0 || $bobot > 4 || $angka < 0 || $angka > 100) {
             return self::REASON_INVALID;
         }
@@ -419,6 +452,7 @@ class NilaiHistorisIntegrationSyncService implements QueuedPddiktiSyncService
             'angka' => round($angka, 2),
             'huruf' => $huruf,
             'bobot' => round($bobot, 2),
+            'angka_kosong' => $angkaKosong,
         ];
     }
 

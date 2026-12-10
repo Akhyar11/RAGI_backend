@@ -15,6 +15,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -260,9 +261,39 @@ class PddiktiNilaiHistorisSyncTest extends TestCase
         $reasons = $result['skipped_by_reason'];
         $this->assertSame(2, $reasons['Nilai belum final di Feeder.']);
         $this->assertSame(2, $reasons['Nilai angka atau indeks tidak valid atau di luar rentang.']);
-        $this->assertSame(1, $reasons['Registrasi mahasiswa Feeder belum dipetakan ke siakad_mahasiswa.id_feeder_riwayat.']);
+        $this->assertSame(1, $reasons['Registrasi mahasiswa Feeder belum dipetakan ke siakad_mahasiswa_registrasi (jalankan sync mahasiswa).']);
         $this->assertSame(1, $reasons['Mata kuliah Feeder belum dipetakan ke siakad_mata_kuliah.id_feeder.']);
         $this->assertSame('Z', $this->nilai('reg-2', 'mk-b')->nilai_huruf, 'nilai Feeder dipertahankan walau di luar skala lokal');
+    }
+
+    public function test_grade_with_letter_and_index_but_null_angka_is_accepted_and_counted(): void
+    {
+        // Periode lama Feeder: huruf dan indeks ada, nilai_angka NULL (mis. periode 20111).
+        $withNullAngka = $this->nilaiRow('reg-1', 'mk-a', 'A', '4.00', '0');
+        $withNullAngka['nilai_angka'] = null;
+        $withBlankAngka = $this->nilaiRow('reg-2', 'mk-a', 'B', '3.00', '0');
+        $withBlankAngka['nilai_angka'] = '';
+        $nonNumeric = $this->nilaiRow('reg-2', 'mk-b', 'A', '4.00', 'abc');
+
+        $result = $this->process([$withNullAngka, $withBlankAngka, $nonNumeric]);
+
+        $this->assertSame(2, $result['created']);
+        $this->assertSame(2, $result['angka_kosong']);
+        $this->assertSame(1, $result['skipped']);
+        $this->assertSame(1, $result['skipped_by_reason']['Nilai angka atau indeks tidak valid atau di luar rentang.']);
+        $a = $this->nilai('reg-1', 'mk-a');
+        $this->assertSame('A', $a->nilai_huruf);
+        $this->assertEquals(4.00, (float) $a->bobot_mutu);
+        $this->assertEquals(0.00, (float) $a->nilai_akhir);
+        $this->assertTrue((bool) $a->is_final);
+        $this->assertEquals(3.00, (float) $this->nilai('reg-2', 'mk-a')->bobot_mutu);
+        $this->assertGreaterThan(0, DB::table('siakad_khs')->where('mahasiswa_id', $this->students['reg-1'])->count());
+        $this->assertEquals(4.00, (float) DB::table('siakad_khs')->where('mahasiswa_id', $this->students['reg-1'])->value('ips'));
+
+        $again = $this->process([$withNullAngka, $withBlankAngka, $nonNumeric]);
+        $this->assertSame(0, $again['created']);
+        $this->assertSame(0, $again['updated']);
+        $this->assertSame(2, $again['unchanged']);
     }
 
     public function test_row_without_historical_krs_detail_is_skipped_and_no_krs_is_created(): void
@@ -371,6 +402,70 @@ class PddiktiNilaiHistorisSyncTest extends TestCase
         $this->assertSame(500, $persistedAtSecondRequest, 'batch pertama sudah tersimpan sebelum request kedua');
         $this->assertSame(501, $result['created']);
         $this->assertSame(501, $result['processed']);
+    }
+
+    /** @return list<array<string, mixed>> 499 baris isian yang dilewati (mahasiswa tidak dikenal) agar baris kunci jatuh tepat di batas halaman 500 */
+    private function fillerRows(): array
+    {
+        $rows = [];
+        for ($n = 0; $n < 499; $n++) {
+            $rows[] = $this->nilaiRow("tidak-dikenal-{$n}", 'mk-a');
+        }
+
+        return $rows;
+    }
+
+    public function test_same_key_split_across_batch_boundary_keeps_the_highest_grade_when_higher_comes_first(): void
+    {
+        $rows = array_merge($this->fillerRows(), [
+            $this->nilaiRow('reg-1', 'mk-a', 'A', '4.00', '90.00', 'teori'),     // indeks 499 (batch 1)
+            $this->nilaiRow('reg-1', 'mk-a', 'B', '3.00', '75.00', 'praktik'),   // indeks 500 (batch 2)
+        ]);
+        $this->fakeFeeder(fn (string $periode, int $offset) => array_slice($rows, $offset, 500));
+
+        $result = app(NilaiHistorisIntegrationSyncService::class)->processPddikti($this->integration());
+
+        $this->assertSame(1, $result['created']);
+        $this->assertSame(0, $result['updated']);
+        $this->assertSame(1, $result['collapsed']);
+        $this->assertSame('A', $this->nilai('reg-1', 'mk-a')->nilai_huruf, 'nilai rendah di batch berikutnya tidak boleh menimpa nilai tinggi');
+    }
+
+    public function test_same_key_split_across_batch_boundary_upgrades_to_the_highest_grade_when_higher_comes_later(): void
+    {
+        $rows = array_merge($this->fillerRows(), [
+            $this->nilaiRow('reg-1', 'mk-a', 'B', '3.00', '75.00', 'teori'),     // indeks 499 (batch 1)
+            $this->nilaiRow('reg-1', 'mk-a', 'A', '4.00', '90.00', 'praktik'),   // indeks 500 (batch 2)
+        ]);
+        $this->fakeFeeder(fn (string $periode, int $offset) => array_slice($rows, $offset, 500));
+
+        $result = app(NilaiHistorisIntegrationSyncService::class)->processPddikti($this->integration());
+
+        $this->assertSame('A', $this->nilai('reg-1', 'mk-a')->nilai_huruf);
+        $this->assertSame(1, DB::table('siakad_nilai_mahasiswa')->where('krs_detail_id', $this->details['reg-1|mk-a'])->count());
+        $this->assertSame(0, $result['collapsed']);
+    }
+
+    public function test_unexpected_job_failure_is_logged_with_exception_but_progress_message_stays_generic(): void
+    {
+        Log::spy();
+        $progressId = 'job-gagal';
+        Cache::put('siakad-nilai-pddikti-sync:' . $progressId, ['options' => [], 'requested_by' => 1], 600);
+        $lock = Cache::lock('siakad-nilai-pddikti-sync:lock', 60);
+        $this->assertTrue($lock->get());
+
+        // Integrasi tidak ada: ModelNotFoundException (bukan error terkelola) sehingga pesan teknis tidak boleh ke pengguna.
+        (new SyncPddiktiNilaiJob(987654, $progressId, $lock->owner(), 1))->handle();
+
+        Log::shouldHaveReceived('error')->withArgs(function (...$args): bool {
+            $context = $args[1] ?? [];
+
+            return ($context['exception'] ?? null) instanceof \Throwable && ($context['progress_id'] ?? null) === 'job-gagal';
+        })->once();
+        $progress = Cache::get('siakad-nilai-pddikti-sync:' . $progressId);
+        $this->assertSame('failed', $progress['status']);
+        $this->assertStringContainsString('Periksa log aplikasi', (string) $progress['message']);
+        $this->assertStringNotContainsString('987654', (string) $progress['message']);
     }
 
     public function test_upstream_rejection_fails_clearly(): void

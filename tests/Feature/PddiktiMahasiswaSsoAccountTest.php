@@ -96,7 +96,7 @@ class PddiktiMahasiswaSsoAccountTest extends TestCase
         $this->assertSame('d25004@campus.test', User::where('username', 'D25004')->value('email'));
     }
 
-    public function test_non_active_student_gets_inactive_account_so_alumni_cannot_log_in(): void
+    public function test_account_is_always_active_regardless_of_student_status(): void
     {
         $this->student('D25005', ['status' => MahasiswaStatus::NON_AKTIF]);
         $this->student('D25006', ['status' => MahasiswaStatus::CUTI]);
@@ -104,8 +104,8 @@ class PddiktiMahasiswaSsoAccountTest extends TestCase
         $result = app(MahasiswaSsoAccountService::class)->provisionPending();
 
         $this->assertSame(2, $result['sso_created']);
-        $this->assertSame(1, $result['sso_inactive']);
-        $this->assertFalse((bool) User::where('username', 'D25005')->value('is_active'));
+        $this->assertSame(0, $result['sso_inactive']);
+        $this->assertTrue((bool) User::where('username', 'D25005')->value('is_active'));
         $this->assertTrue((bool) User::where('username', 'D25006')->value('is_active'));
     }
 

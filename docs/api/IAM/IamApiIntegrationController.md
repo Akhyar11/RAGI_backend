@@ -345,7 +345,7 @@ Setelah fase biodata, worker membuat akun SSO untuk mahasiswa hasil Feeder yang 
 `SSO_DEFAULT_MAHASISWA_PASSWORD` di `.env` (tidak ditulis di kode, tidak pernah masuk log/audit/respons); bila kosong fase dilewati
 dan `sso_note` menjelaskannya. Mahasiswa berstatus Non-Aktif mendapat akun nonaktif. Akun yang sudah ada tidak diubah
 (hanya dihubungkan bila bebas), akun terhapus/milik orang lain dilewati dengan alasan. Hasil: `sso_created`, `sso_linked`,
-`sso_skipped`, `sso_inactive`, `sso_skipped_items` (maks 100), `sso_note`; progres fase `accounts`. Worker queue yang sama dengan sync mahasiswa.
+`sso_skipped`, `sso_inactive` (selalu 0; akun SSO mahasiswa selalu aktif apa pun status akademiknya), `sso_skipped_items` (maks 100), `sso_note`; progres fase `accounts`. Worker queue yang sama dengan sync mahasiswa.
 
 ### Sinkronisasi KRS historis (`siakad_krs`)
 
@@ -354,7 +354,7 @@ dan `sso_note` menjelaskannya. Mahasiswa berstatus Non-Aktif mendapat akun nonak
 
 - **Model data**: KRS Feeder = mahasiswa x periode x mata kuliah (+ label rombel), tanpa kelas konkret. Detail disimpan dengan `kelas_id` NULL, `mata_kuliah_id` terisi, dan `master_kelas_id` (rombel) bila ditemukan.
   `siakad_jadwal_kelas` dan `siakad_nilai_mahasiswa` tidak disentuh.
-- **Pemetaan**: `id_registrasi_mahasiswa` → `siakad_mahasiswa.id_feeder_riwayat`; `id_periode` → `siakad_tahun_akademik.id_feeder` (satu KRS per mahasiswa per tahun akademik); `id_matkul` → `siakad_mata_kuliah.id_feeder`
+- **Pemetaan**: `id_registrasi_mahasiswa` → `siakad_mahasiswa_registrasi.id_registrasi_feeder` (cadangan: `siakad_mahasiswa.id_feeder_riwayat`); `id_periode` → `siakad_tahun_akademik.id_feeder` (satu KRS per mahasiswa per tahun akademik); `id_matkul` → `siakad_mata_kuliah.id_feeder`
   (satu detail per mata kuliah pada satu KRS); `id_prodi` + `nama_kelas_kuliah` → `siakad_master_kelas` (prodi + label huruf besar + angkatan dari awalan tahun dua digit). Rombel hanya dicari, tidak dibuat; tidak ditemukan atau ambigu → `master_kelas_id` NULL (dihitung di `without_rombel`).
 - **Status KRS baru**: periode tahun akademik berjalan `disetujui`, periode lampau `dikunci`; `disetujui_oleh` tidak diisi. `total_sks_diambil` = jumlah `total_sks` mata kuliah lokal pada detail aktif.
 - **Tidak menimpa**: KRS yang sudah ada (mis. dari KRS online) dipakai apa adanya (status, kunci keuangan tidak diubah); detail yang sudah ada tidak diubah, kecuali `master_kelas_id` NULL yang kini dapat diisi (`updated`). Tidak ada record yang dihapus.
@@ -377,10 +377,11 @@ Rancangan lengkap ada di `docs/specs/pddikti-pull-nilai.md`.
 
 - **Prasyarat**: sync KRS historis sudah berjalan. Sync nilai tidak membuat KRS/detail; baris tanpa detail KRS dilewati dengan alasan.
 - **Body `POST .../sync`**: `preview` (boolean, tidak menulis; hasil `would_create`/`would_update`) dan `id_periode` (opsional, satu `id_feeder` tahun akademik). Pratinjau tetap berjalan di worker. Jalankan pratinjau pada satu periode sebelum sync tulis pertama.
-- **Pemetaan**: `id_registrasi_mahasiswa` → `siakad_mahasiswa.id_feeder_riwayat`; `id_semester` → `siakad_tahun_akademik.id_feeder`; `id_matkul` → `siakad_mata_kuliah.id_feeder`; target `siakad_krs_detail` per `(krs, mata_kuliah)`.
+- **Pemetaan**: `id_registrasi_mahasiswa` → `siakad_mahasiswa_registrasi.id_registrasi_feeder` (cadangan: `siakad_mahasiswa.id_feeder_riwayat`); `id_semester` → `siakad_tahun_akademik.id_feeder`; `id_matkul` → `siakad_mata_kuliah.id_feeder`; target `siakad_krs_detail` per `(krs, mata_kuliah)`.
   `nilai_angka` → `nilai_akhir`, `nilai_huruf` → `nilai_huruf`, `nilai_indeks` → `bobot_mutu`, `is_final = true`, `sumber = 'pddikti'`, `synced_at`.
 - **Membaca per periode**: `filter=id_semester='…'`, `order=id_registrasi_mahasiswa,id_matkul,id_kelas_kuliah`, `limit=500`, offset deterministik, batas 200 batch per periode. `GetCount...` timeout di Feeder kampus: progres tanpa total/persentase.
-  Tiap batch disimpan dalam transaksinya sendiri sebelum batch berikutnya. Beberapa baris untuk satu kunci (teori/praktik) diringkas ke indeks tertinggi (`collapsed`).
+  Tiap batch disimpan dalam transaksinya sendiri sebelum batch berikutnya. Beberapa baris untuk satu kunci (teori/praktik) diringkas ke indeks tertinggi (`collapsed`), juga bila baris-barisnya terpisah di dua batch pada periode yang sama.
+  `nilai_angka` kosong (NULL) diterima bila huruf dan indeks valid (umum pada periode lama): `nilai_akhir` disimpan `0.00` dan dihitung pada `angka_kosong`; IPS/IPK memakai `bobot_mutu`.
 - **Kebijakan penimpaan**: nilai `pddikti` yang berubah diperbarui (`updated`), yang sama `unchanged`. Nilai lokal (`sumber = 'lokal'`) **tidak ditimpa** dan dicatat di `conflicts`; nilai terhapus lunak tidak dihidupkan. Tidak ada penghapusan.
 - **KHS**: setelah nilai tersimpan, KHS tiap pasangan mahasiswa × periode yang tersentuh dihitung ulang (fase `recalculating`). KHS terkunci tidak diubah dan dihitung di `khs_terkunci`.
 - **Hasil** (`result`): `source_total`/`processed`, `periods_total`, `periods_done`, `created`, `updated`, `unchanged`, `collapsed`, `synced`, `skipped`, `failed`, `skala_berbeda`, `khs_recalculated`, `khs_terkunci`, `would_create`, `would_update`, `pages`, `skipped_by_reason`, `skipped_items` (maks. 100), `conflicts` (maks. 100).
@@ -606,7 +607,7 @@ Selama fase `reading`, jumlah total belum diketahui dan field `total`/`work_tota
 - Sinkronisasi mahasiswa PDDIKTI memakai `GetCountMahasiswa` untuk total/progres, lalu `GetListMahasiswa` per batch 500 dan menyimpan setiap batch. Setelah daftar selesai, `GetCountBiodataMahasiswa` menghitung total biodata; `GetBiodataMahasiswa` diambil per batch 500.
 - Setelah tiap batch 500 selesai, array batch dilepas dari memori. Cache token, lock, dan progres tidak dihapus agar koneksi efisien, sinkronisasi tetap eksklusif, dan progress bar tetap dapat dipolling.
 - NIM sumber dipertahankan persis. Status `AKTIF` dipetakan ke `aktif` dan `Lulus` ke `lulus`; status lain seperti `Mutasi`, `Mengajukan pengunduran diri`, `Putus Studi`, dan `Dikeluarkan` menunggu persetujuan kamus status dan sementara dilewati.
-- `id_periode` hanya diterima jika berbentuk `YYYY` diikuti digit semester; empat digit tahun menjadi `angkatan`. `id_registrasi_mahasiswa` disimpan pada `id_feeder_riwayat`, sedangkan UUID `id_mahasiswa` disimpan pada `id_feeder` dan `id_feeder_biodata`.
+- `id_periode` hanya diterima jika berbentuk `YYYY` diikuti digit semester; empat digit tahun menjadi `angkatan`. `id_registrasi_mahasiswa` disimpan pada `id_feeder_riwayat`, sedangkan UUID `id_mahasiswa` disimpan pada `id_feeder` dan `id_feeder_biodata`. **Registrasi majemuk:** satu orang dengan beberapa registrasi (mutasi lalu alih bentuk, NIM sama) tetap satu baris `siakad_mahasiswa`, sedangkan seluruh `id_registrasi_mahasiswa` disimpan di `siakad_mahasiswa_registrasi` (jumlahnya pada `registrations_synced`). Prodi, angkatan, status, dan `id_feeder_riwayat` mengikuti registrasi dengan `id_periode` terbesar, apa pun urutan baris Feeder. Hanya registrasi yang sama berulang yang dilewati sebagai duplikat. Sync KRS dan nilai memetakan setiap registrasi ke mahasiswa yang sama lewat tabel ini; jalankan ulang sync mahasiswa sebelum KRS/nilai agar registrasi tambahan tersimpan.
 - `preview: true` mengembalikan jumlah kandidat create/update/skip tanpa menulis tabel mahasiswa dan tanpa meminta biodata. Preview tidak mengunci snapshot; sync berikutnya membaca ulang sumber dan menghitung ulang hasil.
 - Sync tidak membuat atau mengubah akun `core_users`, role, password, atau email login. Field biodata sumber kosong tidak menimpa field lokal. Record tidak dihapus ketika absen dari respons sumber.
 - **Mode Custom API SIAKAD Legacy (`/api/v1/siakad/kelas`, `/api/v1/siakad/krs`, `/api/v1/siakad/nilai`, `/api/v1/siakad/khs`)**:

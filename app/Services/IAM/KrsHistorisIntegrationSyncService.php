@@ -7,6 +7,7 @@ use App\Models\IamApiIntegration;
 use App\Models\Siakad\Krs;
 use App\Models\Siakad\KrsDetail;
 use App\Models\Siakad\Mahasiswa;
+use App\Models\Siakad\MahasiswaRegistrasi;
 use App\Models\Siakad\MasterKelas;
 use App\Models\Siakad\MataKuliah;
 use App\Models\Siakad\ProgramStudi;
@@ -33,8 +34,8 @@ class KrsHistorisIntegrationSyncService implements QueuedPddiktiSyncService
     private const PROGRESS_PREFIX = 'siakad-krs-pddikti-sync:';
     private const MAX_DETAIL_ITEMS = 100;
     private const ORDER = 'id_registrasi_mahasiswa,id_periode,id_matkul,id_kelas';
-    private const REASON_STUDENT_UNMAPPED = 'Registrasi mahasiswa Feeder belum dipetakan ke siakad_mahasiswa.id_feeder_riwayat.';
-    private const REASON_OTHER_REGISTRATION = 'Registrasi lama: mahasiswa lokal ber-NIM sama memakai registrasi Feeder lain (alih bentuk/pindah prodi); tidak ditempel otomatis.';
+    private const REASON_STUDENT_UNMAPPED = 'Registrasi mahasiswa Feeder belum dipetakan ke siakad_mahasiswa_registrasi (jalankan sync mahasiswa).';
+    private const REASON_OTHER_REGISTRATION = 'Registrasi belum tersimpan: mahasiswa lokal ber-NIM sama belum memiliki registrasi Feeder ini; jalankan ulang sync mahasiswa.';
 
     /** @var array<string, int|null> cache pencarian rombel (Master Kelas) per proses */
     private array $rombelCache = [];
@@ -192,8 +193,7 @@ class KrsHistorisIntegrationSyncService implements QueuedPddiktiSyncService
             return;
         }
 
-        $students = Mahasiswa::query()->whereIn('id_feeder_riwayat', array_unique(array_map(fn ($e) => trim((string) $e['row']['id_registrasi_mahasiswa']), $valid)))
-            ->pluck('id', 'id_feeder_riwayat')->all();
+        $students = MahasiswaRegistrasi::studentIdsByRegistration(array_map(fn ($e) => trim((string) $e['row']['id_registrasi_mahasiswa']), $valid));
         $courses = MataKuliah::query()->whereIn('id_feeder', array_unique(array_map(fn ($e) => trim((string) $e['row']['id_matkul']), $valid)))
             ->pluck('id', 'id_feeder')->all();
         $programs = ProgramStudi::query()->whereIn('id_feeder', array_unique(array_filter(array_map(fn ($e) => trim((string) ($e['row']['id_prodi'] ?? '')), $valid))))
@@ -215,8 +215,7 @@ class KrsHistorisIntegrationSyncService implements QueuedPddiktiSyncService
             $row = $entry['row'];
             $studentId = $students[trim((string) $row['id_registrasi_mahasiswa'])] ?? null;
             if ($studentId === null) {
-                // Sync mahasiswa menyimpan satu baris per orang (registrasi terbaru). KRS milik registrasi lain tidak ditempel
-                // otomatis karena prodi/angkatannya dapat berbeda dan riwayat akademik akan tercampur.
+                // Registrasi ini belum ada di siakad_mahasiswa_registrasi; sync mahasiswa menyimpan semua registrasi per orang.
                 $this->skip($result, $entry['index'], $row, isset($nimsWithOtherRegistration[trim((string) ($row['nim'] ?? ''))])
                     ? self::REASON_OTHER_REGISTRATION
                     : self::REASON_STUDENT_UNMAPPED);

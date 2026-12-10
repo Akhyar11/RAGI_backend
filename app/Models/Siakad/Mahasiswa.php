@@ -115,6 +115,11 @@ class Mahasiswa extends Model
         );
     }
 
+    public function registrasi()
+    {
+        return $this->hasMany(MahasiswaRegistrasi::class, 'mahasiswa_id');
+    }
+
     public function krs()
     {
         return $this->hasMany(Krs::class, 'mahasiswa_id');

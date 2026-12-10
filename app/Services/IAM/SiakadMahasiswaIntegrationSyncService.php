@@ -4,6 +4,7 @@ namespace App\Services\IAM;
 
 use App\Models\IamApiIntegration;
 use App\Models\Siakad\Mahasiswa;
+use App\Models\Siakad\MahasiswaRegistrasi;
 use App\Models\Siakad\MahasiswaStatus;
 use App\Models\Siakad\ProgramStudi;
 use App\Services\AuditLogService;
@@ -136,6 +137,7 @@ class SiakadMahasiswaIntegrationSyncService
             'created' => 0,
             'updated' => 0,
             'synced' => 0,
+            'registrations_synced' => 0,
             'skipped' => 0,
             'failed' => 0,
             'pages' => (int) ceil($sourceTotal / self::PDDIKTI_BATCH_SIZE),
@@ -321,11 +323,13 @@ class SiakadMahasiswaIntegrationSyncService
                 $this->skipPddikti($result, $index, $row, 'Program studi PDDIKTI belum dipetakan secara unik ke program studi lokal.');
                 continue;
             }
-            if (isset($seenIds[$sourceId])) {
-                $this->skipPddikti($result, $index, $row, 'UUID id_mahasiswa duplikat dalam data PDDIKTI.');
+            // Satu orang boleh muncul beberapa kali dengan registrasi berbeda; yang duplikat hanyalah registrasi yang sama.
+            $seenKey = trim((string) ($row['id_registrasi_mahasiswa'] ?? '')) ?: $sourceId;
+            if (isset($seenIds[$seenKey])) {
+                $this->skipPddikti($result, $index, $row, 'Registrasi mahasiswa duplikat dalam data PDDIKTI.');
                 continue;
             }
-            $seenIds[$sourceId] = true;
+            $seenIds[$seenKey] = true;
 
             try {
                 DB::transaction(function () use ($row, $sourceId, $nim, $status, $period, $program, $index, $actorId, &$result): void {
@@ -346,6 +350,24 @@ class SiakadMahasiswaIntegrationSyncService
                     }
 
                     $registrationId = trim((string) ($row['id_registrasi_mahasiswa'] ?? ''));
+                    $periodId = trim((string) ($row['id_periode'] ?? ''));
+                    $existingRegistration = $registrationId !== ''
+                        ? MahasiswaRegistrasi::query()->where('id_registrasi_feeder', $registrationId)->first()
+                        : null;
+                    if ($existingRegistration && $student && (int) $existingRegistration->mahasiswa_id !== (int) $student->id) {
+                        $this->skipPddikti($result, $index, $row, 'Registrasi Feeder ini sudah terhubung ke mahasiswa lokal lain.');
+                        return;
+                    }
+
+                    // Atribut mahasiswa hanya mengikuti registrasi utama (periode masuk terbesar), bukan urutan baris Feeder.
+                    $isPrimary = $registrationId === '' || !$student || !MahasiswaRegistrasi::query()
+                        ->where('mahasiswa_id', $student->id)
+                        ->where('id_registrasi_feeder', '!=', $registrationId)
+                        ->where(static fn ($query) => $query
+                            ->where('id_periode_masuk', '>', $periodId)
+                            ->orWhere(static fn ($tie) => $tie->where('id_periode_masuk', $periodId)->where('is_utama', true)))
+                        ->exists();
+
                     $attributes = [
                         'id_feeder' => $sourceId,
                         'id_feeder_biodata' => $sourceId,
@@ -367,7 +389,11 @@ class SiakadMahasiswaIntegrationSyncService
                         $attributes['tanggal_lahir'] = $birthDate;
                     }
 
-                    if ($student) {
+                    if ($student && !$isPrimary) {
+                        // Registrasi lama: hanya dicatat; data mahasiswa tetap dari registrasi utama.
+                        $oldValues = null;
+                        $newValues = [];
+                    } elseif ($student) {
                         $originalValues = $student->getRawOriginal();
                         $student->update($attributes);
                         $newValues = $student->getChanges();
@@ -379,8 +405,48 @@ class SiakadMahasiswaIntegrationSyncService
                         $newValues = $student->getAttributes();
                         $result['created']++;
                     }
+
+                    if ($registrationId !== '') {
+                        if ($isPrimary) {
+                            // Registrasi lain milik orang ini diturunkan dari utama satu per satu agar tiap perubahan tercatat audit.
+                            MahasiswaRegistrasi::query()->where('mahasiswa_id', $student->id)
+                                ->where('id_registrasi_feeder', '!=', $registrationId)->where('is_utama', true)->get()
+                                ->each(function (MahasiswaRegistrasi $other) use ($actorId): void {
+                                    $before = $other->getRawOriginal();
+                                    $other->update(['is_utama' => false]);
+                                    $this->recordRegistrationAudit($other, $before, $other->getChanges(), $actorId);
+                                });
+                        }
+                        $registration = $existingRegistration ?? new MahasiswaRegistrasi(['id_registrasi_feeder' => $registrationId]);
+                        $oldRegistration = $registration->exists ? $registration->getRawOriginal() : null;
+                        // Field sumber yang kosong tidak menimpa nilai yang sudah tersimpan.
+                        $registrationPayload = [
+                            'mahasiswa_id' => $student->id,
+                            'nim' => $nim,
+                            'id_prodi_feeder' => trim((string) $row['id_prodi']),
+                            'program_studi_id' => $program->id,
+                            'is_utama' => $isPrimary,
+                        ];
+                        if ($periodId !== '') {
+                            $registrationPayload['id_periode_masuk'] = $periodId;
+                        }
+                        $statusFeeder = trim((string) ($row['id_status_mahasiswa'] ?? ''));
+                        if ($statusFeeder !== '') {
+                            $registrationPayload['status_feeder'] = $statusFeeder;
+                        }
+                        $registration->fill($registrationPayload)->save();
+                        $registrationChanges = $registration->wasRecentlyCreated
+                            ? $registration->getAttributes()
+                            : array_diff_key($registration->getChanges(), ['updated_at' => true]);
+                        if ($registrationChanges !== []) {
+                            $this->recordRegistrationAudit($registration, $oldRegistration, $registrationChanges, $actorId);
+                        }
+                        $result['registrations_synced']++;
+                    }
                     $result['synced']++;
-                    $this->recordStudentAudit($student, $oldValues, $newValues, $actorId);
+                    if ($newValues !== []) {
+                        $this->recordStudentAudit($student, $oldValues, $newValues, $actorId);
+                    }
                 });
             } catch (\Throwable $exception) {
                 $result['failed']++;
@@ -462,6 +528,27 @@ class SiakadMahasiswaIntegrationSyncService
         }
     }
 
+    /** Audit registrasi Feeder (create/update/ganti registrasi utama). Non-blocking: kegagalan audit hanya dicatat di log. */
+    private function recordRegistrationAudit(MahasiswaRegistrasi $registration, ?array $oldValues, array $newValues, ?int $actorId): void
+    {
+        try {
+            AuditLogService::record(
+                module: 'SIAKAD',
+                action: $oldValues === null ? 'create' : 'update',
+                tableName: 'siakad_mahasiswa_registrasi',
+                recordId: $registration->id,
+                oldValues: $oldValues === null ? null : array_intersect_key($oldValues, $newValues),
+                newValues: $newValues,
+                request: app()->runningInConsole() ? null : request(),
+                actorId: $actorId,
+            );
+        } catch (\Throwable) {
+            Log::warning('Gagal mencatat audit log registrasi mahasiswa PDDIKTI.', [
+                'registrasi_id' => $registration->id,
+            ]);
+        }
+    }
+
     private function recordStudentFailure(array &$result, mixed $row, int $index, \Throwable $exception): void
     {
         if (count($result['skipped_items']) < 100) {
@@ -488,6 +575,7 @@ class SiakadMahasiswaIntegrationSyncService
             'created' => 0,
             'updated' => 0,
             'synced' => 0,
+            'registrations_synced' => 0,
             'skipped' => 0,
             'failed' => 0,
             'pages' => (int) ceil(count($students) / self::PDDIKTI_BATCH_SIZE),
@@ -512,11 +600,12 @@ class SiakadMahasiswaIntegrationSyncService
 
             $sourceId = trim((string) $row['id_mahasiswa']);
             $nim = $this->studentNim($row);
-            if (isset($seenIds[$sourceId])) {
-                $this->skipPddikti($result, $index, $row, 'UUID id_mahasiswa duplikat dalam data PDDIKTI.');
+            $seenKey = trim((string) ($row['id_registrasi_mahasiswa'] ?? '')) ?: $sourceId;
+            if (isset($seenIds[$seenKey])) {
+                $this->skipPddikti($result, $index, $row, 'Registrasi mahasiswa duplikat dalam data PDDIKTI.');
                 continue;
             }
-            $seenIds[$sourceId] = true;
+            $seenIds[$seenKey] = true;
             $existing = $this->resolveExistingStudent($sourceId, $nim);
             if ($existing === false || $existing?->trashed()) {
                 $this->skipPddikti($result, $index, $row, 'Record lokal dengan UUID id_mahasiswa ini ambigu atau sudah dihapus; perlu rekonsiliasi.');
@@ -587,9 +676,10 @@ class SiakadMahasiswaIntegrationSyncService
     private function fetchPddiktiBatch(string $action, int $offset): array
     {
         try {
+            // Paging offset tanpa urutan tidak deterministik di Feeder (baris ganda dan terlewat); urutkan berdasarkan kunci unik.
             $response = $this->neoFeeder->request($action, [
                 'filter' => '',
-                'order' => '',
+                'order' => $action === 'GetBiodataMahasiswa' ? 'id_mahasiswa' : 'id_registrasi_mahasiswa',
                 'limit' => self::PDDIKTI_BATCH_SIZE,
                 'offset' => $offset,
             ]);

@@ -214,7 +214,7 @@ class PddiktiKrsHistorisSyncTest extends TestCase
         $this->assertSame(1, $result['created']);
         $this->assertSame(3, $result['skipped']);
         $reasons = $result['skipped_by_reason'];
-        $this->assertSame(1, $reasons['Registrasi mahasiswa Feeder belum dipetakan ke siakad_mahasiswa.id_feeder_riwayat.']);
+        $this->assertSame(1, $reasons['Registrasi mahasiswa Feeder belum dipetakan ke siakad_mahasiswa_registrasi (jalankan sync mahasiswa).']);
         $this->assertSame(1, $reasons['Mata kuliah Feeder belum dipetakan ke siakad_mata_kuliah.id_feeder.']);
         $this->assertSame(1, $reasons['Periode baris KRS tidak sesuai dengan periode yang diminta.']);
         $this->assertSame(1, DB::table('siakad_krs_detail')->count());
@@ -237,10 +237,35 @@ class PddiktiKrsHistorisSyncTest extends TestCase
         $this->assertSame(1, $result['created']);
         $this->assertSame(2, $result['skipped']);
         $reasons = $result['skipped_by_reason'];
-        $this->assertSame(1, $reasons['Registrasi lama: mahasiswa lokal ber-NIM sama memakai registrasi Feeder lain (alih bentuk/pindah prodi); tidak ditempel otomatis.']);
-        $this->assertSame(1, $reasons['Registrasi mahasiswa Feeder belum dipetakan ke siakad_mahasiswa.id_feeder_riwayat.']);
+        $this->assertSame(1, $reasons['Registrasi belum tersimpan: mahasiswa lokal ber-NIM sama belum memiliki registrasi Feeder ini; jalankan ulang sync mahasiswa.']);
+        $this->assertSame(1, $reasons['Registrasi mahasiswa Feeder belum dipetakan ke siakad_mahasiswa_registrasi (jalankan sync mahasiswa).']);
         $this->assertSame(0, DB::table('siakad_krs')->where('mahasiswa_id', DB::table('siakad_mahasiswa')->where('nim', 'N-reg-lama')->value('id'))->count(),
             'KRS registrasi lain tidak boleh ditempel ke mahasiswa lokal');
+    }
+
+    public function test_krs_of_every_registration_of_the_same_person_attach_to_that_one_student(): void
+    {
+        // Satu orang, dua registrasi Feeder (mutasi D3 lalu alih bentuk D4): keduanya tersimpan di tabel registrasi.
+        $studentId = DB::table('siakad_mahasiswa')->insertGetId([
+            'program_studi_id' => $this->prodiId, 'nim' => 'N-majemuk', 'nama_lengkap' => 'Mahasiswa Dua Registrasi', 'angkatan' => 2023,
+            'status' => 'A', 'id_feeder_riwayat' => 'reg-d4', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        foreach (['reg-d3' => false, 'reg-d4' => true] as $reg => $primary) {
+            DB::table('siakad_mahasiswa_registrasi')->insert([
+                'mahasiswa_id' => $studentId, 'id_registrasi_feeder' => $reg, 'nim' => 'N-majemuk',
+                'is_utama' => $primary, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $result = $this->process(['20211' => [
+            $this->krsRow('reg-d3', 'mk-a'),
+            $this->krsRow('reg-d4', 'mk-b'),
+        ]]);
+
+        $this->assertSame(0, $result['skipped']);
+        $this->assertSame(2, $result['created']);
+        $this->assertSame(1, DB::table('siakad_krs')->where('mahasiswa_id', $studentId)->count());
+        $this->assertSame(2, DB::table('siakad_krs_detail')->count());
     }
 
     public function test_existing_online_krs_is_never_overwritten_or_duplicated(): void

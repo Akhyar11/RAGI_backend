@@ -59,9 +59,11 @@ abstract class AbstractSyncPddiktiJob implements ShouldQueue
             ]);
             $this->updateIntegrationStatus($integration, 'success', $service);
         } catch (Throwable $exception) {
-            Log::error("Background sync {$service->syncLabel()} PDDIKTI gagal.", [
+            // 'exception' berisi objek Throwable agar Laravel mencatat pesan, file:baris, dan stack trace (hanya di log server).
+            Log::error("Background sync {$service->syncLabel()} PDDIKTI gagal: {$exception->getMessage()}", [
                 'integration_id' => $this->integrationId,
-                'exception' => $exception::class,
+                'progress_id' => $this->progressId,
+                'exception' => $exception,
             ]);
             $this->updateProgress($progressKey, [
                 'status' => 'failed',
@@ -84,6 +86,11 @@ abstract class AbstractSyncPddiktiJob implements ShouldQueue
     public function failed(Throwable $exception): void
     {
         $service = $this->service();
+        Log::error("Worker sync {$service->syncLabel()} PDDIKTI gagal: {$exception->getMessage()}", [
+            'integration_id' => $this->integrationId,
+            'progress_id' => $this->progressId,
+            'exception' => $exception,
+        ]);
         $this->updateProgress($service->progressPrefix() . $this->progressId, [
             'status' => 'failed',
             'phase' => 'failed',

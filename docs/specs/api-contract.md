@@ -118,8 +118,31 @@ tidak dibuat unik.
 | `siakad_dosen_pengampu` | `id_feeder` | UNIQUE (baru) | `id_aktivitas_mengajar` |
 | `siakad_kurikulum`, `siakad_tahun_akademik` | `id_feeder` | sudah UNIQUE | — |
 | `siakad_dosen_penugasan` | `id_feeder` | TIDAK unik (referensi) | `id_registrasi_dosen`, berulang per tahun akademik |
-| `siakad_mahasiswa` | `id_feeder_riwayat` | TIDAK unik (atribut) | `id_registrasi_mahasiswa` aktif |
+| `siakad_mahasiswa` | `id_feeder_riwayat` | TIDAK unik (atribut) | `id_registrasi_mahasiswa` utama (terbaru); seluruh registrasi ada di `siakad_mahasiswa_registrasi` |
+| `siakad_mahasiswa_registrasi` | `id_registrasi_feeder` | UNIQUE (baru) | `id_registrasi_mahasiswa`; satu orang boleh punya banyak registrasi |
 | `siakad_feeder_mappings` | `feeder_id` | TIDAK unik (tabel pemetaan) | — |
+
+### Registrasi Feeder majemuk per mahasiswa (`siakad_mahasiswa_registrasi`)
+
+Di Neo Feeder satu orang (`id_mahasiswa`) dapat memiliki beberapa registrasi (`id_registrasi_mahasiswa`), misalnya mutasi D3 lalu alih bentuk ke D4 dengan NIM yang sama.
+`siakad_mahasiswa` tetap satu baris per orang; seluruh registrasinya disimpan di tabel baru.
+
+| Kolom | Tipe | Keterangan |
+|---|---|---|
+| `id` | bigint PK | |
+| `mahasiswa_id` | FK `siakad_mahasiswa.id`, cascade delete | |
+| `id_registrasi_feeder` | string(100), UNIQUE | `id_registrasi_mahasiswa` Feeder |
+| `nim` | string(50), nullable | NIM pada registrasi tersebut |
+| `id_prodi_feeder` | string(100), nullable | `id_prodi` Feeder |
+| `program_studi_id` | FK nullable `siakad_program_studi.id`, null on delete | |
+| `id_periode_masuk` | string(10), nullable | `id_periode` pada `GetListMahasiswa` |
+| `status_feeder` | string(10), nullable | `id_status_mahasiswa` Feeder |
+| `is_utama` | boolean | registrasi terbaru (periode masuk terbesar); hanya satu per mahasiswa |
+
+Aturan:
+- Sync mahasiswa PDDIKTI menyimpan SETIAP registrasi. Atribut `siakad_mahasiswa` (prodi, angkatan, status, `id_feeder_riwayat`) hanya mengikuti registrasi utama, yaitu `id_periode_masuk` terbesar, sehingga hasilnya tidak bergantung urutan baris Feeder.
+- Sync KRS historis dan nilai historis memetakan `id_registrasi_mahasiswa` ke mahasiswa lewat tabel ini (fallback `id_feeder_riwayat` untuk data lama), sehingga KRS/nilai semua registrasi masuk ke satu mahasiswa.
+- Migration mengisi tabel dari `siakad_mahasiswa.id_feeder_riwayat` yang sudah ada. Registrasi lain terisi setelah sync mahasiswa dijalankan ulang.
 
 Migration `2026_11_25_110000_add_unique_id_feeder_identity_columns` (data dahulu, lalu indeks):
 1. `''` pada kolom identitas diubah menjadi NULL (NULL boleh berulang pada unique index).
