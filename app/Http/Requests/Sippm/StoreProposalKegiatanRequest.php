@@ -31,7 +31,7 @@ class StoreProposalKegiatanRequest extends FormRequest
             $merge['jenis_kegiatan'] = 'penelitian';
         }
 
-        foreach (['anggota', 'mitra', 'target_luaran', 'sumber_dana', 'mata_kuliah_integrasi'] as $arrayKey) {
+        foreach (['anggota', 'mitra', 'target_luaran', 'sumber_dana', 'mata_kuliah_integrasi', 'sdg_goals'] as $arrayKey) {
             $val = $this->input($arrayKey);
             if (is_string($val)) {
                 $decoded = json_decode($val, true);
@@ -61,6 +61,8 @@ class StoreProposalKegiatanRequest extends FormRequest
             'judul' => ['required', 'string', 'min:5'],
             'abstrak' => ['required', 'string', 'min:20'],
             'rumpun_ilmu' => [$isPenelitian ? 'required' : 'nullable', 'string', 'max:150'],
+            'sdg_goals' => ['nullable', 'array'],
+            'sdg_goals.*' => ['integer', 'min:1', 'max:17'],
             'target_tkt' => ['nullable', 'integer', 'min:1', 'max:9'],
             'anggaran_diajukan' => ['required', 'numeric', 'min:0'],
             'tgl_mulai' => ['nullable', 'date'],

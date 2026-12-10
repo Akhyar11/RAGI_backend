@@ -4,7 +4,7 @@ namespace App\Services\Sippm;
 
 use App\Models\Sippm\HkiDanBuku;
 use App\Models\Sippm\PublikasiIlmiah;
-use App\Services\Core\AuditLogService;
+use App\Services\AuditLogService;
 use App\Services\Storage\FileStorageService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
@@ -13,12 +13,18 @@ use Illuminate\Support\Facades\Log;
 class LuaranService
 {
     public function __construct(
-        protected ?FileStorageService $files = null
+        protected ?FileStorageService $files = null,
+        protected ?SdgClassifierService $sdgClassifier = null
     ) {}
 
     protected function files(): FileStorageService
     {
         return $this->files ?? app(FileStorageService::class);
+    }
+
+    protected function sdgClassifier(): SdgClassifierService
+    {
+        return $this->sdgClassifier ??= app(SdgClassifierService::class);
     }
 
     /**
@@ -35,6 +41,7 @@ class LuaranService
             'proposal.periode',
             'proposal.ketuaPegawai',
             'proposal.kontrak.laporan',
+            'verifier:id,name',
         ];
     }
 
@@ -43,6 +50,16 @@ class LuaranService
      */
     public function createPublikasi(array $data): PublikasiIlmiah
     {
+        $sdgGoals = $this->sdgClassifier()->normalizeGoals($data['sdg_goals'] ?? null);
+        if ($sdgGoals === []) {
+            $sdgGoals = $this->sdgClassifier()->classify(
+                $data['judul_artikel'] ?? null,
+                $data['nama_jurnal_prosiding'] ?? null,
+                $data['keterangan'] ?? null,
+                $data['publisher'] ?? null
+            );
+        }
+
         $publikasi = PublikasiIlmiah::create([
             'proposal_id' => $data['proposal_id'] ?? null,
             'pegawai_id' => $data['pegawai_id'],
@@ -62,7 +79,9 @@ class LuaranService
             'scopus_eid' => $data['scopus_eid'] ?? null,
             'sinta_article_id' => $data['sinta_article_id'] ?? null,
             'keterangan' => $data['keterangan'] ?? null,
+            'sdg_goals' => $sdgGoals,
             'is_verified_lppm' => false,
+            'status_verifikasi' => 'pending',
         ]);
 
         $this->recordAudit(
@@ -99,6 +118,10 @@ class LuaranService
             ],
             'sippm/luaran/publikasi'
         );
+
+        if (array_key_exists('sdg_goals', $data)) {
+            $data['sdg_goals'] = $this->sdgClassifier()->normalizeGoals($data['sdg_goals']);
+        }
 
         $publikasi->fill(array_merge($data, $fileData));
         $publikasi->save();
@@ -137,6 +160,16 @@ class LuaranService
      */
     public function createHkiDanBuku(array $data): HkiDanBuku
     {
+        $sdgGoals = $this->sdgClassifier()->normalizeGoals($data['sdg_goals'] ?? null);
+        if ($sdgGoals === []) {
+            $sdgGoals = $this->sdgClassifier()->classify(
+                $data['judul'] ?? null,
+                $data['jenis_luaran'] ?? null,
+                $data['penerbit_lembaga'] ?? null,
+                $data['keterangan'] ?? null
+            );
+        }
+
         $hkiDanBuku = HkiDanBuku::create([
             'proposal_id' => $data['proposal_id'] ?? null,
             'pegawai_id' => $data['pegawai_id'],
@@ -150,7 +183,9 @@ class LuaranService
             'file_laporan_path' => $data['file_laporan_path'] ?? null,
             'file_pendukung_path' => $data['file_pendukung_path'] ?? null,
             'keterangan' => $data['keterangan'] ?? null,
+            'sdg_goals' => $sdgGoals,
             'is_verified_lppm' => false,
+            'status_verifikasi' => 'pending',
         ]);
 
         $this->recordAudit(
@@ -188,6 +223,10 @@ class LuaranService
             'sippm/luaran/hki'
         );
 
+        if (array_key_exists('sdg_goals', $data)) {
+            $data['sdg_goals'] = $this->sdgClassifier()->normalizeGoals($data['sdg_goals']);
+        }
+
         $hkiDanBuku->fill(array_merge($data, $fileData));
         $hkiDanBuku->save();
 
@@ -221,41 +260,65 @@ class LuaranService
     }
 
     /**
-     * Verify publication output (LPPM Admin).
+     * Verify or reject publication output (LPPM Admin).
      */
-    public function verifyPublikasi(PublikasiIlmiah $publikasi): PublikasiIlmiah
-    {
+    public function verifyPublikasi(
+        PublikasiIlmiah $publikasi,
+        string $status = 'verified',
+        ?string $catatan = null,
+        ?int $verifierId = null
+    ): PublikasiIlmiah {
+        $normalizedStatus = $status === 'rejected' ? 'rejected' : 'verified';
         $oldValues = $publikasi->getOriginal();
-        $publikasi->update(['is_verified_lppm' => true]);
+
+        $publikasi->update([
+            'status_verifikasi' => $normalizedStatus,
+            'is_verified_lppm' => $normalizedStatus === 'verified',
+            'catatan_verifikasi' => $catatan !== null && trim($catatan) !== '' ? trim($catatan) : null,
+            'verified_by' => $verifierId,
+            'verified_at' => now(),
+        ]);
 
         $this->recordAudit(
-            'verify',
+            $normalizedStatus === 'verified' ? 'verify' : 'reject',
             $publikasi,
             $oldValues,
-            "Memverifikasi publikasi ilmiah ID: {$publikasi->id}",
+            ($normalizedStatus === 'verified' ? 'Menyetujui' : 'Menolak') . " publikasi ilmiah ID: {$publikasi->id}",
             $publikasi->getChanges()
         );
 
-        return $publikasi;
+        return $publikasi->fresh($this->detailRelations());
     }
 
     /**
-     * Verify HKI or Book output (LPPM Admin).
+     * Verify or reject HKI or Book output (LPPM Admin).
      */
-    public function verifyHkiDanBuku(HkiDanBuku $hkiDanBuku): HkiDanBuku
-    {
+    public function verifyHkiDanBuku(
+        HkiDanBuku $hkiDanBuku,
+        string $status = 'verified',
+        ?string $catatan = null,
+        ?int $verifierId = null
+    ): HkiDanBuku {
+        $normalizedStatus = $status === 'rejected' ? 'rejected' : 'verified';
         $oldValues = $hkiDanBuku->getOriginal();
-        $hkiDanBuku->update(['is_verified_lppm' => true]);
+
+        $hkiDanBuku->update([
+            'status_verifikasi' => $normalizedStatus,
+            'is_verified_lppm' => $normalizedStatus === 'verified',
+            'catatan_verifikasi' => $catatan !== null && trim($catatan) !== '' ? trim($catatan) : null,
+            'verified_by' => $verifierId,
+            'verified_at' => now(),
+        ]);
 
         $this->recordAudit(
-            'verify',
+            $normalizedStatus === 'verified' ? 'verify' : 'reject',
             $hkiDanBuku,
             $oldValues,
-            "Memverifikasi HKI / Buku ID: {$hkiDanBuku->id}",
+            ($normalizedStatus === 'verified' ? 'Menyetujui' : 'Menolak') . " HKI / Buku ID: {$hkiDanBuku->id}",
             $hkiDanBuku->getChanges()
         );
 
-        return $hkiDanBuku;
+        return $hkiDanBuku->fresh($this->detailRelations());
     }
 
     /**
@@ -304,16 +367,15 @@ class LuaranService
     ): void {
         try {
             AuditLogService::record(
-                action: $action,
                 module: 'sippm',
-                entityType: $model::class,
-                entityId: $model->getKey(),
+                action: $action,
+                tableName: $model->getTable(),
+                recordId: $model->getKey(),
                 oldValues: $oldValues,
-                newValues: $newValues,
-                description: $description
+                newValues: $newValues
             );
         } catch (\Throwable $e) {
-            Log::warning("Gagal mencatat audit log {$action} luaran: " . $e->getMessage());
+            Log::warning("Gagal mencatat audit log {$action} luaran ({$description}): " . $e->getMessage());
         }
     }
 }

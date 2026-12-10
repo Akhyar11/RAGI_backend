@@ -24,8 +24,15 @@ use Illuminate\Validation\ValidationException;
 
 class ProposalService
 {
-    public function __construct(private FileStorageService $files)
+    public function __construct(
+        private FileStorageService $files,
+        private ?SdgClassifierService $sdgClassifier = null
+    ) {
+    }
+
+    private function sdgClassifier(): SdgClassifierService
     {
+        return $this->sdgClassifier ??= app(SdgClassifierService::class);
     }
 
     public function isLppmAdmin(User $user): bool
@@ -187,6 +194,9 @@ class ProposalService
         if (! empty($filters['program_studi_id'])) {
             $query->where('program_studi_id', (int) $filters['program_studi_id']);
         }
+        if (! empty($filters['sdg_goal'])) {
+            $query->whereJsonContains('sdg_goals', (int) $filters['sdg_goal']);
+        }
 
         $allowedSort = ['created_at', 'judul', 'anggaran_diajukan', 'status', 'jenis_kegiatan', 'tgl_mulai', 'id'];
         $requestedSort = $filters['sort_by'] ?? $filters['orderBy'] ?? 'created_at';
@@ -228,6 +238,16 @@ class ProposalService
                 ? $data['status']
                 : 'draft';
 
+            $sdgGoals = $this->sdgClassifier()->normalizeGoals($data['sdg_goals'] ?? null);
+            if ($sdgGoals === []) {
+                $sdgGoals = $this->sdgClassifier()->classify(
+                    $data['judul'] ?? null,
+                    $data['abstrak'] ?? null,
+                    $data['rumpun_ilmu'] ?? null,
+                    $data['jenis_kegiatan'] ?? 'penelitian'
+                );
+            }
+
             $proposal = ProposalKegiatan::create([
                 'periode_id' => (int) $data['periode_id'],
                 'skema_id' => ! empty($data['skema_id']) ? (int) $data['skema_id'] : null,
@@ -240,6 +260,7 @@ class ProposalService
                 'judul' => $data['judul'],
                 'abstrak' => $data['abstrak'],
                 'rumpun_ilmu' => $data['rumpun_ilmu'] ?? null,
+                'sdg_goals' => $sdgGoals,
                 'target_tkt' => $data['target_tkt'] ?? 1,
                 'anggaran_diajukan' => $data['anggaran_diajukan'],
                 'tgl_mulai' => $data['tgl_mulai'] ?? null,
@@ -298,7 +319,7 @@ class ProposalService
             $scalarFields = [
                 'periode_id', 'skema_id', 'ketua_pegawai_id', 'program_studi_id',
                 'mitra_kerjasama_id', 'mata_kuliah_id', 'jenis_kegiatan', 'judul',
-                'abstrak', 'rumpun_ilmu', 'target_tkt', 'anggaran_diajukan',
+                'abstrak', 'rumpun_ilmu', 'sdg_goals', 'target_tkt', 'anggaran_diajukan',
                 'anggaran_disetujui', 'tgl_mulai', 'tgl_selesai',
                 'tempat_pengabdian', 'alamat_pengabdian', 'provinsi',
                 'kabupaten_kota', 'kecamatan', 'kelurahan_desa', 'status',
@@ -307,7 +328,9 @@ class ProposalService
             $updatePayload = [];
             foreach ($scalarFields as $field) {
                 if (array_key_exists($field, $data)) {
-                    $updatePayload[$field] = $data[$field];
+                    $updatePayload[$field] = $field === 'sdg_goals'
+                        ? $this->sdgClassifier()->normalizeGoals($data[$field])
+                        : $data[$field];
                 }
             }
 

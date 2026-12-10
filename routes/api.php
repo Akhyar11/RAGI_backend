@@ -667,6 +667,8 @@ Route::middleware('auth:api')->prefix('sippm')->group(function () {
     Route::post('kontrak/{id}/laporan', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'submitLaporan']);
 
     // Portofolio Luaran (Publikasi & HKI)
+    Route::get('luaran/sdg-options', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'sdgOptions']);
+    Route::post('luaran/classify-sdgs', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'classifySdgs']);
     Route::get('luaran/proposal-options', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'proposalOptions']);
     Route::get('luaran/publikasi', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'indexPublikasi']);
     Route::post('luaran/publikasi', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'storePublikasi']);

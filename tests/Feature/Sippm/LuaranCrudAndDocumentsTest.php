@@ -270,4 +270,94 @@ class LuaranCrudAndDocumentsTest extends TestCase
 
         $this->assertSoftDeleted('sippm_hki_dan_buku', ['id' => $hki->id]);
     }
+
+    public function test_sdg_auto_classification_manual_override_and_verification_approve_reject_workflow(): void
+    {
+        // 1. Referensi SDG 1-17
+        $this->actingAs($this->ownerUser, 'api')
+            ->getJson('/api/sippm/luaran/sdg-options')
+            ->assertOk()
+            ->assertJsonCount(17, 'data');
+
+        // 2. Klasifikasi otomatis awal saat membuat publikasi bertema kesehatan/rekam medis
+        $createRes = $this->actingAs($this->ownerUser, 'api')
+            ->postJson('/api/sippm/luaran/publikasi', [
+                'pegawai_id' => $this->ownerPegawai->id,
+                'judul_artikel' => 'Analisis Kelengkapan Rekam Medis Pasien di Rumah Sakit',
+                'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
+                'nama_jurnal_prosiding' => 'Jurnal Kesehatan Masyarakat',
+                'indexing' => 'sinta_2',
+                'volume_issue_tahun' => 'Vol. 10 (2026)',
+            ]);
+
+        $createRes->assertStatus(201)
+            ->assertJsonPath('data.status_verifikasi', 'pending')
+            ->assertJsonPath('data.is_verified_lppm', false);
+
+        $pubId = (int) $createRes->json('data.id');
+        $autoSdgs = $createRes->json('data.sdg_goals');
+        $this->assertIsArray($autoSdgs);
+        $this->assertContains(3, $autoSdgs);
+
+        // 3. Penolakan verifikasi oleh Admin LPPM dengan catatan
+        $rejectRes = $this->actingAs($this->adminLppm, 'api')
+            ->postJson("/api/sippm/luaran/publikasi/{$pubId}/verify", [
+                'status' => 'rejected',
+                'catatan_verifikasi' => 'Mohon lampirkan berkas artikel dan periksa nomor DOI.',
+            ]);
+
+        $rejectRes->assertOk()
+            ->assertJsonPath('data.status_verifikasi', 'rejected')
+            ->assertJsonPath('data.is_verified_lppm', false)
+            ->assertJsonPath('data.catatan_verifikasi', 'Mohon lampirkan berkas artikel dan periksa nomor DOI.');
+
+        // Filter status rejected & filter sdg_goal=3 bekerja
+        $this->actingAs($this->adminLppm, 'api')
+            ->getJson('/api/sippm/luaran/publikasi?status_verifikasi=rejected&sdg_goal=3')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $pubId]);
+
+        // 4. Pemilik memperbaiki data sekaligus mengubah pilihan SDG secara manual
+        $updateRes = $this->actingAs($this->ownerUser, 'api')
+            ->post("/api/sippm/luaran/publikasi/{$pubId}", [
+                'judul_artikel' => 'Analisis Kelengkapan Rekam Medis Pasien di Rumah Sakit (Revisi)',
+                'nama_jurnal_prosiding' => 'Jurnal Kesehatan Masyarakat',
+                'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
+                'indexing' => 'sinta_2',
+                'volume_issue_tahun' => 'Vol. 10 (2026)',
+                'sdg_goals' => json_encode([3, 9]),
+            ], ['Accept' => 'application/json']);
+
+        $updateRes->assertOk()
+            ->assertJsonPath('data.sdg_goals', [3, 9]);
+
+        // 5. Persetujuan HKI oleh Admin LPPM + backfill endpoint
+        $hki = HkiDanBuku::create([
+            'pegawai_id' => $this->ownerPegawai->id,
+            'jenis_luaran' => 'hak_cipta',
+            'judul' => 'Aplikasi Pembelajaran Vokasi Mahasiswa berbasis Web',
+            'nomor_pencatatan_isbn' => 'EC00202699911',
+            'penerbit_lembaga' => 'DJKI',
+            'tgl_terbit_catat' => '2026-07-01',
+            'sumber_sinkronisasi' => 'sister',
+        ]);
+
+        $this->actingAs($this->adminLppm, 'api')
+            ->postJson('/api/sippm/luaran/classify-sdgs')
+            ->assertOk();
+
+        $hki->refresh();
+        $this->assertNotEmpty($hki->sdg_goals);
+        $this->assertContains(4, $hki->sdg_goals);
+
+        $verifyHki = $this->actingAs($this->adminLppm, 'api')
+            ->postJson("/api/sippm/luaran/hki/{$hki->id}/verify", [
+                'status' => 'verified',
+                'catatan_verifikasi' => 'Dokumen dan sertifikat lengkap.',
+            ]);
+
+        $verifyHki->assertOk()
+            ->assertJsonPath('data.status_verifikasi', 'verified')
+            ->assertJsonPath('data.is_verified_lppm', true);
+    }
 }

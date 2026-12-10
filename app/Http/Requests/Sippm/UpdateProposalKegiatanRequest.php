@@ -28,7 +28,7 @@ class UpdateProposalKegiatanRequest extends FormRequest
             $merge['anggaran_disetujui'] = $this->input('dana_disetujui');
         }
 
-        foreach (['anggota', 'mitra', 'target_luaran', 'sumber_dana', 'mata_kuliah_integrasi'] as $arrayKey) {
+        foreach (['anggota', 'mitra', 'target_luaran', 'sumber_dana', 'mata_kuliah_integrasi', 'sdg_goals'] as $arrayKey) {
             $val = $this->input($arrayKey);
             if (is_string($val)) {
                 $decoded = json_decode($val, true);
@@ -56,6 +56,8 @@ class UpdateProposalKegiatanRequest extends FormRequest
             'judul' => ['sometimes', 'string', 'min:5'],
             'abstrak' => ['sometimes', 'string', 'min:20'],
             'rumpun_ilmu' => ['nullable', 'string', 'max:150'],
+            'sdg_goals' => ['nullable', 'array'],
+            'sdg_goals.*' => ['integer', 'min:1', 'max:17'],
             'target_tkt' => ['nullable', 'integer', 'min:1', 'max:9'],
             'anggaran_diajukan' => ['sometimes', 'numeric', 'min:0'],
             'anggaran_disetujui' => ['nullable', 'numeric', 'min:0'],

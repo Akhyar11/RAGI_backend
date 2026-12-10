@@ -3,6 +3,7 @@
 namespace App\Models\Sippm;
 
 use App\Models\Simpeg\Pegawai;
+use App\Models\User;
 use App\Services\Storage\FileStorageService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -38,7 +39,12 @@ class PublikasiIlmiah extends Model
         'file_laporan_path',
         'file_pendukung_path',
         'keterangan',
+        'sdg_goals',
         'is_verified_lppm',
+        'status_verifikasi',
+        'catatan_verifikasi',
+        'verified_by',
+        'verified_at',
         'scopus_eid',
         'sinta_article_id',
         'sister_id',
@@ -49,7 +55,9 @@ class PublikasiIlmiah extends Model
     ];
 
     protected $casts = [
+        'sdg_goals' => 'array',
         'is_verified_lppm' => 'boolean',
+        'verified_at' => 'datetime:Y-m-d H:i:s',
         'citation_count' => 'integer',
         'synced_at' => 'datetime:Y-m-d H:i:s',
     ];
@@ -101,5 +109,10 @@ class PublikasiIlmiah extends Model
     public function pegawai()
     {
         return $this->belongsTo(Pegawai::class, 'pegawai_id');
+    }
+
+    public function verifier()
+    {
+        return $this->belongsTo(User::class, 'verified_by');
     }
 }

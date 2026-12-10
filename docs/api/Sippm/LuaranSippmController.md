@@ -4,12 +4,14 @@
 > **Base URL**: `/api/sippm/luaran`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-11-11  
-> **Diperbarui**: 2026-12-09
+> **Diperbarui**: 2026-12-10
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
+| GET | `/api/sippm/luaran/sdg-options` | Mengambil daftar referensi 17 Tujuan Pembangunan Berkelanjutan (SDGs) | ✅ Bearer (`sippm.luaran.read`) |
+| POST | `/api/sippm/luaran/classify-sdgs` | Menjalankan klasifikasi otomatis awal SDGs (1–17) untuk data yang belum terpetakan | ✅ Bearer (`sippm.luaran.verify`) |
 | GET | `/api/sippm/luaran/proposal-options` | Mengambil daftar proposal kegiatan yang dapat ditautkan ke luaran (untuk dropdown `<AsyncSelect />`) | ✅ Bearer (`sippm.luaran.read`) |
 | GET | `/api/sippm/luaran/publikasi` | Mengambil daftar publikasi ilmiah (ter-scope per pengguna untuk non-admin; support `search`, `indexing`, `sort_by`, `sort_order`, `per_page`) | ✅ Bearer (`sippm.luaran.read`) |
 | POST | `/api/sippm/luaran/publikasi` | Mendaftarkan artikel publikasi ilmiah baru (non-admin dibatasi untuk `pegawai_id` miliknya) | ✅ Bearer (`sippm.luaran.create`) |
@@ -51,7 +53,8 @@
 | `indexing` | string | ❌ | — | Filter indeksasi publikasi (`scopus_q1`–`scopus_q4`, `wos`, `sinta_1`–`sinta_6`, `lainnya`) |
 | `jenis_publikasi` | string | ❌ | — | Filter jenis publikasi (`jurnal_internasional_bereputasi`, `jurnal_nasional_terakreditasi`, `prosiding_internasional`, `prosiding_nasional`, `jurnal_non_akreditasi`) |
 | `sumber_sinkronisasi` | string | ❌ | — | Filter asal data (`manual`, `sister`, `scopus`, `sinta`, `doi`) |
-| `is_verified_lppm` | string/bool | ❌ | — | Filter status verifikasi LPPM (`verified`/`true` atau `pending`/`false`) |
+| `is_verified_lppm` / `status_verifikasi` | string/bool | ❌ | — | Filter status verifikasi LPPM (`verified`/`true`, `pending`/`false`, atau `rejected`) |
+| `sdg_goal` | integer | ❌ | — | Filter nomor SDGs (`1`–`17`) |
 | `tahun` | string | ❌ | — | Filter tahun terbit (cocok dengan `volume_issue_tahun` atau tahun input) |
 | `sort_by` | string | ❌ | `created_at` | Kolom pengurutan yang diizinkan: `id`, `judul_artikel`, `nama_jurnal_prosiding`, `indexing`, `jenis_publikasi`, `is_verified_lppm`, `created_at`, `synced_at` |
 | `sort_order` | string | ❌ | `desc` | Arah urutan (`asc` / `desc`) |
@@ -1041,6 +1044,7 @@
 | `citation_count` | integer | ❌ | `nullable|integer|min:0` | Jumlah sitasi |
 | `scopus_eid` / `sinta_article_id` | string | ❌ | `nullable|string|max:100` | ID eksternal Scopus / SINTA |
 | `keterangan` | string | ❌ | `nullable|string` | Catatan tambahan |
+| `sdg_goals` | integer[] / JSON | ❌ | `nullable|array` | Daftar nomor SDG (`1`–`17`); otomatis diklasifikasikan pada data baru bila kosong |
 | `file_artikel` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Naskah/bukti artikel (maks 10MB) |
 | `file_proposal` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Dokumen proposal terkait (maks 10MB) |
 | `file_laporan` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Dokumen laporan kegiatan terkait (maks 10MB) |
@@ -1133,6 +1137,7 @@
 | `proposal_id` | integer | ❌ | `nullable|exists:sippm_proposal_kegiatan,id` | ID proposal tertaut |
 | `pegawai_id` | integer | ❌ | `nullable|exists:simpeg_pegawai,id` | Hanya Admin LPPM yang dapat mengubah kepemilikan |
 | `keterangan` | string | ❌ | `nullable|string` | Catatan tambahan |
+| `sdg_goals` | integer[] / JSON | ❌ | `nullable|array` | Daftar nomor SDG (`1`–`17`); otomatis diklasifikasikan pada data baru bila kosong |
 | `file_sertifikat_buku` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Berkas sertifikat HKI / buku (maks 10MB) |
 | `file_proposal` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Dokumen proposal terkait (maks 10MB) |
 | `file_laporan` | file | ❌ | `nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240` | Dokumen laporan kegiatan terkait (maks 10MB) |
@@ -1172,3 +1177,94 @@
 ### Response Error
 
 * **401 Unauthorized**, **403 Forbidden**, **404 Not Found**
+
+---
+
+## 17. GET /api/sippm/luaran/sdg-options
+
+> Mengambil katalog 17 Tujuan Pembangunan Berkelanjutan (SDGs) untuk pilihan form & filter.
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Daftar referensi SDGs berhasil diambil.",
+  "data": [
+    {
+      "id": 3,
+      "number": 3,
+      "code": "SDG 3",
+      "name": "Kehidupan Sehat dan Sejahtera",
+      "name_en": "Good Health and Well-Being",
+      "color": "#4c9f38"
+    }
+  ]
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**, **403 Forbidden**
+
+---
+
+## 18. POST /api/sippm/luaran/classify-sdgs
+
+> Menjalankan klasifikasi otomatis awal SDGs pada seluruh Proposal, Publikasi Ilmiah, dan HKI/Paten yang belum memiliki `sdg_goals`.
+
+### Request Body
+
+| Field | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `force` | boolean | ❌ | `false` | Set `true` untuk menghitung ulang semua record |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Klasifikasi otomatis SDGs selesai: 5 proposal, 12 publikasi, 4 HKI/buku diperbarui.",
+  "data": {
+    "proposal_updated": 5,
+    "publikasi_updated": 12,
+    "hki_updated": 4
+  }
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**, **403 Forbidden**
+
+---
+
+## 19. POST /api/sippm/luaran/publikasi/{id}/verify & /hki/{id}/verify
+
+> Menyetujui (`verified`) atau menolak (`rejected`) verifikasi luaran Publikasi Ilmiah / HKI oleh Admin LPPM beserta catatan opsional.
+
+### Request Body
+
+| Field | Type | Required | Validasi | Deskripsi |
+|---|---|---|---|---|
+| `status` | string | ❌ | `in:verified,rejected` | Default `verified` |
+| `catatan_verifikasi` | string | ❌ | `nullable|string|max:1000` | Alasan penolakan atau catatan verifikasi LPPM |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Publikasi ilmiah telah ditolak. Pemilik data atau admin masih dapat memperbaiki maupun menghapus data ini.",
+  "data": {
+    "id": 1,
+    "is_verified_lppm": false,
+    "status_verifikasi": "rejected",
+    "catatan_verifikasi": "Mohon lengkapi berkas naskah dan tautan DOI."
+  }
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**, **403 Forbidden**, **404 Not Found**, **422 Unprocessable Entity**
