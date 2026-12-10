@@ -1818,6 +1818,11 @@ class PerkuliahanController extends Controller
             ? app(\App\Services\Storage\FileStorageService::class)->dataUri($kop->file_path, null, true)
             : null;
 
+        // Buang ruang putih di sekeliling kop agar proporsional terhadap lebar tabel.
+        if ($image) {
+            $image = \App\Support\ImageWhitespaceTrimmer::trimDataUri($image);
+        }
+
         $wide = false;
         if ($image && str_contains($image, ',')) {
             $size = @getimagesizefromstring((string) base64_decode(substr($image, strpos($image, ',') + 1), true));

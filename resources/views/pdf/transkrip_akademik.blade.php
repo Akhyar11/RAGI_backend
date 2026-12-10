@@ -12,10 +12,11 @@
     .kop .info { font-size: 8.5px; line-height: 1.35; }
     h1 { font-size: 15px; text-align: center; font-weight: normal; text-decoration: underline; margin: 18px 0 10px; text-transform: uppercase; }
     table { width: 100%; border-collapse: collapse; }
-    .prodi { width: 60%; margin-left: 40%; margin-bottom: 14px; }
-    .prodi td { padding: 1px 3px; vertical-align: top; }
-    .prodi td.k { text-align: right; width: 48%; }
-    .prodi td.t { width: 3%; }
+    .prodi { width: 100%; margin: 0 0 16px 0; }
+    .prodi td { padding: 2px 4px; vertical-align: top; }
+    .prodi td.k { text-align: right; width: 49%; }
+    .prodi td.t { width: 2%; text-align: center; }
+    .prodi td.v { text-align: left; }
     .ident { margin-bottom: 8px; }
     .ident td { padding: 1px 3px; vertical-align: top; font-size: 8px; }
     .en { font-style: italic; }
@@ -61,8 +62,8 @@
     <h1>Transkrip Nilai Online</h1>
 
     <table class="prodi">
-        <tr><td class="k">Program Studi<br><span class="en">Study Program</span></td><td class="t">:</td><td>{{ $mahasiswa->programStudi?->nama ?? '-' }}</td></tr>
-        <tr><td class="k">Jenjang Pendidikan / <span class="en">Level of Education</span></td><td class="t">:</td><td>{{ $mahasiswa->programStudi?->jenjang ?? '-' }}</td></tr>
+        <tr><td class="k">Program Studi<br><span class="en">Study Program</span></td><td class="t">:</td><td class="v">{{ $mahasiswa->programStudi?->nama ?? '-' }}</td></tr>
+        <tr><td class="k">Jenjang Pendidikan<br><span class="en">Level of Education</span></td><td class="t">:</td><td class="v">{{ $mahasiswa->programStudi?->jenjang ?? '-' }}</td></tr>
     </table>
 
     <table class="ident">
