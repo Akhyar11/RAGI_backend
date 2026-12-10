@@ -49,3 +49,6 @@ Route::get('/privacy-policy', function () {
 Route::get('/kebijakan-privasi', function () {
     return view('privacy-policy');
 })->name('privacy.policy.id');
+
+Route::view('/privacy-policy/myinu-student', 'privacy-policy-myinu-student')
+    ->name('privacy-policy.myinu-student');
