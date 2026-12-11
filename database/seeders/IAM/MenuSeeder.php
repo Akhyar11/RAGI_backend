@@ -498,8 +498,7 @@ $menus = \App\Support\MenuCatalog::definitions();
                 '#luaran_sippm',
                 '/sippm/luaran/publikasi',
                 '/sippm/luaran/hki',
-                '#reviewer_sippm',
-                '/sippm/prodi',
+                '/sippm/iku5-standards',
             ])
             ->pluck('id')
             ->toArray();

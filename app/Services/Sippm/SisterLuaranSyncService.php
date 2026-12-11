@@ -450,6 +450,7 @@ class SisterLuaranSyncService
                 'nama_jurnal_prosiding' => $nextJournalName,
                 'indexing' => $nextIndexing,
                 'volume_issue_tahun' => $payload['volume_issue_tahun'],
+                'tgl_terbit' => $payload['tgl_terbit'] ?? $existing->tgl_terbit,
                 'doi' => $payload['doi'] ?: $existing->doi,
                 'url_artikel' => $payload['url_artikel'] ?: $existing->url_artikel,
                 'publisher' => $payload['publisher'] ?: $existing->publisher,
@@ -566,6 +567,12 @@ class SisterLuaranSyncService
 
         $tanggalRaw = trim((string) ($src['tanggal'] ?? ''));
         $year = preg_match('/^(\d{4})/', $tanggalRaw, $m) ? $m[1] : date('Y');
+        $tglTerbit = match (true) {
+            preg_match('/^(\d{4}-\d{2}-\d{2})/', $tanggalRaw, $dm) === 1 => $dm[1],
+            preg_match('/^(\d{4}-\d{2})$/', $tanggalRaw, $dm) === 1 => $dm[1] . '-01',
+            preg_match('/^(\d{4})$/', $tanggalRaw, $dm) === 1 => $dm[1] . '-01-01',
+            default => null,
+        };
 
         $parts = [];
         if (! empty($src['volume'])) {
@@ -598,6 +605,7 @@ class SisterLuaranSyncService
             'nama_jurnal_prosiding' => Str::limit($namaJurnal, 255, ''),
             'indexing' => $indexing,
             'volume_issue_tahun' => Str::limit($volumeIssueTahun, 100, ''),
+            'tgl_terbit' => $tglTerbit,
             'doi' => $doi,
             'url_artikel' => $tautan,
             'publisher' => $publisher,

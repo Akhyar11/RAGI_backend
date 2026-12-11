@@ -32,6 +32,7 @@ class PublikasiIlmiah extends Model
         'nama_jurnal_prosiding',
         'indexing',
         'volume_issue_tahun',
+        'tgl_terbit',
         'doi',
         'url_artikel',
         'file_artikel',
@@ -56,6 +57,7 @@ class PublikasiIlmiah extends Model
 
     protected $casts = [
         'sdg_goals' => 'array',
+        'tgl_terbit' => 'date:Y-m-d',
         'is_verified_lppm' => 'boolean',
         'verified_at' => 'datetime:Y-m-d H:i:s',
         'citation_count' => 'integer',

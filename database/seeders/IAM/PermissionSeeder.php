@@ -597,8 +597,10 @@ class PermissionSeeder extends Seeder
                 'sippm.proposal.read', 'sippm.proposal.create', 'sippm.proposal.update', 'sippm.proposal.delete', 'sippm.proposal.submit',
                 'sippm.proposal.finalize', 'sippm.proposal.assign_reviewer',
                 'sippm.reviewer.read', 'sippm.reviewer.evaluate',
-                'sippm.periode.read', 'sippm.skema.read', 'sippm.rubrik.read', 'sippm.master.read',
-                'sippm.luaran.read', 'sippm.kontrak.read', 'sippm.pengumuman.read',
+                'sippm.periode.read', 'sippm.skema.read', 'sippm.rubrik.read',
+                'sippm.luaran.read', 'sippm.luaran.create',
+                'sippm.iku5.read',
+                'sippm.kontrak.read', 'sippm.pengumuman.read',
             ];
             $perms = Permission::whereIn('slug', $prodiSippmSlugs)->get();
             foreach ($perms as $p) {

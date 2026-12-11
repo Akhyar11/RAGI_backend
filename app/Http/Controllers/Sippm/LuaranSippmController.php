@@ -76,6 +76,7 @@ class LuaranSippmController extends Controller
             'nama_jurnal_prosiding' => 'required|string',
             'indexing' => 'nullable|string',
             'volume_issue_tahun' => 'nullable|string',
+            'tgl_terbit' => 'nullable|date',
             'doi' => 'nullable|string',
             'url_artikel' => 'nullable|string',
             'scopus_eid' => 'nullable|string',
@@ -129,17 +130,10 @@ class LuaranSippmController extends Controller
             }
         }
 
-        $statusParam = $request->input('status_verifikasi', $request->input('is_verified_lppm'));
-        if ($statusParam !== null && $statusParam !== '' && $statusParam !== 'all') {
-            $val = strtolower((string) $statusParam);
-            if (in_array($val, ['verified', 'true', '1'], true)) {
-                $query->where('status_verifikasi', 'verified');
-            } elseif (in_array($val, ['rejected', 'ditolak'], true)) {
-                $query->where('status_verifikasi', 'rejected');
-            } elseif (in_array($val, ['pending', 'unverified', 'false', '0'], true)) {
-                $query->where('status_verifikasi', 'pending');
-            }
-        }
+        $this->applyLuaranVerificationStatusFilter(
+            $query,
+            $request->input('status_verifikasi', $request->input('is_verified_lppm'))
+        );
 
         if ($request->filled('sdg_goal') && $request->input('sdg_goal') !== 'all') {
             $sdgGoal = (int) $request->input('sdg_goal');
@@ -220,6 +214,7 @@ class LuaranSippmController extends Controller
             'nama_jurnal_prosiding' => 'required|string|max:255',
             'indexing' => 'nullable|in:scopus_q1,scopus_q2,scopus_q3,scopus_q4,sinta_1,sinta_2,sinta_3,sinta_4,sinta_5,sinta_6,wos,lainnya',
             'volume_issue_tahun' => 'required|string|max:100',
+            'tgl_terbit' => 'nullable|date',
             'doi' => 'nullable|string|max:150',
             'url_artikel' => 'nullable|string|max:255',
             'file_artikel' => 'nullable|string|max:255',
@@ -284,6 +279,7 @@ class LuaranSippmController extends Controller
             'nama_jurnal_prosiding' => 'required|string|max:255',
             'indexing' => 'nullable|in:scopus_q1,scopus_q2,scopus_q3,scopus_q4,sinta_1,sinta_2,sinta_3,sinta_4,sinta_5,sinta_6,wos,lainnya',
             'volume_issue_tahun' => 'required|string|max:100',
+            'tgl_terbit' => 'nullable|date',
             'doi' => 'nullable|string|max:150',
             'url_artikel' => 'nullable|string|max:255',
             'publisher' => 'nullable|string|max:255',
@@ -375,17 +371,10 @@ class LuaranSippmController extends Controller
             }
         }
 
-        $statusParam = $request->input('status_verifikasi', $request->input('is_verified_lppm'));
-        if ($statusParam !== null && $statusParam !== '' && $statusParam !== 'all') {
-            $val = strtolower((string) $statusParam);
-            if (in_array($val, ['verified', 'true', '1'], true)) {
-                $query->where('status_verifikasi', 'verified');
-            } elseif (in_array($val, ['rejected', 'ditolak'], true)) {
-                $query->where('status_verifikasi', 'rejected');
-            } elseif (in_array($val, ['pending', 'unverified', 'false', '0'], true)) {
-                $query->where('status_verifikasi', 'pending');
-            }
-        }
+        $this->applyLuaranVerificationStatusFilter(
+            $query,
+            $request->input('status_verifikasi', $request->input('is_verified_lppm'))
+        );
 
         if ($request->filled('sdg_goal') && $request->input('sdg_goal') !== 'all') {
             $sdgGoal = (int) $request->input('sdg_goal');
@@ -920,6 +909,33 @@ class LuaranSippmController extends Controller
             'message' => 'Progres sinkronisasi SISTER berhasil diambil.',
             'data' => $progress,
         ]);
+    }
+
+    private function applyLuaranVerificationStatusFilter(Builder $query, mixed $statusParam): void
+    {
+        if ($statusParam === null || $statusParam === '' || $statusParam === 'all') {
+            return;
+        }
+
+        $val = strtolower((string) $statusParam);
+        if (in_array($val, ['verified', 'true', '1'], true)) {
+            $query->where(function (Builder $q) {
+                $q->where('status_verifikasi', 'verified')
+                    ->orWhere(function (Builder $sub) {
+                        $sub->where('is_verified_lppm', true)
+                            ->where(function (Builder $s) {
+                                $s->whereNull('status_verifikasi')->orWhere('status_verifikasi', '!=', 'rejected');
+                            });
+                    });
+            });
+        } elseif (in_array($val, ['rejected', 'ditolak'], true)) {
+            $query->where('status_verifikasi', 'rejected');
+        } elseif (in_array($val, ['pending', 'unverified', 'false', '0'], true)) {
+            $query->where('status_verifikasi', 'pending')
+                ->where(function (Builder $q) {
+                    $q->where('is_verified_lppm', false)->orWhereNull('is_verified_lppm');
+                });
+        }
     }
 
     private function applyLuaranUserScope(Builder $query, User $user): void

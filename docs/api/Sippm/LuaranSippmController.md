@@ -1036,6 +1036,7 @@
 | `jenis_publikasi` | string | ✅ | `in:jurnal_internasional_bereputasi,jurnal_nasional_terakreditasi,prosiding_internasional,prosiding_nasional,jurnal_non_akreditasi` | Jenis publikasi |
 | `indexing` | string | ❌ | `nullable|in:scopus_q1..q4,sinta_1..6,wos,lainnya` | Kategori indeksasi |
 | `volume_issue_tahun` | string | ✅ | `required|string|max:100` | Volume, issue, tahun terbit |
+| `tgl_terbit` | date | ❌ | `nullable|date` | Tanggal terbit akurat (`YYYY-MM-DD`) untuk pemetaan Periode Akademik IKU 5 |
 | `proposal_id` | integer | ❌ | `nullable|exists:sippm_proposal_kegiatan,id` | ID proposal tertaut |
 | `pegawai_id` | integer | ❌ | `nullable|exists:simpeg_pegawai,id` | Hanya Admin LPPM yang dapat mengubah kepemilikan |
 | `doi` | string | ❌ | `nullable|string|max:150` | Nomor DOI |

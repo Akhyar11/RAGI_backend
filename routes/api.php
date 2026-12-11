@@ -588,10 +588,25 @@ Route::middleware('auth:api')->prefix('sippm')->group(function () {
     Route::put('periode/{id}', [App\Http\Controllers\Sippm\MasterSippmController::class, 'updatePeriode']);
     Route::delete('periode/{id}', [App\Http\Controllers\Sippm\MasterSippmController::class, 'destroyPeriode']);
     Route::apiResource('rubrik', App\Http\Controllers\Sippm\RubrikIndikatorController::class);
+    Route::get('iku5-bundles', [App\Http\Controllers\Sippm\StandarIku5ProdiController::class, 'indexBundles']);
+    Route::post('iku5-bundles', [App\Http\Controllers\Sippm\StandarIku5ProdiController::class, 'storeBundle']);
+    Route::get('iku5-bundles/{id}', [App\Http\Controllers\Sippm\StandarIku5ProdiController::class, 'showBundle'])->whereNumber('id');
+    Route::put('iku5-bundles/{id}', [App\Http\Controllers\Sippm\StandarIku5ProdiController::class, 'updateBundle'])->whereNumber('id');
+    Route::delete('iku5-bundles/{id}', [App\Http\Controllers\Sippm\StandarIku5ProdiController::class, 'destroyBundle'])->whereNumber('id');
+    Route::post('iku5-bundles/{id}/sync-prodi', [App\Http\Controllers\Sippm\StandarIku5ProdiController::class, 'syncBundleProdis'])->whereNumber('id');
+    Route::post('iku5-bundles/{id}/publish', [App\Http\Controllers\Sippm\StandarIku5ProdiController::class, 'publishBundle'])->whereNumber('id');
+    Route::post('iku5-bundles/{id}/unpublish', [App\Http\Controllers\Sippm\StandarIku5ProdiController::class, 'unpublishBundle'])->whereNumber('id');
     Route::apiResource('iku5-standards', App\Http\Controllers\Sippm\StandarIku5ProdiController::class);
+    Route::get('iku5-monitoring', [App\Http\Controllers\Sippm\StandarIku5ProdiController::class, 'monitoring']);
+    Route::get('iku5-monitoring/{programStudiId}', [App\Http\Controllers\Sippm\StandarIku5ProdiController::class, 'monitoringShow'])->whereNumber('programStudiId');
 
-    // Master Referensi SIPPM (Admin Prodi, Mitra, Luaran, Sumber Dana, Template Dokumen)
+    // Master Referensi SIPPM (Admin Prodi, Periode Akademik, Mitra, Luaran, Sumber Dana, Template Dokumen)
     Route::prefix('master')->group(function () {
+        Route::get('periode-akademik', [App\Http\Controllers\Sippm\SippmPeriodeAkademikController::class, 'index']);
+        Route::post('periode-akademik', [App\Http\Controllers\Sippm\SippmPeriodeAkademikController::class, 'store']);
+        Route::put('periode-akademik/{id}', [App\Http\Controllers\Sippm\SippmPeriodeAkademikController::class, 'update'])->whereNumber('id');
+        Route::delete('periode-akademik/{id}', [App\Http\Controllers\Sippm\SippmPeriodeAkademikController::class, 'destroy'])->whereNumber('id');
+
         Route::get('admin-prodi', [App\Http\Controllers\Sippm\SippmAdminProdiController::class, 'index']);
         Route::get('admin-prodi/eligible-users', [App\Http\Controllers\Sippm\SippmAdminProdiController::class, 'eligibleUsers']);
         Route::post('admin-prodi', [App\Http\Controllers\Sippm\SippmAdminProdiController::class, 'store']);

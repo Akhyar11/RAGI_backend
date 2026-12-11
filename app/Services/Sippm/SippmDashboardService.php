@@ -15,8 +15,11 @@ use Illuminate\Support\Collection;
 
 class SippmDashboardService
 {
-    public function __construct(private ProposalService $proposalService)
-    {
+    public function __construct(
+        private ProposalService $proposalService,
+        private ?StandarIku5ProdiService $standarIku5Service = null,
+    ) {
+        $this->standarIku5Service ??= app(StandarIku5ProdiService::class);
     }
 
     /**
@@ -204,6 +207,7 @@ class SippmDashboardService
                 'dosen_nama' => $pub->pegawai?->nama_lengkap ?? '-',
                 'sumber_sinkronisasi' => $pub->sumber_sinkronisasi,
             ])->values()->all(),
+            'iku5_overview' => $this->standarIku5Service->getDashboardIku5Overview($user, $selectedYear),
         ];
     }
 

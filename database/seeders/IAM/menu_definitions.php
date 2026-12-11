@@ -183,21 +183,11 @@ return [
         ]
     ],
     [
-        'name' => 'LAPORAN PRODI',
-        'url' => '#reviewer_sippm',
-        'icon' => 'FaUsers',
-        'module' => 'sippm',
-        'order_index' => 4,
-        'children' => [
-            ['name' => 'Laporan Prodi', 'url' => '/sippm/prodi', 'icon' => 'FaBuilding', 'module' => 'sippm', 'order_index' => 1],
-        ]
-    ],
-    [
         'name' => 'MASTER DATA SIPPM',
         'url' => '#master_sippm',
         'icon' => 'FaDatabase',
         'module' => 'sippm',
-        'order_index' => 5,
+        'order_index' => 4,
         'children' => [
             ['name' => 'Periode Hibah', 'url' => '/sippm/periode', 'icon' => 'FaCalendar', 'module' => 'sippm', 'permission_slug' => 'sippm.periode.read', 'order_index' => 1],
             ['name' => 'Skema Penelitian', 'url' => '/sippm/skema', 'icon' => 'FaList', 'module' => 'sippm', 'permission_slug' => 'sippm.skema.read', 'order_index' => 2],
@@ -207,6 +197,7 @@ return [
             ['name' => 'Master Luaran', 'url' => '/sippm/master/luaran', 'icon' => 'FaAward', 'module' => 'sippm', 'permission_slug' => 'sippm.master.read', 'order_index' => 6],
             ['name' => 'Template Dokumen', 'url' => '/sippm/master/template-dokumen', 'icon' => 'FaFileAlt', 'module' => 'sippm', 'permission_slug' => 'sippm.master.read', 'order_index' => 7],
             ['name' => 'Admin SIPPM Prodi', 'url' => '/sippm/master/admin-prodi', 'icon' => 'FaUserCheck', 'module' => 'sippm', 'permission_slug' => 'sippm.master.read', 'order_index' => 8],
+            ['name' => 'Periode Akademik', 'url' => '/sippm/master/periode-akademik', 'icon' => 'FaCalendarAlt', 'module' => 'sippm', 'permission_slug' => 'sippm.master.read', 'order_index' => 9],
         ]
     ],
 

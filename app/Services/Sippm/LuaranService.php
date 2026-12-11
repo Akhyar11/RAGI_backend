@@ -68,6 +68,7 @@ class LuaranService
             'nama_jurnal_prosiding' => $data['nama_jurnal_prosiding'],
             'indexing' => $data['indexing'] ?? 'lainnya',
             'volume_issue_tahun' => $data['volume_issue_tahun'],
+            'tgl_terbit' => $data['tgl_terbit'] ?? null,
             'doi' => $data['doi'] ?? null,
             'url_artikel' => $data['url_artikel'] ?? null,
             'file_artikel' => $data['file_artikel'] ?? null,

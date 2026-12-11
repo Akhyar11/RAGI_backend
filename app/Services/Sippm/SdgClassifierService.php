@@ -46,7 +46,7 @@ class SdgClassifierService
             'name' => 'Pendidikan Berkualitas',
             'name_en' => 'Quality Education',
             'color' => '#c5192d',
-            'keywords' => ['pendidikan', 'education', 'pembelajaran', 'learning', 'mahasiswa', 'student', 'siswa', 'sekolah', 'school', 'kurikulum', 'curriculum', 'e-learning', 'lms', 'literasi', 'literacy', 'guru', 'dosen', 'vokasi', 'vocational', 'politeknik', 'media pembelajaran', 'modul ajar', 'buku ajar', 'pedagogi'],
+            'keywords' => ['pendidikan', 'education', 'pembelajaran', 'learning', 'mahasiswa', 'student', 'siswa', 'sekolah', 'school', 'kampus', 'perguruan tinggi', 'universitas', 'akademik', 'perkuliahan', 'kurikulum', 'curriculum', 'e-learning', 'lms', 'literasi', 'literacy', 'guru', 'dosen', 'vokasi', 'vocational', 'politeknik', 'media pembelajaran', 'modul ajar', 'buku ajar', 'pedagogi'],
         ],
         [
             'number' => 5,
@@ -86,7 +86,7 @@ class SdgClassifierService
             'name' => 'Industri, Inovasi dan Infrastruktur',
             'name_en' => 'Industry, Innovation and Infrastructure',
             'color' => '#fd6925',
-            'keywords' => ['sistem informasi', 'information system', 'aplikasi', 'mobile app', 'web', 'kecerdasan buatan', 'artificial intelligence', 'machine learning', 'deep learning', 'iot', 'internet of things', 'otomasi', 'automation', 'manufaktur', 'industri', 'industry', 'teknologi', 'technology', 'inovasi', 'innovation', 'jaringan', 'cloud', 'algoritma', 'perangkat lunak', 'software', 'otomotif', 'mesin', 'rekayasa', 'robotik', 'data mining', 'blockchain', 'sim', 'erp', 'framework'],
+            'keywords' => ['ai', 'kecerdasan buatan', 'artificial intelligence', 'machine learning', 'deep learning', 'sistem informasi', 'information system', 'aplikasi', 'mobile app', 'web', 'presensi', 'absensi', 'biometrik', 'face recognition', 'rfid', 'informatika', 'komputer', 'computer', 'digital', 'digitalisasi', 'smart', 'iot', 'internet of things', 'otomasi', 'automation', 'manufaktur', 'industri', 'industry', 'teknologi', 'technology', 'inovasi', 'innovation', 'jaringan', 'cloud', 'algoritma', 'perangkat lunak', 'software', 'otomotif', 'mesin', 'rekayasa', 'robotik', 'data mining', 'blockchain', 'sim', 'erp', 'framework'],
         ],
         [
             'number' => 10,
