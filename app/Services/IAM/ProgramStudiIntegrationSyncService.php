@@ -195,7 +195,7 @@ class ProgramStudiIntegrationSyncService implements QueuedPddiktiSyncService
         }
 
         $data = $response['data'] ?? [];
-        return ['action' => $action, 'data_count' => is_array($data) ? count($data) : 0];
+        return ['action' => $action, 'data_count' => is_array($data) ? count($data) : 0, 'sample_fields' => ApiIntegrationFieldChecker::sampleFields($data)];
     }
 
     public function progressPrefix(): string

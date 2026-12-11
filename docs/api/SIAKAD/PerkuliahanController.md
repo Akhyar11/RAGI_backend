@@ -356,6 +356,8 @@ Acuan "belum diambil" diturunkan dari kurikulum (perkiraan): kurikulum yang pali
 
 ## [GET] /api/v1/siakad/perkuliahan/krs/active
 
+> Dashboard mahasiswa. `ipk` dan `total_sks_lulus` memakai perhitungan yang sama dengan `GET /transkrip` (nilai terbaik per MK, skala nilai master). `target_sks_lulus` diambil dari kurikulum aktif prodi (`null` bila belum ada).
+
 ### Response Sukses
 
 **200 OK**
@@ -363,12 +365,12 @@ Acuan "belum diambil" diturunkan dari kurikulum (perkiraan): kurikulum yang pali
 {
     "status": "success",
     "data": {
-        "id": 9,
-        "mahasiswa_id": 1,
-        "tahun_akademik_id": 1,
-        "total_sks": 20,
-        "status": "draft",
-        "details": []
+        "mahasiswa": { "id": 1, "nim": "B22023", "angkatan": 2023, "program_studi": {}, "dosen_wali": null },
+        "krs": { "id": 9, "status": "draft", "total_sks_diambil": 0, "locked_by_keuangan": false, "krs_details": [] },
+        "max_sks": 24,
+        "target_sks_lulus": 144,
+        "keuangan_status": { "has_unpaid_bills": false, "has_approved_dispensasi": false, "is_locked": false },
+        "akademik_summary": { "ipk": "3.63", "ips": "0.00", "total_sks_lulus": 144, "total_sks_diambil": 0 }
     }
 }
 ```

@@ -1335,7 +1335,7 @@ class IamApiIntegrationTest extends TestCase
     public function test_admin_can_test_api_connection_with_http_mock()
     {
         Http::fake([
-            'https://example.com/api/pendaftar' => Http::response([
+            'https://example.com/api/pendaftar*' => Http::response([
                 ['nomor_pendaftaran' => 'REG001', 'nama_lengkap' => 'Tes Siswa']
             ], 200),
         ]);

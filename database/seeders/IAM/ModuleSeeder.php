@@ -83,6 +83,16 @@ class ModuleSeeder extends Seeder
         );
 
         Module::updateOrCreate(
+            ['code' => 'obe'],
+            [
+                'name' => 'OBE (Outcome-Based Education)',
+                'description' => 'Kurikulum berbasis capaian pembelajaran (CPL, CPMK, RPS) di bawah SIAKAD; dipakai untuk penanda integrasi data OBE.',
+                'primary_color' => '#7c3aed',
+                'is_active' => true,
+            ]
+        );
+
+        Module::updateOrCreate(
             ['code' => 'arsip'],
             [
                 'name' => 'ARSIP (Tata Persuratan)',

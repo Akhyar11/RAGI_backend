@@ -15,6 +15,7 @@ class RumpunMataKuliah extends Model
     protected $fillable = [
         'program_studi_id',
         'kode_rumpun',
+        'source_id',
         'nama_rumpun',
         'dosen_koordinator_id',
         'deskripsi',

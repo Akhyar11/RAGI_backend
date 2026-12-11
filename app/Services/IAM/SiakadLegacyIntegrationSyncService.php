@@ -30,6 +30,7 @@ class SiakadLegacyIntegrationSyncService
         return $integration->module === self::MODULE_SIAKAD
             && $integration->source_type === self::SOURCE_CUSTOM_API
             && filled($integration->sync_handler)
+            && !array_key_exists((string) $integration->sync_handler, ObeCustomApiIntegrationSyncService::HANDLER_PERMISSIONS)
             && filled($integration->required_permission);
     }
 

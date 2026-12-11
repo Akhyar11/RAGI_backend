@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\IAM;
 
+use App\Services\IAM\ApiIntegrationFieldChecker;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\IAM\UpdateApiIntegrationRequest;
 use App\Http\Requests\IAM\TestApiIntegrationRequest;
@@ -16,6 +17,7 @@ use App\Services\IAM\KelasPddiktiIntegrationSyncService;
 use App\Services\IAM\MataKuliahIntegrationSyncService;
 use App\Services\IAM\ProgramStudiIntegrationSyncService;
 use App\Services\IAM\KrsHistorisIntegrationSyncService;
+use App\Services\IAM\ObeCustomApiIntegrationSyncService;
 use App\Services\IAM\NilaiHistorisIntegrationSyncService;
 use App\Services\IAM\SiakadLegacyIntegrationSyncService;
 use App\Services\IAM\SkalaNilaiIntegrationSyncService;
@@ -236,9 +238,11 @@ class IamApiIntegrationController extends Controller
             $client = ApiIntegrationService::client($tempIntegration, timeoutSeconds: 8);
             $method = strtoupper($integration->http_method ?? 'GET');
 
+            // Sampel kecil dengan paginasi yang sama seperti sync, agar bentuk data bisa dicocokkan dengan kontrak.
+            $probeQuery = ['page' => 1, 'per_page' => 5];
             $res = ($method === 'POST')
                 ? $client->post($url)
-                : $client->get($url);
+                : $client->get($url, $probeQuery);
 
             $durationMs = round((microtime(true) - $startTime) * 1000, 2);
             $httpStatus = $res->status();
@@ -249,6 +253,10 @@ class IamApiIntegrationController extends Controller
                 ->all();
             $rawBody = (string) $res->body();
             $sampleBody = $res->json() ?? (strlen($rawBody) > 1000 ? substr($rawBody, 0, 1000) . '... [truncated]' : $rawBody);
+
+            $fieldCheck = $isSuccess
+                ? app(ApiIntegrationFieldChecker::class)->check($integration, 'custom_api', ApiIntegrationFieldChecker::extractRows($res->json()))
+                : null;
 
             $newStatus = $isSuccess ? 'success' : 'failed';
             $integration->update([
@@ -273,7 +281,7 @@ class IamApiIntegrationController extends Controller
             return response()->json([
                 'status' => 'success',
                 'message' => $isSuccess
-                    ? "Tes koneksi berhasil terhubung ({$httpStatus} OK dalam {$durationMs}ms)"
+                    ? "Tes koneksi berhasil terhubung ({$httpStatus} OK dalam {$durationMs}ms). " . $this->fieldCheckSummary($fieldCheck)
                     : "Tes koneksi terhubung namun endpoint mengembalikan HTTP {$httpStatus}",
                 'data' => [
                     'http_status' => $httpStatus,
@@ -282,6 +290,7 @@ class IamApiIntegrationController extends Controller
                     'headers' => $safeHeaders,
                     'response_sample' => $sampleBody,
                     'expected_schema' => $integration->expected_schema,
+                    'field_check' => $fieldCheck,
                 ],
             ]);
         } catch (Throwable $e) {
@@ -337,10 +346,11 @@ class IamApiIntegrationController extends Controller
                 default => app(MataKuliahIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
             };
             $this->recordIntegrationTestAudit($request, $integration, $oldValues, ['test_status' => 'success']);
+            $fieldCheck = app(ApiIntegrationFieldChecker::class)->check($integration, 'pddikti', [], (array) ($result['sample_fields'] ?? []));
 
             return response()->json([
                 'status' => 'success',
-                'message' => 'Tes koneksi Neo Feeder PDDikti berhasil.',
+                'message' => 'Tes koneksi Neo Feeder PDDikti berhasil. ' . $this->fieldCheckSummary($fieldCheck),
                 'data' => [
                     'http_status' => 200,
                     'is_success' => true,
@@ -348,6 +358,7 @@ class IamApiIntegrationController extends Controller
                     'headers' => [],
                     'response_sample' => $result,
                     'expected_schema' => $integration->expected_schema,
+                    'field_check' => $fieldCheck,
                 ],
             ]);
         } catch (ApiIntegrationSyncException $exception) {
@@ -393,9 +404,11 @@ class IamApiIntegrationController extends Controller
                 'sdm_count' => $result['sdm_count'] ?? 0,
             ]);
 
+            $fieldCheck = app(ApiIntegrationFieldChecker::class)->check($integration, 'sister', [], (array) ($result['sample_fields'] ?? []));
+
             return response()->json([
                 'status' => 'success',
-                'message' => 'Tes koneksi Web Service SISTER berhasil.',
+                'message' => 'Tes koneksi Web Service SISTER berhasil. ' . $this->fieldCheckSummary($fieldCheck),
                 'data' => [
                     'http_status' => 200,
                     'is_success' => true,
@@ -403,6 +416,7 @@ class IamApiIntegrationController extends Controller
                     'headers' => [],
                     'response_sample' => $result,
                     'expected_schema' => $integration->expected_schema,
+                    'field_check' => $fieldCheck,
                 ],
             ]);
         } catch (ApiIntegrationSyncException $exception) {
@@ -420,6 +434,11 @@ class IamApiIntegrationController extends Controller
                 'message' => $exception->getMessage(),
             ], $exception->statusCode);
         }
+    }
+
+    private function fieldCheckSummary(?array $fieldCheck): string
+    {
+        return $fieldCheck === null ? '' : 'Kecocokan field: ' . ($fieldCheck['message'] ?? '');
     }
 
     private function resolveSubmittedCredentialPayload(Request $request, string $sourceType): ?string
@@ -476,12 +495,21 @@ class IamApiIntegrationController extends Controller
         SkalaNilaiIntegrationSyncService $skalaNilaiSyncService,
         KrsHistorisIntegrationSyncService $krsSyncService,
         NilaiHistorisIntegrationSyncService $nilaiSyncService,
-        SiakadLegacyIntegrationSyncService $legacySiakadSyncService
+        SiakadLegacyIntegrationSyncService $legacySiakadSyncService,
+        ObeCustomApiIntegrationSyncService $obeCustomApiSyncService
     ) {
         Gate::authorize('iam.api_integration.manage');
 
         $integration = IamApiIntegration::findOrFail($id);
-        if ($legacySiakadSyncService->supports($integration)) {
+        if ($obeCustomApiSyncService->supports($integration)) {
+            if ($obeCustomApiSyncService->requiredPermission($integration) === '') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Konfigurasi sync handler/permission integrasi tidak sah.',
+                ], 400);
+            }
+            Gate::authorize($obeCustomApiSyncService->requiredPermission($integration));
+        } elseif ($legacySiakadSyncService->supports($integration)) {
             $ability = $legacySiakadSyncService->requiredPermission($integration);
             if ($ability === '') {
                 return response()->json([
@@ -541,6 +569,11 @@ class IamApiIntegrationController extends Controller
             && $integration->source_type === 'pddikti'
             && $integration->key === 'siakad_nilai') {
             return $this->startPddiktiQueuedSync($request, $integration, $oldValues, $nilaiSyncService);
+        }
+
+        // Sync master OBE (custom API): impor berat berjalan di worker queue, request hanya mengantrekan.
+        if ($obeCustomApiSyncService->supports($integration)) {
+            return $this->startObeCustomApiSync($request, $integration, $oldValues, $obeCustomApiSyncService);
         }
 
         try {
@@ -648,7 +681,7 @@ class IamApiIntegrationController extends Controller
         }
         $progress = null;
         $progressKey = null;
-        foreach (['siakad-mahasiswa-pddikti-sync:', 'siakad-dosen-pddikti-sync:', 'siakad-kelas-pddikti-sync:', 'siakad-prodi-pddikti-sync:', 'siakad-matkul-pddikti-sync:', 'siakad-skala-pddikti-sync:', 'siakad-krs-pddikti-sync:', 'siakad-nilai-pddikti-sync:'] as $prefix) {
+        foreach (['siakad-mahasiswa-pddikti-sync:', 'siakad-dosen-pddikti-sync:', 'siakad-kelas-pddikti-sync:', 'siakad-prodi-pddikti-sync:', 'siakad-matkul-pddikti-sync:', 'siakad-skala-pddikti-sync:', 'siakad-krs-pddikti-sync:', 'siakad-nilai-pddikti-sync:', ObeCustomApiIntegrationSyncService::PROGRESS_PREFIX] as $prefix) {
             if ($progress = Cache::get($prefix . $progressId)) {
                 $progressKey = $prefix . $progressId;
                 break;
@@ -671,6 +704,7 @@ class IamApiIntegrationController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => match (true) {
+                str_starts_with((string) $progressKey, ObeCustomApiIntegrationSyncService::PROGRESS_PREFIX) => 'Progres sinkronisasi OBE berhasil diambil.',
                 str_contains((string) $progressKey, 'dosen') => 'Progres sinkronisasi dosen berhasil diambil.',
                 str_contains((string) $progressKey, 'kelas') => 'Progres sinkronisasi kelas berhasil diambil.',
                 str_contains((string) $progressKey, 'prodi') => 'Progres sinkronisasi program studi berhasil diambil.',
@@ -720,6 +754,45 @@ class IamApiIntegrationController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Sinkronisasi dosen dijadwalkan. Progres diperbarui selama proses berjalan.',
+            'data' => ['progress_id' => $result['progress_id']],
+        ], 202);
+    }
+
+    private function startObeCustomApiSync(
+        Request $request,
+        IamApiIntegration $integration,
+        array $oldValues,
+        ObeCustomApiIntegrationSyncService $syncService
+    ): JsonResponse {
+        $options = $request->validate([
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'max_pages' => ['nullable', 'integer', 'min:1', 'max:500'],
+            'preview' => ['nullable', 'boolean'],
+        ]);
+
+        try {
+            $result = $syncService->queueSync($integration, $request->user()?->id, $options);
+        } catch (ApiIntegrationSyncException $exception) {
+            return response()->json(['status' => 'error', 'message' => $exception->getMessage()], $exception->statusCode);
+        }
+
+        try {
+            AuditLogService::record(
+                module: 'IAM',
+                action: 'sync_queued',
+                tableName: 'iam_api_integrations',
+                recordId: $integration->id,
+                oldValues: $oldValues,
+                newValues: ['progress_id' => $result['progress_id'], 'status' => 'queued'],
+                request: $request,
+            );
+        } catch (Throwable) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit enqueue sync OBE.');
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Sinkronisasi OBE dijadwalkan. Progres diperbarui selama proses berjalan.',
             'data' => ['progress_id' => $result['progress_id']],
         ], 202);
     }

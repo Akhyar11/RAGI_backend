@@ -189,6 +189,34 @@ Melakukan *live testing* ke sumber terpilih. Custom API menguji URL/token konfig
 
 Tes PDDIKTI dapat dikirim dengan body `{"source_type":"pddikti"}` atau menggunakan mode tersimpan. Jangan mengirim kredensial Neo Feeder melalui endpoint ini.
 
+### Pemeriksaan Kecocokan Field (`data.field_check`)
+
+Uji koneksi **tidak hanya memastikan sumber terhubung**, tetapi juga membandingkan field yang dikirim sumber dengan kontrak integrasi di seeder (`source_schemas.<sumber>.fields` dan, untuk custom API, `expected_schema`). Berlaku untuk custom API, Neo Feeder PDDikti, dan SISTER. Custom API dipanggil dengan `page=1&per_page=5` (sama seperti sync) lalu sampel barisnya diperiksa; PDDikti/SISTER diperiksa dari nama field baris pertama.
+
+```json
+"field_check": {
+    "status": "cocok | sebagian | tidak_cocok | tidak_ada_data",
+    "rows_checked": 5,
+    "expected_fields": ["nim", "id_semester", "ips"],
+    "required_fields": ["nim", "id_semester"],
+    "matched_fields": ["nim", "id_semester"],
+    "missing_required": [],
+    "missing_optional": ["id_aktifitas"],
+    "extra_fields": [],
+    "type_mismatches": [{"field": "ips", "expected": "number", "actual": "string"}],
+    "message": "..."
+}
+```
+
+| Status | Arti |
+|---|---|
+| `cocok` | Semua field kontrak ada dan tipenya sesuai |
+| `sebagian` | Field wajib lengkap, tetapi ada field opsional yang tidak dikirim atau tipe data tidak sesuai |
+| `tidak_cocok` | Ada field wajib (`expected_schema...required`) yang tidak dikirim, atau tidak ada field yang cocok sama sekali |
+| `tidak_ada_data` | Sumber terhubung tetapi tidak mengembalikan baris sampel; kecocokan belum bisa dinilai |
+
+Pada PDDikti dan SISTER semua field `source_schemas.*.fields` dianggap diharapkan tanpa cek tipe; field yang tidak ada dilaporkan sebagai `missing_optional` (hasil `sebagian`). `field_check` bernilai `null` bila HTTP gagal. Ringkasan juga ditambahkan ke `message`. Status HTTP tetap 200 (hasil kecocokan bukan error transport).
+
 ### Response Sukses (200 OK)
 
 ```json
@@ -686,3 +714,292 @@ Selama fase `reading`, jumlah total belum diketahui dan field `total`/`work_tota
     "message": "Tidak dapat terhubung ke API sumber."
 }
 ```
+
+---
+
+## Sync Master OBE via Custom API: Rumpun Mata Kuliah
+
+> **Integrasi**: `siakad_obe_rumpun_mk` (module `siakad`, `source_type=custom_api`, handler `syncRumpunMk`, permission `siakad.kurikulum.manage`)
+> **Pemicu**: `POST /api/admin/api-integrations/{id}/sync` (opsional body: `preview`, `per_page` ≤ 100, `max_pages` ≤ 500)
+> **Kontrak ditetapkan oleh sistem ini; sistem sumber yang menyesuaikan.**
+
+Sistem ini memanggil `GET {url_api}?page=N&per_page=M` dengan `Authorization: Bearer {token}` (atau `X-API-KEY` bila `auth_type=header_key`).
+
+### Respons yang diharapkan dari sumber
+
+```json
+{
+    "data": [
+        {
+            "source_id": "RMK-0001",
+            "kode_rumpun": "RMK-SE",
+            "nama_rumpun": "Rekayasa Perangkat Lunak",
+            "kode_prodi": "58302",
+            "id_feeder_prodi": "ed1245dd-0afa-4f4b-aff3-965b8a2626e7",
+            "nidn_koordinator": "0011223344",
+            "deskripsi": "Rumpun bidang RPL",
+            "is_active": true
+        }
+    ],
+    "pagination": { "current_page": 1, "total_pages": 3 }
+}
+```
+
+| Field | Wajib | Aturan |
+|---|---|---|
+| `source_id` | Ya bila `kode_rumpun` kosong | ID stabil di sumber, maks 100, disimpan ke `siakad_rumpun_mk.source_id` (unik) |
+| `kode_rumpun` | Ya untuk rumpun baru | Maks 50, unik global |
+| `nama_rumpun` | Ya | Maks 150 |
+| `kode_prodi` | Tidak | Cocok `kode_prodi`/`kode_prodi_dikti`; dicoba lebih dulu. Kode yang cocok ke lebih dari satu prodi dianggap ambigu |
+| `id_feeder_prodi` | Tidak | UUID Neo Feeder prodi (`siakad_program_studi.id_feeder`). **Fallback** bila `kode_prodi` tidak ditemukan/ambigu. Kedua field kosong = rumpun global; salah satu terisi tapi tidak ada yang cocok = baris dilewati |
+| `nidn_koordinator` | Tidak | Tidak ditemukan = koordinator dikosongkan + peringatan. Dikirim `null` = dikosongkan. Tidak dikirim = tidak diubah |
+| `deskripsi`, `is_active` | Tidak | Hanya diubah bila key dikirim |
+
+### Aturan upsert
+1. Cocokkan `source_id`; bila tidak ada, cocokkan `kode_rumpun`.
+2. Baris manual dengan `kode_rumpun` sama **diadopsi** (diberi `source_id`).
+3. `kode_rumpun` milik rumpun dengan `source_id` berbeda = dilewati (`kode_bentrok`).
+4. Rumpun yang sudah dihapus (soft delete) di sistem ini tidak dipulihkan (`dihapus_lokal`).
+5. Tidak ada penghapusan: rumpun yang hilang dari sumber tidak dihapus lokal.
+
+### Respons sync (semua sync master OBE berjalan di queue worker)
+
+Impor berat tidak dijalankan di request HTTP. `POST /sync` hanya memvalidasi, memeriksa permission, mengunci integrasi, lalu mengantrekan `SyncObeCustomApiJob` (queue `default`) dan membalas `202 Accepted`:
+
+```json
+{
+    "status": "success",
+    "message": "Sinkronisasi OBE dijadwalkan. Progres diperbarui selama proses berjalan.",
+    "data": { "progress_id": "6f1c0c1e-5b1f-4d44-9f5e-0a3b7d1c2e11" }
+}
+```
+
+Progres dibaca lewat `GET /api/admin/api-integrations/student-sync-progress/{progress_id}` (hanya peminta atau superadmin). `data.status`: `queued` → `processing` → `completed` | `failed`; `processed` bertambah per halaman sumber (total tidak diketahui, indeterminate). Saat `completed`, `data.result` berisi ringkasan:
+
+```json
+{
+    "status": "completed", "phase": "completed", "progress": 100,
+    "result": {
+        "preview": false, "read_only": false, "source_total": 12,
+        "created": 8, "updated": 2, "skipped": 2, "failed": 0, "pages": 1,
+        "skip_reasons": { "tidak_berubah": 1, "prodi_tidak_ditemukan": 1, "peringatan_koordinator_tidak_ditemukan": 1 },
+        "skipped_items": [ { "reason": "kode_prodi 'X' tidak ditemukan atau ambigu." } ]
+    }
+}
+```
+
+Kode error saat mengantrekan: `400` (integrasi nonaktif, URL/token/skema auth belum sah, handler/permission tidak sah), `403` (tanpa permission), `409` (sync integrasi yang sama sedang berjalan; lock per integrasi 1 jam), `422` (parameter tidak valid), `503` (`QUEUE_CONNECTION=sync` atau gagal dijadwalkan). Kegagalan di worker (sumber error/timeout, atau seluruh baris gagal disimpan) menandai progres `failed` dengan pesan umum tanpa detail upstream dan `last_status=failed`. Lock selalu dilepas pada semua jalur terminal. `preview=true` ikut berjalan di queue, tidak menulis target, dan tidak mengubah `last_status`/`last_synced_at`. Sukses non-preview mengubah `last_status=success`. Jalankan worker queue `default` agar status bergerak dari `queued`.
+
+Alasan skip: `nama_kosong`, `identitas_kosong`, `kode_kosong`, `terlalu_panjang`, `invalid_row`, `row_failed`, `prodi_tidak_ditemukan`, `tidak_berubah`, dan alasan khusus tiap master.
+
+### Prompt API Sumber (`source_prompt`)
+
+Setiap integrasi custom API dapat membawa prompt serah-terima untuk tim sistem sumber. Prompt dimiliki sistem: disimpan di kolom `iam_api_integrations.source_prompt`, diisi oleh `IamApiIntegrationSeeder` (dibangun dari `expected_schema`), dan tidak dapat diubah lewat request API. `GET /api/admin/api-integrations` dan `GET /api/admin/api-integrations/{id}` mengembalikan field `source_prompt` (string atau `null`); menu "Salin Prompt API Sumber" di UI memakainya. Menjalankan ulang seeder memperbarui prompt tanpa menimpa URL/token/auth yang diatur admin.
+
+---
+
+## Sync Master OBE via Custom API: Jenis CPL (SN-DIKTI)
+
+> **Integrasi**: `siakad_obe_jenis_cpl` (module `siakad`, `source_type=custom_api`, handler `syncJenisCpl`, permission `siakad.kurikulum.manage`)
+> **Pemicu**: `POST /api/admin/api-integrations/{id}/sync` (opsional body: `preview`, `per_page` ≤ 100, `max_pages` ≤ 500)
+> **Kontrak ditetapkan oleh sistem ini; sistem sumber yang menyesuaikan.** Target tabel `siakad_jenis_cpl` (kolom baru `source_id`, string 100, unik).
+
+Jenis CPL mewakili aspek CPL menurut SN-DIKTI: Sikap, Pengetahuan, Keterampilan Umum, Keterampilan Khusus. Kode yang disarankan sama dengan master `kategori_cpl`: `sikap`, `pengetahuan`, `keterampilan_umum`, `keterampilan_khusus`.
+
+Sistem ini memanggil `GET {url_api}?page=N&per_page=M` dengan `Authorization: Bearer {token}` (atau `X-API-KEY` bila `auth_type=header_key`).
+
+### Respons yang diharapkan dari sumber
+
+```json
+{
+    "data": [
+        {
+            "source_id": "JCPL-0001",
+            "kode_jenis": "keterampilan_khusus",
+            "nama_jenis": "Keterampilan Khusus (KK)",
+            "kode_prodi": "58302",
+            "id_feeder_prodi": "ed1245dd-0afa-4f4b-aff3-965b8a2626e7",
+            "urutan": 4,
+            "deskripsi": "Kemampuan kerja khusus sesuai bidang keilmuan program studi",
+            "is_active": true
+        }
+    ],
+    "pagination": { "current_page": 1, "total_pages": 1 }
+}
+```
+
+| Field | Wajib | Aturan |
+|---|---|---|
+| `source_id` | Ya bila `kode_jenis` kosong | ID stabil di sumber, maks 100, disimpan ke `siakad_jenis_cpl.source_id` (unik) |
+| `kode_jenis` | Ya untuk jenis baru | Maks 50, **unik global** (aspek yang sama untuk beberapa prodi harus berkode berbeda, mis. `sikap-58302`) |
+| `nama_jenis` | Ya | Maks 150 |
+| `kode_prodi` | Tidak | Cocok `kode_prodi`/`kode_prodi_dikti`; dicoba lebih dulu. Kode yang cocok ke lebih dari satu prodi dianggap ambigu |
+| `id_feeder_prodi` | Tidak | UUID Neo Feeder prodi. **Fallback** bila `kode_prodi` tidak ditemukan/ambigu. Kedua field kosong = jenis global; salah satu terisi tapi tidak ada yang cocok = baris dilewati |
+| `urutan` | Tidak | Bilangan bulat ≥ 0. Tidak valid = baris dilewati (`urutan_tidak_valid`). Tidak dikirim = tidak diubah (baris baru memakai default 1) |
+| `deskripsi`, `is_active` | Tidak | Hanya diubah bila key dikirim |
+
+### Aturan upsert
+Sama dengan Rumpun MK: cocokkan `source_id`, lalu `kode_jenis`; baris manual berkode sama diadopsi (diberi `source_id`); kode milik jenis dengan `source_id` lain dilewati (`kode_bentrok`); jenis yang dihapus lokal tidak dipulihkan (`dihapus_lokal`); tidak ada penghapusan otomatis.
+
+### Respons sync
+Bentuk sama dengan Rumpun MK (`source_total`, `created`, `updated`, `skipped`, `failed`, `pages`, `skip_reasons`, `skipped_items`). Alasan khusus: `urutan_tidak_valid`. Alasan lain: `nama_kosong`, `identitas_kosong`, `kode_kosong`, `terlalu_panjang`, `invalid_row`, `row_failed`, `prodi_tidak_ditemukan`, `tidak_berubah`.
+
+Prompt serah-terima untuk tim sumber tersedia di menu "Salin Prompt API Sumber" (`source_prompt` dari seeder).
+
+---
+
+## Sync Master OBE via Custom API: Profil Lulusan (PL)
+
+> **Integrasi**: `siakad_obe_profil_lulusan` (module `siakad`, `source_type=custom_api`, handler `syncProfilLulusan`, permission `siakad.kurikulum.manage`)
+> **Pemicu**: `POST /api/admin/api-integrations/{id}/sync` (opsional body: `preview`, `per_page` ≤ 100, `max_pages` ≤ 500)
+> **Kontrak ditetapkan oleh sistem ini; sistem sumber yang menyesuaikan.** Target tabel `siakad_profil_lulusan` (kolom baru `source_id`, string 100, unik).
+
+Sistem ini memanggil `GET {url_api}?page=N&per_page=M` dengan Bearer atau `X-API-KEY`. Relasi PL ke CPL tidak termasuk payload ini.
+
+```json
+{
+    "data": [
+        {
+            "source_id": "PL-SRC-0001",
+            "kode_pl": "PL-01",
+            "nama": "Pengembang Perangkat Lunak",
+            "kode_prodi": "58302",
+            "id_feeder_prodi": "ed1245dd-0afa-4f4b-aff3-965b8a2626e7",
+            "kode_kurikulum": "K2024",
+            "deskripsi": "Lulusan mampu merancang, membangun, dan memelihara perangkat lunak.",
+            "urutan": 1
+        }
+    ],
+    "pagination": { "current_page": 1, "total_pages": 1 }
+}
+```
+
+| Field | Wajib | Aturan |
+|---|---|---|
+| `source_id` | Ya bila `kode_pl` kosong | ID stabil di sumber, maks 100, unik |
+| `kode_pl` | Ya untuk PL baru | Maks 50, **unik per program studi** (kode yang sama di prodi berbeda diperbolehkan) |
+| `nama` | Ya | Maks 255 |
+| `kode_prodi` / `id_feeder_prodi` | **Salah satu wajib** | `kode_prodi` dicoba dulu, lalu fallback `id_feeder_prodi` (UUID Feeder). Kosong = `prodi_kosong`; tidak cocok/ambigu = `prodi_tidak_ditemukan` |
+| `kode_kurikulum` / `id_feeder_kurikulum` | Tidak | `kode_kurikulum` (= `siakad_kurikulum.kode`, mis. `PDDIKTI-<UUID>`) dicoba dulu, fallback `id_feeder_kurikulum` (UUID Feeder = `siakad_kurikulum.id_feeder`), keduanya pada prodi yang sama; terisi tapi tidak ditemukan/ambigu = `kurikulum_tidak_ditemukan`. Hanya diubah bila salah satu key dikirim |
+| `deskripsi` | Tidak | Kolom NOT NULL: PL baru tanpa deskripsi disimpan sebagai string kosong; hanya diubah bila key dikirim |
+| `urutan` | Tidak | Bilangan bulat ≥ 0, selain itu `urutan_tidak_valid`; tidak dikirim = tidak diubah (baru: 1) |
+
+Aturan upsert: cocokkan `source_id`, lalu (prodi, `kode_pl`); baris manual berkode sama diadopsi; kode milik PL dengan `source_id` lain dilewati (`kode_bentrok`); PL yang dihapus lokal tidak dipulihkan (`dihapus_lokal`); tidak ada penghapusan otomatis. Bentuk respons sama dengan Rumpun MK. Prompt serah-terima: menu "Salin Prompt API Sumber" (`source_prompt` dari seeder).
+
+---
+
+## Sync Master OBE via Custom API: Profesi / Prospek Karir
+
+> **Integrasi**: `siakad_obe_profesi_karir` (module `siakad`, `source_type=custom_api`, handler `syncProfesiKarir`, permission `siakad.kurikulum.manage`)
+> **Pemicu**: `POST /api/admin/api-integrations/{id}/sync` (opsional body: `preview`, `per_page` ≤ 100, `max_pages` ≤ 500)
+> **Kontrak ditetapkan oleh sistem ini; sistem sumber yang menyesuaikan.** Target tabel `siakad_profesi_karir` (kolom baru `source_id`, string 100, unik).
+
+```json
+{
+    "data": [
+        {
+            "source_id": "PRF-0001",
+            "nama": "Apoteker Asisten",
+            "kode_prodi": "58302",
+            "id_feeder_prodi": "928ebf72-1544-4df2-8751-dfa52c71c8af",
+            "sumber": "Tracer study 2025",
+            "is_active": true
+        }
+    ],
+    "pagination": { "current_page": 1, "total_pages": 1 }
+}
+```
+
+| Field | Wajib | Aturan |
+|---|---|---|
+| `source_id` | Disarankan | ID stabil di sumber, maks 100, unik. Tanpanya pencocokan memakai nama |
+| `nama` | Ya | Maks 255 |
+| `kode_prodi` / `id_feeder_prodi` | Tidak | `kode_prodi` dulu, fallback `id_feeder_prodi`. Kedua kosong = profesi global (prodi null); terisi tapi tidak cocok/ambigu = `prodi_tidak_ditemukan` |
+| `sumber` | Tidak | Maks 255; hanya diubah bila key dikirim |
+| `is_active` | Tidak | Boolean; hanya diubah bila key dikirim |
+
+**Aturan upsert (tabel tidak punya kode)**: cocokkan `source_id`; bila tidak ada, cocokkan `nama` tanpa beda huruf besar/kecil pada prodi yang sama (global hanya cocok dengan global). Baris manual yang cocok diadopsi (diberi `source_id`, nama mengikuti sumber). Lebih dari satu kandidat bernama sama = `nama_ambigu` (dilewati); nama milik profesi dengan `source_id` lain = `nama_bentrok`; yang dihapus lokal = `dihapus_lokal`. Tidak ada penghapusan otomatis. Bentuk respons sama dengan Rumpun MK. Prompt serah-terima: menu "Salin Prompt API Sumber" (`source_prompt` dari seeder).
+
+---
+
+## Sync Master OBE via Custom API: Perumusan CPL Prodi
+
+> **Integrasi**: `siakad_obe_cpl` (module `siakad`, `source_type=custom_api`, handler `syncCpl`, permission `siakad.kurikulum.manage`)
+> **Pemicu**: `POST /api/admin/api-integrations/{id}/sync` (opsional body: `preview`, `per_page` ≤ 100, `max_pages` ≤ 500)
+> **Kontrak ditetapkan oleh sistem ini; sistem sumber yang menyesuaikan.** Target tabel `siakad_cpl` (kolom baru `source_id`, string 100, unik). Urutan sync yang disarankan: Jenis CPL dan kurikulum (sync PDDikti) lebih dulu, baru CPL.
+
+```json
+{
+    "data": [
+        {
+            "source_id": "CPL-SRC-0001",
+            "kode_cpl": "CPL-01",
+            "kode_prodi": "58302",
+            "id_feeder_prodi": "ed1245dd-0afa-4f4b-aff3-965b8a2626e7",
+            "kategori": "keterampilan_khusus",
+            "deskripsi": "Mampu merancang dan membangun aplikasi perangkat lunak.",
+            "kode_kurikulum": "PDDIKTI-80e92f48-aedb-4846-a822-55b76baccd7f",
+            "id_feeder_kurikulum": "80e92f48-aedb-4846-a822-55b76baccd7f",
+            "kode_jenis": "keterampilan_khusus",
+            "jenis_list": [],
+            "is_active": true
+        }
+    ],
+    "pagination": { "current_page": 1, "total_pages": 1 }
+}
+```
+
+| Field | Wajib | Aturan |
+|---|---|---|
+| `source_id` | Ya bila `kode_cpl` kosong | ID stabil di sumber, maks 100, unik |
+| `kode_cpl` | Ya untuk CPL baru | Maks 50, **unik per program studi** |
+| `kode_prodi` / `id_feeder_prodi` | **Salah satu wajib** | `kode_prodi` dulu, fallback `id_feeder_prodi`. Kosong = `prodi_kosong`; tidak cocok/ambigu = `prodi_tidak_ditemukan` |
+| `kategori` | Ya untuk CPL baru | Harus terdaftar aktif di master referensi `kategori_cpl` (sikap, pengetahuan, keterampilan_umum, keterampilan_khusus); selain itu `kategori_tidak_valid` |
+| `deskripsi` | Ya untuk CPL baru | Bila dikirim tidak boleh kosong (`deskripsi_kosong`) |
+| `kode_kurikulum` / `id_feeder_kurikulum` | Tidak | Sama seperti Profil Lulusan |
+| `kode_jenis` | Tidak | Cocok `siakad_jenis_cpl.kode_jenis`; tidak ditemukan = `jenis_cpl_tidak_ditemukan` |
+| `jenis_list` | Tidak | Array string maks 50 karakter/item; selain itu `jenis_list_tidak_valid` |
+| `is_active` | Tidak | Boolean |
+
+Field opsional yang tidak dikirim tidak mengubah data lokal. Aturan upsert sama dengan Profil Lulusan (`source_id`, lalu prodi + `kode_cpl`; adopsi baris manual; `kode_bentrok`; `dihapus_lokal`; tanpa penghapusan otomatis). Relasi CPL ke Profil Lulusan, Bahan Kajian, dan CPMK tidak termasuk payload ini. Prompt serah-terima: menu "Salin Prompt API Sumber".
+
+---
+
+## Sync Master OBE via Custom API: Pemetaan CPL - Profil Lulusan (CPL-PL)
+
+> **Integrasi**: `siakad_obe_pemetaan_cpl_pl` (module `siakad`, `source_type=custom_api`, handler `syncPemetaanCplPl`, permission `siakad.kurikulum.manage`)
+> **Pemicu**: `POST /api/admin/api-integrations/{id}/sync` (opsional body: `preview`, `per_page` ≤ 100, `max_pages` ≤ 500)
+> **Kontrak ditetapkan oleh sistem ini; sistem sumber yang menyesuaikan.** Target pivot `siakad_profil_lulusan_cpl`. Tidak ada perubahan skema DB. Profil Lulusan dan CPL harus sudah disinkronkan lebih dulu.
+
+**Satu baris = satu tautan** (pasangan PL dan CPL).
+
+```json
+{
+    "data": [
+        {
+            "pl_source_id": "PL-SRC-0001",
+            "kode_pl": "PL-01",
+            "cpl_source_id": "CPL-SRC-0003",
+            "kode_cpl": "CPL-03",
+            "kode_prodi": "58302",
+            "id_feeder_prodi": "ed1245dd-0afa-4f4b-aff3-965b8a2626e7"
+        }
+    ],
+    "pagination": { "current_page": 1, "total_pages": 1 }
+}
+```
+
+| Field | Wajib | Aturan |
+|---|---|---|
+| `pl_source_id` / `kode_pl` | Salah satu | `pl_source_id` diprioritaskan; `kode_pl` unik per prodi. Kosong keduanya = `pl_identitas_kosong` |
+| `cpl_source_id` / `kode_cpl` | Salah satu | Sama; kosong keduanya = `cpl_identitas_kosong` |
+| `kode_prodi` / `id_feeder_prodi` | Wajib bila salah satu sisi hanya memakai kode | `kode_prodi` dulu, fallback `id_feeder_prodi`. Kosong = `prodi_kosong`; terisi tapi tidak cocok/ambigu = `prodi_tidak_ditemukan` |
+
+**Aturan**: PL atau CPL yang tidak ditemukan atau sudah dihapus dilewati (`pl_tidak_ditemukan`, `cpl_tidak_ditemukan`); PL dan CPL dari prodi berbeda dilewati (`beda_prodi`). Tautan baru dihitung `created`; tautan yang sudah ada dilewati sebagai `tidak_berubah`. **Hanya menambah**: tautan yang hilang dari respons tidak dilepas. Bentuk respons sama dengan Rumpun MK. Prompt serah-terima: menu "Salin Prompt API Sumber" (`source_prompt` dari seeder).
+
+---
+
+## Kolom `display_module` (badge modul)
+
+Field read-only `display_module` (nullable, maks 50) pada data integrasi menunjuk kode modul di Master Modul (`core_modules.code`) untuk badge di UI bila berbeda dari `module` induk. Seeder mengisinya `obe` untuk semua integrasi master OBE (`siakad_obe_*`); integrasi lain `null`. Tidak dapat diubah lewat request API (diisi seeder). Warna badge diambil frontend dari `primary_color` modul tersebut; modul `obe` didaftarkan oleh `ModuleSeeder`.
+

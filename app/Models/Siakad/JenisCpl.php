@@ -15,6 +15,7 @@ class JenisCpl extends Model
     protected $fillable = [
         'program_studi_id',
         'kode_jenis',
+        'source_id',
         'nama_jenis',
         'deskripsi',
         'urutan',

@@ -445,6 +445,51 @@ class AuthController extends Controller
         ]);
     }
 
+    public function updateProfile(Request $request)
+    {
+        $user = $request->user();
+        abort_unless($user !== null, 401);
+        // Otorisasi eksplisit self-service: target selalu akun yang sedang login (identitas dari token, bukan input).
+        \Illuminate\Support\Facades\Gate::authorize('updateOwnProfile', $user);
+
+        $data = $request->validate([
+            'name'     => 'required|string|max:150',
+            'username' => ['required', 'string', 'min:3', 'max:60', 'regex:/^[A-Za-z0-9._-]+$/',
+                \Illuminate\Validation\Rule::unique('core_users', 'username')->ignore($user->id)->whereNull('deleted_at')],
+            'email'    => ['required', 'email', 'max:191',
+                \Illuminate\Validation\Rule::unique('core_users', 'email')->ignore($user->id)->whereNull('deleted_at')],
+            'phone'    => 'nullable|string|max:30',
+        ]);
+
+        $before = \Illuminate\Support\Arr::only($user->getOriginal(), ['name', 'username', 'email', 'phone', 'email_verified_at', 'is_verified']);
+        $emailChanged = strcasecmp($data['email'], (string) $user->email) !== 0;
+
+        $user->fill($data);
+        if ($emailChanged) {
+            // Email baru harus diverifikasi ulang.
+            $user->email_verified_at = null;
+            $user->is_verified = false;
+        }
+        $user->save();
+
+        $changes = \Illuminate\Support\Arr::only($user->getChanges(), ['name', 'username', 'email', 'phone', 'email_verified_at', 'is_verified']);
+
+        try {
+            AuditLogService::record('IAM', 'update_profile', 'core_users', $user->id, $before, $changes);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Audit log update profile gagal', [
+                'user_id' => $user->id,
+                'error_class' => $e::class,
+            ]);
+        }
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => 'Profil berhasil diperbarui',
+            'data'    => $user->fresh()->load(['roles', 'roles.permissions', 'pegawai', 'mahasiswa', 'siakadAdminProdis.programStudi.fakultas']),
+        ]);
+    }
+
     public function changePassword(Request $request)
     {
         $request->validate([

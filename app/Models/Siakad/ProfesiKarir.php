@@ -15,6 +15,7 @@ class ProfesiKarir extends Model
     protected $fillable = [
         'program_studi_id',
         'nama',
+        'source_id',
         'sumber',
         'is_active',
     ];

@@ -6,6 +6,7 @@ use App\Models\Siakad\HakaksesKrs;
 use App\Models\Siakad\Kelas;
 use App\Models\Siakad\Krs;
 use App\Models\Siakad\Mahasiswa;
+use App\Models\Siakad\MahasiswaStatus;
 use App\Models\Siakad\MasterKelas;
 use App\Models\Siakad\PaketMkRombel;
 use App\Models\Siakad\TahunAkademik;
@@ -148,7 +149,7 @@ class PaketKrsService
         $rombel = MasterKelas::findOrFail($masterKelasId);
         $mhsIds = Mahasiswa::where('program_studi_id', $rombel->program_studi_id)
             ->where('kelas', $rombel->nama_kelas)
-            ->where('status', 'aktif')
+            ->where('status', MahasiswaStatus::AKTIF)
             ->pluck('id');
 
         $hasil = DB::transaction(function () use ($mhsIds, $tahunAkademikId, $isDibuka) {

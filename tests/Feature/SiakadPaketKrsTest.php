@@ -54,7 +54,7 @@ class SiakadPaketKrsTest extends TestCase
             'nama_lengkap' => 'Mahasiswa Paket',
             'angkatan' => 2024,
             'kelas' => '24A',
-            'status' => 'aktif',
+            'status' => \App\Models\Siakad\MahasiswaStatus::AKTIF,
         ]);
 
         Passport::actingAs($this->user);
@@ -263,14 +263,14 @@ class SiakadPaketKrsTest extends TestCase
             'nim' => '2401002',
             'nama_lengkap' => 'Mahasiswa A',
             'angkatan' => 2024,
-            'status' => 'aktif',
+            'status' => \App\Models\Siakad\MahasiswaStatus::AKTIF,
         ]);
         $mhsB = Mahasiswa::create([
             'program_studi_id' => $this->prodi->id,
             'nim' => '2401003',
             'nama_lengkap' => 'Mahasiswa B',
             'angkatan' => 2024,
-            'status' => 'aktif',
+            'status' => \App\Models\Siakad\MahasiswaStatus::AKTIF,
         ]);
 
         Passport::actingAs($userA);
@@ -306,7 +306,7 @@ class SiakadPaketKrsTest extends TestCase
             'nim' => '2401004',
             'nama_lengkap' => 'Mahasiswa B2',
             'angkatan' => 2024,
-            'status' => 'aktif',
+            'status' => \App\Models\Siakad\MahasiswaStatus::AKTIF,
         ]);
 
         Passport::actingAs($userD);

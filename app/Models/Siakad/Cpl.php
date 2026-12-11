@@ -18,6 +18,7 @@ class Cpl extends Model
         'kurikulum_id',
         'jenis_cpl_id',
         'kode_cpl',
+        'source_id',
         'kategori',
         'jenis_list',
         'deskripsi',
