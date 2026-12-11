@@ -107,6 +107,7 @@ class SisterApiClientService
             'kode_perguruan_tinggi' => is_array($profil) ? trim((string) ($profil['kode_perguruan_tinggi'] ?? '')) : null,
             'nama_perguruan_tinggi' => is_array($profil) ? trim((string) ($profil['nama_perguruan_tinggi'] ?? '')) : null,
             'sdm_count' => is_array($sdmList) ? count($sdmList) : 0,
+            'sample_fields' => \App\Services\IAM\ApiIntegrationFieldChecker::sampleFields($sdmList),
         ];
     }
 

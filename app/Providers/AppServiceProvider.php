@@ -182,6 +182,11 @@ class AppServiceProvider extends ServiceProvider
             \App\Policies\Lms\ForumTopikPolicy::class
         );
 
+        // Self-service profil: pengguna aktif hanya boleh mengubah profil dirinya sendiri (target harus akun yang sama).
+        Gate::define('updateOwnProfile', function (User $user, ?User $target = null) {
+            return (bool) $user->is_active && ($target === null || $target->is($user));
+        });
+
         // Gate siakad.kurikulum.read untuk melihat daftar kurikulum & mata kuliah & master OBE
         Gate::define('siakad.kurikulum.read', function (User $user) {
             return $user->isSuperAdmin()

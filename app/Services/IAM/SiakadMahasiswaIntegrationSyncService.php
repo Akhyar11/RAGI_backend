@@ -108,7 +108,7 @@ class SiakadMahasiswaIntegrationSyncService
         }
 
         $data = $response['data'] ?? [];
-        return ['action' => $action, 'data_count' => is_array($data) ? count($data) : 0];
+        return ['action' => $action, 'data_count' => is_array($data) ? count($data) : 0, 'sample_fields' => ApiIntegrationFieldChecker::sampleFields($data)];
     }
 
     public function syncPddikti(IamApiIntegration $integration, bool $preview = false, ?string $progressId = null, ?int $actorId = null): array

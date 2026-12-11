@@ -1160,6 +1160,13 @@ class PerkuliahanController extends Controller
         }
 
         $ipk = $totalSksLulus > 0 ? round($totalMutu / $totalSksLulus, 2) : 0.00;
+
+        // Samakan IPK & SKS lulus dengan halaman Nilai/Transkrip (sumber kebenaran tunggal)
+        $transkrip = $this->buildTranskrip($request);
+        if (is_array($transkrip)) {
+            $ipk = (float) $transkrip['ringkasan']['ipk'];
+            $totalSksLulus = (int) $transkrip['ringkasan']['total_sks_lulus'];
+        }
         $maxSks = $ipk >= 3.00 ? 24 : ($ipk >= 2.50 ? 22 : ($ipk >= 2.00 ? 20 : 18));
 
         // Hitung IPS semester ini (jika ada nilai final di KRS ini)
@@ -1176,12 +1183,21 @@ class PerkuliahanController extends Controller
         }
         $ips = $krsSks > 0 ? round($krsMutu / $krsSks, 2) : 0.00;
 
+        // Target SKS kelulusan dari kurikulum aktif prodi (angkatan terdekat yang berlaku)
+        $kurikulumQuery = \App\Models\Siakad\Kurikulum::where('program_studi_id', $mhs->program_studi_id)
+            ->where('is_active', true)
+            ->whereNotNull('total_sks_lulus');
+        $kurikulum = (clone $kurikulumQuery)->where('tahun_berlaku', '<=', (int) $mhs->angkatan)
+            ->orderByDesc('tahun_berlaku')->first()
+            ?? $kurikulumQuery->orderByDesc('tahun_berlaku')->first();
+
         return response()->json([
             'status' => 'success',
             'data' => [
                 'mahasiswa' => $mhs,
                 'krs' => $krs,
                 'max_sks' => $maxSks,
+                'target_sks_lulus' => $kurikulum?->total_sks_lulus,
                 'keuangan_status' => [
                     'has_unpaid_bills' => $hasUnpaidBills,
                     'has_approved_dispensasi' => $hasApprovedKrsDispensasi,

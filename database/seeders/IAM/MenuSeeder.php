@@ -232,7 +232,6 @@ $menus = \App\Support\MenuCatalog::definitions();
                         '/siakad/obe/matakuliah',
                         '/siakad/obe/distribusi-mk',
                         '/siakad/obe/rubrik',
-                        '/siakad/obe/cpmk',
                         '#bahan_kajian_siakad',
                         '/siakad/obe/bahan-kajian',
                         '/siakad/obe/pemetaan-cpl-bk',

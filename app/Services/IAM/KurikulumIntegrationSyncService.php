@@ -147,6 +147,7 @@ class KurikulumIntegrationSyncService
         return [
             'action' => $action,
             'data_count' => is_array($data) ? count($data) : 0,
+            'sample_fields' => ApiIntegrationFieldChecker::sampleFields($data),
         ];
     }
 

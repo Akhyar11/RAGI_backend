@@ -4,7 +4,7 @@
 > **Base URL**: `/api/auth`  
 > **Autentikasi**: Bearer Token (Passport) — kecuali dinyatakan lain  
 > **Dibuat**: 2026-07-28  
-> **Diperbarui**: 2026-07-28
+> **Diperbarui**: 2026-12-11
 
 ## Daftar Endpoint
 
@@ -19,6 +19,7 @@
 | GET | `/api/auth/profile` | Mendapatkan detail profil dan peran pengguna | ✅ Authenticated |
 | POST | `/api/auth/logout` | Menghapus token aktif (logout) | ✅ Authenticated |
 | POST | `/api/auth/logout-all` | Logout dari semua perangkat & app | ✅ Authenticated |
+| PUT | `/api/auth/profile` | Ubah nama, username, email, telepon sendiri | ✅ Authenticated |
 | POST | `/api/auth/change-password` | Ganti password + paksa login ulang | ✅ Authenticated |
 
 ---
@@ -436,6 +437,52 @@ Mengembalikan payload yang persis sama dengan respons *Login sukses tanpa 2FA* (
 ```
 
 > ⚠️ Setelah endpoint ini dipanggil, **semua token Passport dan SSO** milik user dihapus. User harus login ulang di semua perangkat dan aplikasi.
+
+---
+
+## PUT /api/auth/profile
+
+> Memperbarui identitas akun pengguna yang sedang login. Jika `email` berubah, status verifikasi di-reset (`email_verified_at = null`, `is_verified = false`). Perubahan dicatat di audit log (`IAM / update_profile`).
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+| `Content-Type` | `application/json` | ✅ |
+
+### Request Body
+
+```json
+{
+    "name": "string, required, max 150",
+    "username": "string, required, 3-60, regex [A-Za-z0-9._-], unique",
+    "email": "string, required, format email, unique",
+    "phone": "string, nullable, max 30"
+}
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "Profil berhasil diperbarui",
+    "data": { "id": 1, "name": "Muhammad Akhyar", "username": "B22023", "email": "akhyar@example.com", "phone": "085865833448", "roles": [] }
+}
+```
+
+### Response Error
+
+**422 Unprocessable Entity**
+```json
+{
+    "message": "The username has already been taken.",
+    "errors": { "username": ["The username has already been taken."] }
+}
+```
 
 ---
 

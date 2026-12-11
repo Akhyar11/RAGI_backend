@@ -16,6 +16,7 @@ class ProfilLulusan extends Model
         'program_studi_id',
         'kurikulum_id',
         'kode_pl',
+        'source_id',
         'nama',
         'deskripsi',
         'urutan',
