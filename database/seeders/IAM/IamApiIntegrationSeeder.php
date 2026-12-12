@@ -521,7 +521,7 @@ class IamApiIntegrationSeeder extends Seeder
                             'nama_rumpun' => 'Nama rumpun (maks 150). Wajib.',
                             'kode_prodi' => 'Kode program studi (kode_prodi atau kode_prodi_dikti). Dicoba lebih dulu.',
                             'id_feeder_prodi' => 'UUID prodi di Neo Feeder (siakad_program_studi.id_feeder). Fallback bila kode_prodi tidak ditemukan atau ambigu (mis. kode_prodi_dikti kembar). Kedua field kosong = rumpun global; terisi tapi tidak ada yang cocok = baris dilewati.',
-                            'nidn_koordinator' => 'NIDN dosen koordinator. Tidak ditemukan = dikosongkan + peringatan. Dikirim null = koordinator dikosongkan.',
+                            'nidn_koordinator' => 'NIDN dosen koordinator. Tidak ditemukan = diabaikan (koordinator lama dipertahankan) + peringatan. Dikirim null = koordinator dikosongkan.',
                             'deskripsi' => 'Deskripsi rumpun (opsional).',
                             'is_active' => 'Status aktif (opsional, boolean).',
                         ],
@@ -774,6 +774,170 @@ class IamApiIntegrationSeeder extends Seeder
                 'is_active' => true,
             ],
             [
+                'key' => 'siakad_obe_pemetaan_bk_mk',
+                'required_permission' => 'siakad.kurikulum.manage',
+                'sync_handler' => 'syncPemetaanBkMk',
+                'name' => 'Sinkronisasi Pemetaan Bahan Kajian - Mata Kuliah OBE',
+                'module' => 'siakad',
+                'display_module' => 'obe',
+                'http_method' => 'GET',
+                'description' => 'Menarik pemetaan antara Bahan Kajian (BK) dan Mata Kuliah dari custom API; satu baris = satu tautan. Kontrak payload ditetapkan oleh sistem ini; sistem sumber menyesuaikan. Hanya menambah tautan, tidak pernah melepas. Bahan Kajian dan Mata Kuliah harus sudah ada.',
+                'source_type' => 'custom_api',
+                'supported_sources' => ['custom_api'],
+                'source_schemas' => [
+                    'custom_api' => [
+                        'source' => 'Custom API (kontrak ditetapkan sistem ini)',
+                        'connection_managed' => false,
+                        'target_entity' => 'obe_pemetaan_bk_mk',
+                        'fields' => [
+                            'bk_source_id' => 'source_id Bahan Kajian (siakad_bahan_kajian.source_id). Wajib bila kode_bk kosong.',
+                            'kode_bk' => 'Kode BK (unik per prodi). Dipakai bila bk_source_id kosong; butuh kode_prodi/id_feeder_prodi.',
+                            'id_feeder_mk' => 'UUID mata kuliah di Neo Feeder (siakad_mata_kuliah.id_feeder). Pengenal utama MK; wajib bila kode_mk kosong.',
+                            'kode_mk' => 'Kode mata kuliah. Dipakai bila id_feeder_mk kosong; dicari di dalam satu kurikulum.',
+                            'kode_prodi' => 'Kode program studi (kode_prodi atau kode_prodi_dikti). Wajib bila BK diidentifikasi lewat kode.',
+                            'id_feeder_prodi' => 'UUID prodi di Neo Feeder. Fallback bila kode_prodi tidak ditemukan atau ambigu.',
+                            'kode_kurikulum' => 'Kode kurikulum untuk mencari kode_mk (opsional; bawaan: kurikulum milik BK).',
+                            'id_feeder_kurikulum' => 'UUID kurikulum di Neo Feeder; fallback kode_kurikulum (opsional).',
+                        ],
+                    ],
+                ],
+                'expected_schema' => [
+                    'type' => 'object',
+                    'description' => 'Respons paginasi pemetaan BK-MK: {data: [...], pagination: {current_page, total_pages}}.',
+                    'properties' => [
+                        'data' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'bk_source_id' => ['type' => 'string'],
+                                    'kode_bk' => ['type' => 'string'],
+                                    'id_feeder_mk' => ['type' => 'string'],
+                                    'kode_mk' => ['type' => 'string'],
+                                    'kode_prodi' => ['type' => 'string'],
+                                    'id_feeder_prodi' => ['type' => 'string'],
+                                    'kode_kurikulum' => ['type' => 'string'],
+                                    'id_feeder_kurikulum' => ['type' => 'string'],
+                                ],
+                                'required' => [],
+                            ],
+                        ],
+                    ],
+                ],
+                'auth_type' => 'bearer',
+                'is_active' => true,
+            ],
+            [
+                'key' => 'siakad_obe_pemetaan_cpl_mk',
+                'required_permission' => 'siakad.kurikulum.manage',
+                'sync_handler' => 'syncPemetaanCplMk',
+                'name' => 'Sinkronisasi Pemetaan CPL - Mata Kuliah OBE',
+                'module' => 'siakad',
+                'display_module' => 'obe',
+                'http_method' => 'GET',
+                'description' => 'Menarik pemetaan antara CPL dan Mata Kuliah dari custom API; satu baris = satu tautan. Kontrak payload ditetapkan oleh sistem ini; sistem sumber menyesuaikan. Hanya menambah tautan, tidak pernah melepas. CPL dan Mata Kuliah harus sudah ada.',
+                'source_type' => 'custom_api',
+                'supported_sources' => ['custom_api'],
+                'source_schemas' => [
+                    'custom_api' => [
+                        'source' => 'Custom API (kontrak ditetapkan sistem ini)',
+                        'connection_managed' => false,
+                        'target_entity' => 'obe_pemetaan_cpl_mk',
+                        'fields' => [
+                            'cpl_source_id' => 'source_id CPL (siakad_cpl.source_id). Wajib bila kode_cpl kosong.',
+                            'kode_cpl' => 'Kode CPL (unik per prodi). Dipakai bila cpl_source_id kosong; butuh kode_prodi/id_feeder_prodi.',
+                            'id_feeder_mk' => 'UUID mata kuliah di Neo Feeder (siakad_mata_kuliah.id_feeder). Pengenal utama MK; wajib bila kode_mk kosong.',
+                            'kode_mk' => 'Kode mata kuliah tanpa spasi. Dipakai bila id_feeder_mk kosong; dicari di dalam satu kurikulum.',
+                            'kode_prodi' => 'Kode program studi (kode_prodi atau kode_prodi_dikti). Wajib bila CPL diidentifikasi lewat kode.',
+                            'id_feeder_prodi' => 'UUID prodi di Neo Feeder. Fallback bila kode_prodi tidak ditemukan atau ambigu.',
+                            'kode_kurikulum' => 'Kode kurikulum untuk mencari kode_mk (opsional; bawaan: kurikulum milik CPL).',
+                            'id_feeder_kurikulum' => 'UUID kurikulum di Neo Feeder; fallback kode_kurikulum (opsional).',
+                        ],
+                    ],
+                ],
+                'expected_schema' => [
+                    'type' => 'object',
+                    'description' => 'Respons paginasi pemetaan CPL-MK: {data: [...], pagination: {current_page, total_pages}}.',
+                    'properties' => [
+                        'data' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'cpl_source_id' => ['type' => 'string'],
+                                    'kode_cpl' => ['type' => 'string'],
+                                    'id_feeder_mk' => ['type' => 'string'],
+                                    'kode_mk' => ['type' => 'string'],
+                                    'kode_prodi' => ['type' => 'string'],
+                                    'id_feeder_prodi' => ['type' => 'string'],
+                                    'kode_kurikulum' => ['type' => 'string'],
+                                    'id_feeder_kurikulum' => ['type' => 'string'],
+                                ],
+                                'required' => [],
+                            ],
+                        ],
+                    ],
+                ],
+                'auth_type' => 'bearer',
+                'is_active' => true,
+            ],
+            [
+                'key' => 'siakad_obe_bahan_kajian',
+                'required_permission' => 'siakad.kurikulum.manage',
+                'sync_handler' => 'syncBahanKajian',
+                'name' => 'Sinkronisasi Perumusan Bahan Kajian OBE',
+                'module' => 'siakad',
+                'display_module' => 'obe',
+                'http_method' => 'GET',
+                'description' => 'Menarik rumusan Bahan Kajian per program studi dari custom API. Kontrak payload ditetapkan oleh sistem ini; sistem sumber menyesuaikan. Upsert berdasarkan source_id (atau kode_bk dalam prodi yang sama). Kurikulum dan dosen koordinator harus sudah ada bila dirujuk.',
+                'source_type' => 'custom_api',
+                'supported_sources' => ['custom_api'],
+                'source_schemas' => [
+                    'custom_api' => [
+                        'source' => 'Custom API (kontrak ditetapkan sistem ini)',
+                        'connection_managed' => false,
+                        'target_entity' => 'obe_bahan_kajian',
+                        'fields' => [
+                            'source_id' => 'ID stabil bahan kajian di sistem sumber (disimpan ke siakad_bahan_kajian.source_id). Wajib bila kode_bk kosong.',
+                            'kode_bk' => 'Kode bahan kajian, mis. BK-01 (maks 50, unik per program studi). Wajib untuk bahan kajian baru.',
+                            'nama_bk' => 'Rumusan/nama bahan kajian (maks 255). Wajib.',
+                            'kode_prodi' => 'Kode program studi (kode_prodi atau kode_prodi_dikti). Dicoba lebih dulu.',
+                            'id_feeder_prodi' => 'UUID prodi di Neo Feeder (siakad_program_studi.id_feeder). Fallback bila kode_prodi tidak ditemukan atau ambigu. Salah satu dari keduanya WAJIB terisi dan cocok; bahan kajian selalu milik satu prodi.',
+                            'kode_kurikulum' => 'Kode kurikulum (siakad_kurikulum.kode, mis. PDDIKTI-<UUID>) pada prodi yang sama (opsional). Dicoba lebih dulu.',
+                            'id_feeder_kurikulum' => 'UUID kurikulum di Neo Feeder (siakad_kurikulum.id_feeder) pada prodi yang sama (opsional). Fallback bila kode_kurikulum tidak ditemukan.',
+                            'nidn_koordinator' => 'NIDN dosen koordinator (opsional). Tidak ditemukan = diabaikan (koordinator lama dipertahankan), baris tetap disimpan.',
+                            'deskripsi' => 'Uraian bahan kajian (opsional).',
+                        ],
+                    ],
+                ],
+                'expected_schema' => [
+                    'type' => 'object',
+                    'description' => 'Respons paginasi Bahan Kajian: {data: [...], pagination: {current_page, total_pages}}.',
+                    'properties' => [
+                        'data' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'source_id' => ['type' => 'string'],
+                                    'kode_bk' => ['type' => 'string'],
+                                    'nama_bk' => ['type' => 'string'],
+                                    'kode_prodi' => ['type' => 'string'],
+                                    'id_feeder_prodi' => ['type' => 'string'],
+                                    'kode_kurikulum' => ['type' => 'string'],
+                                    'id_feeder_kurikulum' => ['type' => 'string'],
+                                    'nidn_koordinator' => ['type' => 'string'],
+                                    'deskripsi' => ['type' => 'string'],
+                                ],
+                                'required' => ['nama_bk'],
+                            ],
+                        ],
+                    ],
+                ],
+                'auth_type' => 'bearer',
+                'is_active' => true,
+            ],
+            [
                 'key' => 'siakad_obe_pemetaan_cpl_pl',
                 'required_permission' => 'siakad.kurikulum.manage',
                 'sync_handler' => 'syncPemetaanCplPl',
@@ -810,6 +974,56 @@ class IamApiIntegrationSeeder extends Seeder
                                 'properties' => [
                                     'pl_source_id' => ['type' => 'string'],
                                     'kode_pl' => ['type' => 'string'],
+                                    'cpl_source_id' => ['type' => 'string'],
+                                    'kode_cpl' => ['type' => 'string'],
+                                    'kode_prodi' => ['type' => 'string'],
+                                    'id_feeder_prodi' => ['type' => 'string'],
+                                ],
+                                'required' => [],
+                            ],
+                        ],
+                    ],
+                ],
+                'auth_type' => 'bearer',
+                'is_active' => true,
+            ],
+            [
+                'key' => 'siakad_obe_pemetaan_cpl_bk',
+                'required_permission' => 'siakad.kurikulum.manage',
+                'sync_handler' => 'syncPemetaanCplBk',
+                'name' => 'Sinkronisasi Pemetaan CPL - Bahan Kajian OBE',
+                'module' => 'siakad',
+                'display_module' => 'obe',
+                'http_method' => 'GET',
+                'description' => 'Menarik pemetaan antara Bahan Kajian (BK) dan CPL dari custom API; satu baris = satu tautan. Kontrak payload ditetapkan oleh sistem ini; sistem sumber menyesuaikan. Hanya menambah tautan, tidak pernah melepas. Bahan Kajian dan CPL harus sudah disinkronkan lebih dulu.',
+                'source_type' => 'custom_api',
+                'supported_sources' => ['custom_api'],
+                'source_schemas' => [
+                    'custom_api' => [
+                        'source' => 'Custom API (kontrak ditetapkan sistem ini)',
+                        'connection_managed' => false,
+                        'target_entity' => 'obe_pemetaan_cpl_bk',
+                        'fields' => [
+                            'bk_source_id' => 'source_id Bahan Kajian (siakad_bahan_kajian.source_id). Wajib bila kode_bk kosong.',
+                            'kode_bk' => 'Kode BK (unik per prodi). Dipakai bila bk_source_id kosong; butuh kode_prodi/id_feeder_prodi.',
+                            'cpl_source_id' => 'source_id CPL (siakad_cpl.source_id). Wajib bila kode_cpl kosong.',
+                            'kode_cpl' => 'Kode CPL (unik per prodi). Dipakai bila cpl_source_id kosong; butuh kode_prodi/id_feeder_prodi.',
+                            'kode_prodi' => 'Kode program studi (kode_prodi atau kode_prodi_dikti). Dicoba lebih dulu. Wajib bila BK atau CPL diidentifikasi lewat kode.',
+                            'id_feeder_prodi' => 'UUID prodi di Neo Feeder (siakad_program_studi.id_feeder). Fallback bila kode_prodi tidak ditemukan atau ambigu.',
+                        ],
+                    ],
+                ],
+                'expected_schema' => [
+                    'type' => 'object',
+                    'description' => 'Respons paginasi pemetaan CPL-BK: {data: [...], pagination: {current_page, total_pages}}.',
+                    'properties' => [
+                        'data' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'bk_source_id' => ['type' => 'string'],
+                                    'kode_bk' => ['type' => 'string'],
                                     'cpl_source_id' => ['type' => 'string'],
                                     'kode_cpl' => ['type' => 'string'],
                                     'kode_prodi' => ['type' => 'string'],
@@ -1022,6 +1236,10 @@ class IamApiIntegrationSeeder extends Seeder
                 'siakad_obe_profesi_karir' => $this->profesiKarirSourcePrompt($integrationRef['expected_schema']),
                 'siakad_obe_cpl' => $this->cplSourcePrompt($integrationRef['expected_schema']),
                 'siakad_obe_pemetaan_cpl_pl' => $this->pemetaanCplPlSourcePrompt($integrationRef['expected_schema']),
+                'siakad_obe_pemetaan_cpl_bk' => $this->pemetaanCplBkSourcePrompt($integrationRef['expected_schema']),
+                'siakad_obe_bahan_kajian' => $this->bahanKajianSourcePrompt($integrationRef['expected_schema']),
+                'siakad_obe_pemetaan_bk_mk' => $this->pemetaanBkMkSourcePrompt($integrationRef['expected_schema']),
+                'siakad_obe_pemetaan_cpl_mk' => $this->pemetaanCplMkSourcePrompt($integrationRef['expected_schema']),
                 default => null,
             };
         }
@@ -1272,6 +1490,120 @@ Ketentuan:
 PROMPT;
     }
 
+    private function pemetaanBkMkSourcePrompt(array $expectedSchema): string
+    {
+        $schema = json_encode($expectedSchema, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return <<<PROMPT
+Saya sedang menyiapkan integrasi pemetaan "Bahan Kajian (BK) - Mata Kuliah (MK)" OBE dari sistem sumber ke modul SIAKAD/OBE RAGI. Kontrak data ditetapkan oleh sistem RAGI; sistem sumber yang menyesuaikan.
+
+Bantu siapkan endpoint API sumber yang read-only dengan method GET untuk mengambil daftar tautan antara Bahan Kajian dan Mata Kuliah. SATU BARIS = SATU TAUTAN (satu pasangan BK dan MK); jangan mengirim array MK di dalam satu baris BK. Ikuti kontrak data berikut:
+{$schema}
+
+Contoh satu data:
+{
+  "bk_source_id": "BK-SRC-0001",
+  "kode_bk": "BK-01",
+  "id_feeder_mk": "df7a0539-e3a9-432c-8752-8126fa140113",
+  "kode_mk": "MICP4205",
+  "kode_prodi": "58302",
+  "id_feeder_prodi": "ed1245dd-0afa-4f4b-aff3-965b8a2626e7",
+  "kode_kurikulum": "PDDIKTI-80e92f48-aedb-4846-a822-55b76baccd7f",
+  "id_feeder_kurikulum": "80e92f48-aedb-4846-a822-55b76baccd7f"
+}
+
+Ketentuan:
+- Bahan Kajian harus SUDAH disinkronkan (integrasi Perumusan Bahan Kajian). Mata Kuliah RAGI berasal dari PDDikti dan harus sudah ada di sana.
+- Cara mengenali BK: bk_source_id (sama dengan yang dikirim pada integrasi Bahan Kajian), atau kode_bk. Source_id diprioritaskan bila dikirim.
+- Cara mengenali MK: id_feeder_mk (UUID mata kuliah di Neo Feeder) adalah pengenal utama dan paling aman. Jangan mengarang UUID dan jangan mengisinya dengan ID lokal sistem sumber. Bila id_feeder_mk dikirim tetapi tidak ditemukan, baris dilewati (tidak beralih ke kode_mk).
+- kode_mk dipakai bila id_feeder_mk tidak ada. Kode MK berulang antar kurikulum, sehingga dicari di dalam satu kurikulum: kode_kurikulum / id_feeder_kurikulum bila dikirim, selain itu kurikulum milik BK.
+- kode_prodi atau id_feeder_prodi wajib bila BK dikenali lewat kode_bk. Jangan mengisi kode_prodi dengan UUID.
+- BK dan MK dalam satu tautan harus berasal dari program studi dan kurikulum yang sama; bila berbeda, baris dilewati.
+- RAGI hanya MENAMBAH tautan. Tautan yang sudah ada tidak diubah, dan tautan yang hilang dari respons TIDAK dilepas. Jangan kirim tautan yang sudah dihapus di sumber.
+- Kembalikan JSON berupa objek dengan properti data berisi array, dan pagination {current_page, total_pages}. Dukung parameter page dan per_page (maks 100).
+- Jelaskan URL endpoint, format autentikasi (Bearer atau X-API-KEY), serta contoh respons sukses dan error. Balas HTTP 4xx/5xx untuk error, jangan HTTP 200.
+- Laporkan lebih dulu berapa MK sumber yang punya UUID Neo Feeder.
+- Jangan melakukan perubahan atau impor data ke database tujuan; berikan rancangan dan hasil validasi terlebih dahulu.
+PROMPT;
+    }
+
+    private function pemetaanCplMkSourcePrompt(array $expectedSchema): string
+    {
+        $schema = json_encode($expectedSchema, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return <<<PROMPT
+Saya sedang menyiapkan integrasi pemetaan "CPL - Mata Kuliah (MK)" OBE dari sistem sumber ke modul SIAKAD/OBE RAGI. Kontrak data ditetapkan oleh sistem RAGI; sistem sumber yang menyesuaikan.
+
+Bantu siapkan endpoint API sumber yang read-only dengan method GET untuk mengambil daftar tautan antara CPL dan Mata Kuliah. SATU BARIS = SATU TAUTAN (satu pasangan CPL dan MK). Ikuti kontrak data berikut:
+{$schema}
+
+Contoh satu data:
+{
+  "cpl_source_id": "CPL-SRC-0003",
+  "kode_cpl": "CPL-03",
+  "id_feeder_mk": "df7a0539-e3a9-432c-8752-8126fa140113",
+  "kode_mk": "MICP4205",
+  "kode_prodi": "58302",
+  "id_feeder_prodi": "ed1245dd-0afa-4f4b-aff3-965b8a2626e7",
+  "kode_kurikulum": "PDDIKTI-80e92f48-aedb-4846-a822-55b76baccd7f",
+  "id_feeder_kurikulum": "80e92f48-aedb-4846-a822-55b76baccd7f"
+}
+
+Ketentuan:
+- Sebelum merancang, laporkan apakah sistem sumber menyimpan pemetaan CPL-MK tersendiri. Bila tidak, JANGAN menurunkannya sendiri dari CPL-BK dan BK-MK; laporkan dulu supaya diputuskan program studi.
+- CPL harus SUDAH disinkronkan (integrasi Perumusan CPL). Mata Kuliah RAGI berasal dari PDDikti dan harus sudah ada di sana.
+- Cara mengenali CPL: cpl_source_id (sama dengan yang dikirim pada integrasi CPL), atau kode_cpl. Source_id diprioritaskan bila dikirim.
+- Cara mengenali MK: id_feeder_mk bila sumber memilikinya; jangan mengarang UUID. Bila id_feeder_mk dikirim tetapi tidak ditemukan, baris dilewati. Selain itu kode_mk tanpa spasi, dicari di dalam satu kurikulum: kode_kurikulum / id_feeder_kurikulum bila dikirim, selain itu kurikulum milik CPL.
+- Pastikan kode_mk menunjuk mata kuliah yang sama di kedua sistem; kode yang sama untuk mata kuliah berbeda akan menautkan ke mata kuliah yang salah.
+- kode_prodi atau id_feeder_prodi wajib bila CPL dikenali lewat kode_cpl. Jangan mengisi kode_prodi dengan UUID.
+- CPL dan MK dalam satu tautan harus berasal dari program studi dan kurikulum yang sama; bila berbeda, baris dilewati.
+- RAGI hanya MENAMBAH tautan. Tautan yang hilang dari respons TIDAK dilepas, jadi jangan kirim tautan yang sudah dihapus di sumber.
+- Kembalikan JSON berupa objek dengan properti data berisi array, dan pagination {current_page, total_pages}. Dukung parameter page dan per_page (maks 100).
+- Jelaskan URL endpoint, format autentikasi (Bearer atau X-API-KEY), serta contoh respons sukses dan error. Balas HTTP 4xx/5xx untuk error, jangan HTTP 200.
+- Jangan melakukan perubahan atau impor data ke database tujuan; berikan rancangan dan hasil validasi terlebih dahulu.
+PROMPT;
+    }
+
+    private function bahanKajianSourcePrompt(array $expectedSchema): string
+    {
+        $schema = json_encode($expectedSchema, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return <<<PROMPT
+Saya sedang menyiapkan integrasi master OBE "Perumusan Bahan Kajian" dari sistem sumber ke modul SIAKAD/OBE RAGI. Kontrak data ditetapkan oleh sistem RAGI; sistem sumber yang menyesuaikan.
+
+Bantu siapkan endpoint API sumber yang read-only dengan method GET untuk mengambil daftar Bahan Kajian per program studi. Ikuti kontrak data berikut:
+{$schema}
+
+Contoh satu data:
+{
+  "source_id": "BK-SRC-0001",
+  "kode_bk": "BK-01",
+  "nama_bk": "Rekayasa Perangkat Lunak",
+  "kode_prodi": "58302",
+  "id_feeder_prodi": "ed1245dd-0afa-4f4b-aff3-965b8a2626e7",
+  "kode_kurikulum": "PDDIKTI-80e92f48-aedb-4846-a822-55b76baccd7f",
+  "id_feeder_kurikulum": "80e92f48-aedb-4846-a822-55b76baccd7f",
+  "nidn_koordinator": "0011223344",
+  "deskripsi": "Prinsip, proses, dan metode pengembangan perangkat lunak."
+}
+
+Ketentuan:
+- Bahan kajian SELALU milik satu program studi: kode_prodi atau id_feeder_prodi wajib terisi dan harus cocok; baris tanpa prodi atau dengan prodi tidak dikenal dilewati.
+- Program studi dikirim lewat DUA field yang berbeda, jangan dicampur:
+  * kode_prodi: KODE program studi (mis. "58302"). Dicoba lebih dulu. Jangan mengisi kode_prodi dengan UUID.
+  * id_feeder_prodi: UUID prodi di Neo Feeder. Fallback bila kode_prodi tidak ditemukan atau ambigu. Sertakan keduanya bila tersedia; jangan mengarang kode atau UUID.
+- source_id harus stabil dan tidak berubah untuk bahan kajian yang sama (maks 100 karakter). Minimal salah satu dari source_id atau kode_bk harus ada. kode_bk (maks 50) wajib untuk bahan kajian baru dan unik per program studi.
+- nama_bk wajib diisi (maks 255 karakter).
+- Kurikulum opsional: kode_kurikulum dicoba lebih dulu, lalu id_feeder_kurikulum; keduanya harus milik program studi yang sama. Terisi tetapi tidak ditemukan = baris dilewati.
+- nidn_koordinator opsional. Bila tidak ditemukan di RAGI, nilainya diabaikan (koordinator yang sudah ada dipertahankan) dan baris tetap disimpan.
+- Relasi Bahan Kajian ke CPL dan Mata Kuliah tidak ikut dalam payload ini.
+- Field opsional yang tidak dikirim tidak mengubah data di RAGI; kirim null hanya bila memang ingin mengosongkan nilainya. RAGI tidak menghapus data yang hilang dari respons.
+- Kembalikan JSON berupa objek dengan properti data berisi array, dan pagination {current_page, total_pages}. Dukung parameter page dan per_page (maks 100).
+- Jelaskan URL endpoint, format autentikasi (Bearer atau X-API-KEY), serta contoh respons sukses dan error. Balas HTTP 4xx/5xx untuk error, jangan HTTP 200.
+- Jangan melakukan perubahan atau impor data ke database tujuan; berikan rancangan dan hasil validasi terlebih dahulu.
+PROMPT;
+    }
+
     private function pemetaanCplPlSourcePrompt(array $expectedSchema): string
     {
         $schema = json_encode($expectedSchema, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -1299,6 +1631,40 @@ Ketentuan:
   * kode_prodi: KODE program studi (mis. "58302"). Dicoba lebih dulu. Jangan mengisi kode_prodi dengan UUID.
   * id_feeder_prodi: UUID prodi di Neo Feeder. Fallback bila kode_prodi tidak ditemukan atau ambigu. Sertakan keduanya bila tersedia; jangan mengarang kode atau UUID.
 - PL dan CPL dalam satu tautan harus berasal dari program studi yang sama; bila berbeda, baris dilewati.
+- RAGI hanya MENAMBAH tautan. Tautan yang sudah ada tidak diubah, dan tautan yang hilang dari respons TIDAK dilepas.
+- Kembalikan JSON berupa objek dengan properti data berisi array, dan pagination {current_page, total_pages}. Dukung parameter page dan per_page (maks 100).
+- Jelaskan URL endpoint, format autentikasi (Bearer atau X-API-KEY), serta contoh respons sukses dan error. Balas HTTP 4xx/5xx untuk error, jangan HTTP 200.
+- Jangan melakukan perubahan atau impor data ke database tujuan; berikan rancangan dan hasil validasi terlebih dahulu.
+PROMPT;
+    }
+
+    private function pemetaanCplBkSourcePrompt(array $expectedSchema): string
+    {
+        $schema = json_encode($expectedSchema, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return <<<PROMPT
+Saya sedang menyiapkan integrasi pemetaan "CPL - Bahan Kajian (BK)" OBE dari sistem sumber ke modul SIAKAD/OBE RAGI. Kontrak data ditetapkan oleh sistem RAGI; sistem sumber yang menyesuaikan.
+
+Bantu siapkan endpoint API sumber yang read-only dengan method GET untuk mengambil daftar tautan antara Bahan Kajian dan CPL. SATU BARIS = SATU TAUTAN (satu pasangan BK dan CPL); jangan mengirim array CPL di dalam satu baris BK. Ikuti kontrak data berikut:
+{$schema}
+
+Contoh satu data:
+{
+  "bk_source_id": "BK-SRC-0001",
+  "kode_bk": "BK-01",
+  "cpl_source_id": "CPL-SRC-0003",
+  "kode_cpl": "CPL-03",
+  "kode_prodi": "58302",
+  "id_feeder_prodi": "ed1245dd-0afa-4f4b-aff3-965b8a2626e7"
+}
+
+Ketentuan:
+- Bahan Kajian dan CPL harus SUDAH disinkronkan lebih dulu ke RAGI (integrasi Perumusan Bahan Kajian dan Perumusan CPL). Tautan ke BK/CPL yang belum ada dilewati.
+- Cara mengenali BK: bk_source_id (source_id BK yang sama dengan yang dikirim pada integrasi Bahan Kajian), atau kode_bk. Cara mengenali CPL: cpl_source_id atau kode_cpl. Source_id diprioritaskan bila dikirim. Minimal satu pengenal per sisi.
+- Program studi wajib dikirim bila salah satu sisi hanya memakai kode (kode_bk atau kode_cpl tanpa source_id), karena kode hanya unik per program studi. Dikirim lewat DUA field yang berbeda, jangan dicampur:
+  * kode_prodi: KODE program studi (mis. "58302"). Dicoba lebih dulu. Jangan mengisi kode_prodi dengan UUID.
+  * id_feeder_prodi: UUID prodi di Neo Feeder. Fallback bila kode_prodi tidak ditemukan atau ambigu. Sertakan keduanya bila tersedia; jangan mengarang kode atau UUID.
+- BK dan CPL dalam satu tautan harus berasal dari program studi yang sama; bila berbeda, baris dilewati.
 - RAGI hanya MENAMBAH tautan. Tautan yang sudah ada tidak diubah, dan tautan yang hilang dari respons TIDAK dilepas.
 - Kembalikan JSON berupa objek dengan properti data berisi array, dan pagination {current_page, total_pages}. Dukung parameter page dan per_page (maks 100).
 - Jelaskan URL endpoint, format autentikasi (Bearer atau X-API-KEY), serta contoh respons sukses dan error. Balas HTTP 4xx/5xx untuk error, jangan HTTP 200.

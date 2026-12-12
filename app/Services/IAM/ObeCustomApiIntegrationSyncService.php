@@ -27,6 +27,10 @@ class ObeCustomApiIntegrationSyncService
         'syncProfesiKarir' => 'siakad.kurikulum.manage',
         'syncCpl' => 'siakad.kurikulum.manage',
         'syncPemetaanCplPl' => 'siakad.kurikulum.manage',
+        'syncBahanKajian' => 'siakad.kurikulum.manage',
+        'syncPemetaanCplBk' => 'siakad.kurikulum.manage',
+        'syncPemetaanBkMk' => 'siakad.kurikulum.manage',
+        'syncPemetaanCplMk' => 'siakad.kurikulum.manage',
     ];
 
     public function __construct(private ObeCustomApiSyncService $syncService) {}
