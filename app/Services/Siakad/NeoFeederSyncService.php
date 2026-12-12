@@ -178,6 +178,15 @@ class NeoFeederSyncService
                     'sks_diakui' => $mhs->konversiTransfer?->details?->sum('sks_asal') ?? 0,
                 ];
 
+                $idPtAsal = $mhs->id_perguruan_tinggi_asal ?? $mhs->konversiTransfer?->id_perguruan_tinggi_asal ?? null;
+                if (!empty($idPtAsal)) {
+                    $record['id_perguruan_tinggi_asal'] = $idPtAsal;
+                }
+                $idProdiAsal = $mhs->id_prodi_asal ?? $mhs->konversiTransfer?->id_prodi_asal ?? null;
+                if (!empty($idProdiAsal)) {
+                    $record['id_prodi_asal'] = $idProdiAsal;
+                }
+
                 $action = $mhs->id_feeder_riwayat ? 'UpdateRiwayatPendidikanMahasiswa' : 'InsertRiwayatPendidikanMahasiswa';
                 $payload = ['record' => $record];
                 if ($mhs->id_feeder_riwayat) {
@@ -308,6 +317,15 @@ class NeoFeederSyncService
             'biaya_masuk' => 0,
             'sks_diakui' => $mhs->konversiTransfer?->details?->sum('sks_asal') ?? 0,
         ];
+
+        $idPtAsal = $mhs->id_perguruan_tinggi_asal ?? $mhs->konversiTransfer?->id_perguruan_tinggi_asal ?? null;
+        if (!empty($idPtAsal)) {
+            $riwayatRecord['id_perguruan_tinggi_asal'] = $idPtAsal;
+        }
+        $idProdiAsal = $mhs->id_prodi_asal ?? $mhs->konversiTransfer?->id_prodi_asal ?? null;
+        if (!empty($idProdiAsal)) {
+            $riwayatRecord['id_prodi_asal'] = $idProdiAsal;
+        }
 
         $riwayatAction = $mhs->id_feeder_riwayat ? 'UpdateRiwayatPendidikanMahasiswa' : 'InsertRiwayatPendidikanMahasiswa';
         $riwayatPayload = ['record' => $riwayatRecord];
@@ -1994,5 +2012,29 @@ class NeoFeederSyncService
             'Pindahan' => 7,
         ];
         return $map[$jalur] ?? 3;
+    }
+
+    /**
+     * Ambil referensi Perguruan Tinggi dari Neo Feeder (GetAllPT)
+     */
+    public function getReferensiPT(string $filter = '', int $limit = 50, int $offset = 0)
+    {
+        return $this->feederService->request('GetAllPT', [
+            'filter' => $filter,
+            'limit' => $limit,
+            'offset' => $offset,
+        ]);
+    }
+
+    /**
+     * Ambil referensi Program Studi dari Neo Feeder (GetAllProdi)
+     */
+    public function getReferensiProdi(string $filter = '', int $limit = 50, int $offset = 0)
+    {
+        return $this->feederService->request('GetAllProdi', [
+            'filter' => $filter,
+            'limit' => $limit,
+            'offset' => $offset,
+        ]);
     }
 }
