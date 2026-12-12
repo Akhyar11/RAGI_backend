@@ -752,7 +752,7 @@ Sistem ini memanggil `GET {url_api}?page=N&per_page=M` dengan `Authorization: Be
 | `nama_rumpun` | Ya | Maks 150 |
 | `kode_prodi` | Tidak | Cocok `kode_prodi`/`kode_prodi_dikti`; dicoba lebih dulu. Kode yang cocok ke lebih dari satu prodi dianggap ambigu |
 | `id_feeder_prodi` | Tidak | UUID Neo Feeder prodi (`siakad_program_studi.id_feeder`). **Fallback** bila `kode_prodi` tidak ditemukan/ambigu. Kedua field kosong = rumpun global; salah satu terisi tapi tidak ada yang cocok = baris dilewati |
-| `nidn_koordinator` | Tidak | Tidak ditemukan = koordinator dikosongkan + peringatan. Dikirim `null` = dikosongkan. Tidak dikirim = tidak diubah |
+| `nidn_koordinator` | Tidak | Tidak ditemukan = diabaikan (koordinator lama dipertahankan) + peringatan. Dikirim `null` = dikosongkan. Tidak dikirim = tidak diubah |
 | `deskripsi`, `is_active` | Tidak | Hanya diubah bila key dikirim |
 
 ### Aturan upsert
@@ -1002,4 +1002,76 @@ Field opsional yang tidak dikirim tidak mengubah data lokal. Aturan upsert sama 
 ## Kolom `display_module` (badge modul)
 
 Field read-only `display_module` (nullable, maks 50) pada data integrasi menunjuk kode modul di Master Modul (`core_modules.code`) untuk badge di UI bila berbeda dari `module` induk. Seeder mengisinya `obe` untuk semua integrasi master OBE (`siakad_obe_*`); integrasi lain `null`. Tidak dapat diubah lewat request API (diisi seeder). Warna badge diambil frontend dari `primary_color` modul tersebut; modul `obe` didaftarkan oleh `ModuleSeeder`.
+
+---
+
+## Sync Master OBE via Custom API: Perumusan Bahan Kajian
+
+> **Integrasi**: `siakad_obe_bahan_kajian` (module `siakad`, `source_type=custom_api`, handler `syncBahanKajian`, permission `siakad.kurikulum.manage`)
+> **Pemicu**: `POST /api/admin/api-integrations/{id}/sync` (opsional body: `preview`, `per_page` ≤ 100, `max_pages` ≤ 500). Berjalan di queue: `202` + `progress_id`, sama seperti sync master OBE lain.
+> **Kontrak ditetapkan oleh sistem ini.** Target tabel `siakad_bahan_kajian` (kolom baru `source_id`, string 100, unik).
+
+Sumber menyediakan `GET {url_api}?page=N&per_page=M` → `{ "data": [...], "pagination": { "current_page": 1, "total_pages": 1 } }`.
+
+| Field | Wajib | Aturan |
+|---|---|---|
+| `source_id` | Ya bila `kode_bk` kosong | ID stabil di sumber, maks 100 |
+| `kode_bk` | Ya untuk data baru | Maks 50, unik per prodi |
+| `nama_bk` | Ya | Maks 255 |
+| `kode_prodi` / `id_feeder_prodi` | Salah satu wajib | `kode_prodi` dicoba dulu, UUID Feeder sebagai fallback |
+| `kode_kurikulum` / `id_feeder_kurikulum` | Tidak | Harus di prodi yang sama; terisi tapi tak ditemukan = baris dilewati |
+| `nidn_koordinator` | Tidak | Tak ditemukan = diabaikan (koordinator lama dipertahankan) + peringatan; `null` = dikosongkan; tak dikirim = tidak diubah |
+| `deskripsi` | Tidak | Hanya diubah bila dikirim |
+
+Upsert: `source_id`, lalu `kode_bk` dalam prodi yang sama (data manual diadopsi). Data yang sudah dihapus tidak dipulihkan; tidak ada penghapusan otomatis. Relasi BK ke CPL dan Mata Kuliah tidak termasuk.
+
+Alasan skip: `identitas_kosong`, `nama_kosong`, `terlalu_panjang`, `prodi_kosong`, `prodi_tidak_ditemukan`, `kurikulum_tidak_ditemukan`, `kode_kosong`, `kode_bentrok`, `dihapus_lokal`, `tidak_berubah`; peringatan `peringatan_koordinator_tidak_ditemukan`.
+
+---
+
+## Sync Master OBE via Custom API: Pemetaan CPL - Bahan Kajian
+
+> **Integrasi**: `siakad_obe_pemetaan_cpl_bk` (handler `syncPemetaanCplBk`, permission `siakad.kurikulum.manage`)
+> **Pemicu**: `POST /api/admin/api-integrations/{id}/sync`, berjalan di queue (`202` + `progress_id`). Target pivot `siakad_cpl_bahan_kajian`.
+
+Satu baris = satu tautan: `{ "bk_source_id", "kode_bk", "cpl_source_id", "kode_cpl", "kode_prodi", "id_feeder_prodi" }`, dalam `data[]` + `pagination`.
+
+- Tiap sisi butuh minimal satu pengenal. `*_source_id` diprioritaskan; bila dikirim tetapi tidak ditemukan, baris dilewati (tidak jatuh ke kode).
+- `kode_prodi`/`id_feeder_prodi` wajib bila salah satu sisi hanya memakai kode.
+- BK dan CPL harus satu prodi dan sudah disinkronkan lebih dulu.
+- Hanya menambah tautan; tidak pernah melepas.
+
+Alasan skip: `bk_identitas_kosong`, `cpl_identitas_kosong`, `prodi_kosong`, `prodi_tidak_ditemukan`, `bk_tidak_ditemukan`, `cpl_tidak_ditemukan`, `beda_prodi`, `tidak_berubah`.
+
+---
+
+## Sync Master OBE via Custom API: Pemetaan Bahan Kajian - Mata Kuliah
+
+> **Integrasi**: `siakad_obe_pemetaan_bk_mk` (handler `syncPemetaanBkMk`, permission `siakad.kurikulum.manage`)
+> **Pemicu**: `POST /api/admin/api-integrations/{id}/sync`, berjalan di queue (`202` + `progress_id`). Target pivot `siakad_mata_kuliah_bahan_kajian`.
+
+Satu baris = satu tautan: `{ "bk_source_id", "kode_bk", "id_feeder_mk", "kode_mk", "kode_prodi", "id_feeder_prodi", "kode_kurikulum", "id_feeder_kurikulum" }`, dalam `data[]` + `pagination`.
+
+- BK: `bk_source_id` diprioritaskan; `kode_bk` butuh `kode_prodi`/`id_feeder_prodi`.
+- MK: `id_feeder_mk` diprioritaskan (tidak ditemukan = dilewati). `kode_mk` dicari dalam kurikulum dari baris, atau kurikulum milik BK.
+- BK dan MK harus satu prodi dan satu kurikulum.
+- Hanya menambah tautan; tidak pernah melepas.
+
+Alasan skip: `bk_identitas_kosong`, `mk_identitas_kosong`, `prodi_kosong`, `prodi_tidak_ditemukan`, `kurikulum_tidak_ditemukan`, `kurikulum_kosong`, `bk_tidak_ditemukan`, `mk_tidak_ditemukan`, `beda_prodi`, `beda_kurikulum`, `tidak_berubah`.
+
+---
+
+## Sync Master OBE via Custom API: Pemetaan CPL - Mata Kuliah
+
+> **Integrasi**: `siakad_obe_pemetaan_cpl_mk` (handler `syncPemetaanCplMk`, permission `siakad.kurikulum.manage`)
+> **Pemicu**: `POST /api/admin/api-integrations/{id}/sync`, berjalan di queue (`202` + `progress_id`). Target pivot `siakad_mata_kuliah_cpl`.
+
+Satu baris = satu tautan: `{ "cpl_source_id", "kode_cpl", "id_feeder_mk", "kode_mk", "kode_prodi", "id_feeder_prodi", "kode_kurikulum", "id_feeder_kurikulum" }`, dalam `data[]` + `pagination`.
+
+- CPL: `cpl_source_id` diprioritaskan; `kode_cpl` butuh `kode_prodi`/`id_feeder_prodi`.
+- MK: aturan sama dengan Pemetaan BK-MK.
+- CPL dan MK harus satu prodi, dan satu kurikulum bila CPL terikat kurikulum.
+- Hanya menambah tautan. Tautan yang dilepas manual di matriks akan ditambahkan lagi bila sumber masih mengirimnya.
+
+Alasan skip: `cpl_identitas_kosong`, `mk_identitas_kosong`, `prodi_kosong`, `prodi_tidak_ditemukan`, `kurikulum_tidak_ditemukan`, `kurikulum_kosong`, `cpl_tidak_ditemukan`, `mk_tidak_ditemukan`, `beda_prodi`, `beda_kurikulum`, `tidak_berubah`.
 

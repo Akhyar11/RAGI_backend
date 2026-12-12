@@ -16,6 +16,7 @@ class BahanKajian extends Model
         'program_studi_id',
         'kurikulum_id',
         'kode_bk',
+        'source_id',
         'nama_bk',
         'koordinator_id',
         'deskripsi',
