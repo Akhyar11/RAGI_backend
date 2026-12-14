@@ -4,6 +4,7 @@ namespace App\Services\Siakad;
 
 use App\Models\Siakad\BahanKajian;
 use App\Models\Siakad\Cpl;
+use App\Models\Siakad\CpmkProdi;
 use App\Models\Siakad\JenisCpl;
 use App\Models\Siakad\Kurikulum;
 use App\Models\Siakad\MataKuliah;
@@ -87,6 +88,25 @@ class ObeCustomApiSyncService
     {
         return $this->runSync($options, 'pemetaan CPL-Mata Kuliah (OBE)', 'Pemetaan CPL-MK', 'cpl_source_id', 'kode_cpl',
             fn (mixed $item, array &$summary, bool $preview) => $this->persistPemetaanCplMk($item, $summary, $preview));
+    }
+
+    /** Rumusan CPMK program studi: terikat satu kurikulum dan satu CPL. */
+    public function syncCpmkProdi(array $options = []): array
+    {
+        // CPMK yang sudah diproses pada run ini => CPL-nya, untuk menolak CPMK yang dikirim dengan dua CPL.
+        $seen = [];
+
+        return $this->runSync($options, 'rumusan CPMK (OBE)', 'CPMK', 'source_id', 'kode_cpmk',
+            function (mixed $item, array &$summary, bool $preview) use (&$seen): void {
+                $this->persistCpmkProdi($item, $summary, $preview, $seen);
+            });
+    }
+
+    /** Pemetaan CPL-CPMK-MK: tautan CPMK ke Mata Kuliah (CPL melekat pada CPMK). Hanya menambah. */
+    public function syncPemetaanCpmkMk(array $options = []): array
+    {
+        return $this->runSync($options, 'pemetaan CPL-CPMK-MK (OBE)', 'pemetaan CPMK-MK', 'cpmk_source_id', 'kode_cpmk',
+            fn (mixed $item, array &$summary, bool $preview) => $this->persistPemetaanCpmkMk($item, $summary, $preview));
     }
 
     /** Pemetaan CPL-Profil Lulusan: satu baris = satu tautan (pivot). Hanya menambah, tidak pernah melepas tautan. */
@@ -764,6 +784,173 @@ class ObeCustomApiSyncService
         }
 
         return $mk;
+    }
+
+    private function persistCpmkProdi(mixed $item, array &$summary, bool $preview, array &$seen): void
+    {
+        if (!is_array($item)) {
+            $this->recordSkip($summary, 'invalid_row', 'Item bukan object.');
+            return;
+        }
+        $sourceId = $this->cleanString($item['source_id'] ?? null);
+        $kode = $this->cleanString($item['kode_cpmk'] ?? null);
+        $cplSource = $this->cleanString($item['cpl_source_id'] ?? null);
+        $kodeCpl = $this->cleanString($item['kode_cpl'] ?? null);
+        $ref = $sourceId ?? $kode;
+
+        if ($sourceId === null && $kode === null) {
+            $this->recordSkip($summary, 'identitas_kosong', 'source_id atau kode_cpmk wajib diisi.');
+            return;
+        }
+        if (($kode !== null && mb_strlen($kode) > 50) || ($sourceId !== null && mb_strlen($sourceId) > 100)) {
+            $this->recordSkip($summary, 'terlalu_panjang', 'Panjang field melebihi batas (kode 50, source_id 100).', $ref);
+            return;
+        }
+        if ($cplSource === null && $kodeCpl === null) {
+            $this->recordSkip($summary, 'cpl_identitas_kosong', 'cpl_source_id atau kode_cpl wajib diisi.', $ref);
+            return;
+        }
+
+        $prodi = $this->resolveProdiFromRow($item, $summary, $ref);
+        if ($prodi === false) {
+            return;
+        }
+        if ($prodi === null && $cplSource === null) {
+            $this->recordSkip($summary, 'prodi_kosong', 'kode_prodi atau id_feeder_prodi wajib diisi bila CPL diidentifikasi lewat kode.', $ref);
+            return;
+        }
+        $cpl = $this->findActiveBySourceOrKode(Cpl::class, 'kode_cpl', $cplSource, $kodeCpl, $prodi);
+        if ($cpl === null) {
+            $this->recordSkip($summary, 'cpl_tidak_ditemukan', 'CPL tidak ditemukan (sinkronkan CPL lebih dulu).', $ref);
+            return;
+        }
+
+        // Kurikulum: dari baris, atau milik CPL. Kolom wajib diisi dan tidak boleh bertentangan dengan CPL.
+        $kurikulumId = $this->resolveKurikulumFromRow($item, (int) $cpl->program_studi_id, $summary, $ref);
+        if ($kurikulumId === false) {
+            return;
+        }
+        $kurikulumId ??= $cpl->kurikulum_id;
+        if ($kurikulumId === null) {
+            $this->recordSkip($summary, 'kurikulum_kosong', 'Kurikulum wajib diisi (CPL tidak terikat kurikulum).', $ref);
+            return;
+        }
+        if ($cpl->kurikulum_id !== null && (int) $cpl->kurikulum_id !== (int) $kurikulumId) {
+            $this->recordSkip($summary, 'beda_kurikulum', 'CPL berada di kurikulum yang berbeda.', $ref);
+            return;
+        }
+
+        $seenKey = $sourceId !== null ? "s:{$sourceId}" : "k:{$kurikulumId}:{$kode}";
+        if (isset($seen[$seenKey]) && $seen[$seenKey] !== (int) $cpl->id) {
+            $this->recordSkip($summary, 'cpl_ganda', 'CPMK yang sama dikirim dengan CPL berbeda; hanya baris pertama yang dipakai.', $ref);
+            return;
+        }
+        $seen[$seenKey] = (int) $cpl->id;
+
+        $deskripsi = array_key_exists('deskripsi', $item) ? $this->cleanString($item['deskripsi']) : null;
+        if (array_key_exists('deskripsi', $item) && $deskripsi === null) {
+            $this->recordSkip($summary, 'deskripsi_kosong', 'deskripsi tidak boleh kosong.', $ref);
+            return;
+        }
+
+        $found = $this->findLocalModel(CpmkProdi::class, 'kode_cpmk', 'CPMK', $sourceId, $kode, $summary, $ref, ['kurikulum_id' => $kurikulumId]);
+        if ($found === false) {
+            return;
+        }
+        if ($found !== null && (int) $found->kurikulum_id !== (int) $kurikulumId) {
+            $this->recordSkip($summary, 'kurikulum_berubah', 'Kurikulum CPMK bersifat tetap dan tidak dipindahkan.', $ref);
+            return;
+        }
+        if ($found === null && $deskripsi === null) {
+            $this->recordSkip($summary, 'deskripsi_kosong', 'deskripsi wajib untuk CPMK baru.', $ref);
+            return;
+        }
+
+        $attributes = ['kurikulum_id' => (int) $kurikulumId, 'cpl_id' => (int) $cpl->id];
+        if ($sourceId !== null) {
+            $attributes['source_id'] = $sourceId;
+        }
+        if ($kode !== null) {
+            $attributes['kode_cpmk'] = $kode;
+        }
+        if ($deskripsi !== null) {
+            $attributes['deskripsi'] = $deskripsi;
+        }
+
+        $this->upsert(CpmkProdi::class, $found, $attributes, $kode, 'kode_cpmk', 'CPMK', $summary, $preview, $ref, false);
+    }
+
+    private function persistPemetaanCpmkMk(mixed $item, array &$summary, bool $preview): void
+    {
+        if (!is_array($item)) {
+            $this->recordSkip($summary, 'invalid_row', 'Item bukan object.');
+            return;
+        }
+        $cpmkSource = $this->cleanString($item['cpmk_source_id'] ?? null);
+        $kodeCpmk = $this->cleanString($item['kode_cpmk'] ?? null);
+        $cplSource = $this->cleanString($item['cpl_source_id'] ?? null);
+        $feederMk = $this->cleanString($item['id_feeder_mk'] ?? null);
+        $kodeMk = $this->cleanString($item['kode_mk'] ?? null);
+        $ref = ($cpmkSource ?? $kodeCpmk ?? '?') . ' -> ' . ($feederMk ?? $kodeMk ?? '?');
+
+        if ($cpmkSource === null && $kodeCpmk === null) {
+            $this->recordSkip($summary, 'cpmk_identitas_kosong', 'cpmk_source_id atau kode_cpmk wajib diisi.', $ref);
+            return;
+        }
+        if ($feederMk === null && $kodeMk === null) {
+            $this->recordSkip($summary, 'mk_identitas_kosong', 'id_feeder_mk atau kode_mk wajib diisi.', $ref);
+            return;
+        }
+
+        $prodi = $this->resolveProdiFromRow($item, $summary, $ref);
+        if ($prodi === false) {
+            return;
+        }
+        if ($prodi === null && $cpmkSource === null) {
+            $this->recordSkip($summary, 'prodi_kosong', 'kode_prodi atau id_feeder_prodi wajib diisi bila CPMK diidentifikasi lewat kode.', $ref);
+            return;
+        }
+
+        $query = CpmkProdi::query()->with(['kurikulum', 'cpl']);
+        if ($cpmkSource !== null) {
+            $query->where('source_id', $cpmkSource);
+        } else {
+            $kurikulumId = $this->resolveKurikulumFromRow($item, $prodi, $summary, $ref);
+            if ($kurikulumId === false) {
+                return;
+            }
+            $query->where('kode_cpmk', $kodeCpmk)
+                ->whereHas('kurikulum', fn ($q) => $q->where('program_studi_id', $prodi))
+                ->when($kurikulumId !== null, fn ($q) => $q->where('kurikulum_id', $kurikulumId));
+        }
+        $matches = $query->limit(2)->get();
+        $cpmk = $matches->first();
+        if ($matches->count() !== 1 || $cpmk->kurikulum === null) {
+            $this->recordSkip($summary, 'cpmk_tidak_ditemukan', 'CPMK tidak ditemukan atau kodenya ambigu (sinkronkan Rumusan CPMK lebih dulu).', $ref);
+            return;
+        }
+        if ($prodi !== null && (int) $cpmk->kurikulum->program_studi_id !== $prodi) {
+            $this->recordSkip($summary, 'beda_prodi', 'CPMK milik program studi lain.', $ref);
+            return;
+        }
+        if ($cplSource !== null && $cpmk->cpl?->source_id !== $cplSource) {
+            $this->recordSkip($summary, 'cpl_tidak_sesuai', 'cpl_source_id berbeda dengan CPL milik CPMK ini.', $ref);
+            return;
+        }
+
+        $mk = $this->resolveMkFromRow($item, $feederMk, $kodeMk, (int) $cpmk->kurikulum->program_studi_id, $cpmk->kurikulum_id, 'CPMK', $summary, $ref);
+        if ($mk === null) {
+            return;
+        }
+
+        if ($cpmk->mataKuliahs()->whereKey($mk->id)->exists()) {
+            $this->recordSkip($summary, 'tidak_berubah', 'Tautan sudah ada.', $ref);
+            return;
+        }
+        if (!$preview) {
+            $cpmk->mataKuliahs()->attach($mk->id);
+        }
+        $summary['created']++;
     }
 
     /** Cari baris aktif (tidak dihapus): source_id dulu; selain itu kode dalam prodi. */

@@ -1095,6 +1095,8 @@ Alasan skip: `cpl_identitas_kosong`, `mk_identitas_kosong`, `prodi_kosong`, `pro
 | Pemetaan CPL-BK | CPL, Bahan Kajian | - |
 | Pemetaan BK-MK | Bahan Kajian, Mata Kuliah | - |
 | Pemetaan CPL-MK | CPL, Mata Kuliah | - |
+| Rumusan CPMK | CPL, Kurikulum | - |
+| Pemetaan CPL-CPMK-MK | Rumusan CPMK, Mata Kuliah | - |
 
 "Terpenuhi" dinilai dari isi tabel tujuan (termasuk data manual), tidak per program studi.
 
@@ -1163,4 +1165,33 @@ Integrasi tanpa aturan prasyarat membalas `"data": []`.
     "message": "Sinkronisasi belum bisa dijalankan. Selesaikan dulu: Sinkronisasi Perumusan Bahan Kajian OBE (data masih kosong)."
 }
 ```
+
+---
+
+## Sync Master OBE via Custom API: Rumusan CPMK
+
+> **Integrasi**: `siakad_obe_cpmk` (handler `syncCpmkProdi`, permission `siakad.kurikulum.manage`)
+> **Pemicu**: `POST /api/admin/api-integrations/{id}/sync`, berjalan di queue (`202` + `progress_id`). Target `siakad_cpmk_prodi` (kolom baru `source_id`, string 100, unik).
+
+`data[]` + `pagination`; tiap baris `{ "source_id", "kode_cpmk", "deskripsi", "cpl_source_id", "kode_cpl", "kode_prodi", "id_feeder_prodi", "kode_kurikulum", "id_feeder_kurikulum" }`.
+
+- Satu CPMK = satu kurikulum + satu CPL. CPMK sama dengan CPL berbeda dalam satu run: hanya baris pertama dipakai (`cpl_ganda`).
+- Kurikulum dari baris atau dari CPL; tidak boleh bertentangan dan tidak dipindahkan setelah dibuat.
+- Upsert: `source_id`, lalu `kode_cpmk` dalam kurikulum yang sama. Data terhapus tidak dipulihkan.
+
+Alasan skip: `identitas_kosong`, `terlalu_panjang`, `cpl_identitas_kosong`, `prodi_kosong`, `prodi_tidak_ditemukan`, `cpl_tidak_ditemukan`, `kurikulum_tidak_ditemukan`, `kurikulum_kosong`, `beda_kurikulum`, `kurikulum_berubah`, `cpl_ganda`, `deskripsi_kosong`, `kode_kosong`, `kode_bentrok`, `dihapus_lokal`, `tidak_berubah`.
+
+---
+
+## Sync Master OBE via Custom API: Pemetaan CPL-CPMK-MK
+
+> **Integrasi**: `siakad_obe_pemetaan_cpmk_mk` (handler `syncPemetaanCpmkMk`, permission `siakad.kurikulum.manage`)
+> **Pemicu**: `POST /api/admin/api-integrations/{id}/sync`, queue (`202` + `progress_id`). Target pivot `siakad_cpmk_prodi_mata_kuliah`.
+
+`data[]` + `pagination`; tiap baris `{ "cpmk_source_id", "kode_cpmk", "cpl_source_id", "id_feeder_mk", "kode_mk", "kode_prodi", "id_feeder_prodi", "kode_kurikulum", "id_feeder_kurikulum" }`.
+
+- CPL melekat pada CPMK; `cpl_source_id` hanya pemeriksaan silang.
+- MK harus satu prodi dan kurikulum dengan CPMK. Hanya menambah tautan, idempoten.
+
+Alasan skip: `cpmk_identitas_kosong`, `mk_identitas_kosong`, `prodi_kosong`, `prodi_tidak_ditemukan`, `cpmk_tidak_ditemukan`, `beda_prodi`, `cpl_tidak_sesuai`, `mk_tidak_ditemukan` (serta alasan resolusi MK yang sama dengan BK-MK), `tidak_berubah`.
 

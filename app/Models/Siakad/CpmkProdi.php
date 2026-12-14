@@ -23,6 +23,7 @@ class CpmkProdi extends Model
         'kurikulum_id',
         'cpl_id',
         'kode_cpmk',
+        'source_id',
         'deskripsi',
     ];
 

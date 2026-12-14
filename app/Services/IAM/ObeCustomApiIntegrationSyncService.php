@@ -31,6 +31,8 @@ class ObeCustomApiIntegrationSyncService
         'syncPemetaanCplBk' => 'siakad.kurikulum.manage',
         'syncPemetaanBkMk' => 'siakad.kurikulum.manage',
         'syncPemetaanCplMk' => 'siakad.kurikulum.manage',
+        'syncCpmkProdi' => 'siakad.kurikulum.manage',
+        'syncPemetaanCpmkMk' => 'siakad.kurikulum.manage',
     ];
 
     public function __construct(

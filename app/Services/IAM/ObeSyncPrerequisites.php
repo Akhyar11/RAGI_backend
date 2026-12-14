@@ -5,6 +5,7 @@ namespace App\Services\IAM;
 use App\Models\IamApiIntegration;
 use App\Models\Siakad\BahanKajian;
 use App\Models\Siakad\Cpl;
+use App\Models\Siakad\CpmkProdi;
 use App\Models\Siakad\Dosen;
 use App\Models\Siakad\JenisCpl;
 use App\Models\Siakad\Kurikulum;
@@ -28,6 +29,7 @@ class ObeSyncPrerequisites
         'siakad_obe_profil_lulusan' => ProfilLulusan::class,
         'siakad_obe_cpl' => Cpl::class,
         'siakad_obe_bahan_kajian' => BahanKajian::class,
+        'siakad_obe_cpmk' => CpmkProdi::class,
     ];
 
     /** sync_handler => [key prasyarat => wajib?]. */
@@ -42,6 +44,8 @@ class ObeSyncPrerequisites
         'syncPemetaanCplBk' => ['siakad_obe_cpl' => true, 'siakad_obe_bahan_kajian' => true],
         'syncPemetaanBkMk' => ['siakad_obe_bahan_kajian' => true, 'siakad_mata_kuliah' => true],
         'syncPemetaanCplMk' => ['siakad_obe_cpl' => true, 'siakad_mata_kuliah' => true],
+        'syncCpmkProdi' => ['siakad_obe_cpl' => true, 'siakad_kurikulum' => true],
+        'syncPemetaanCpmkMk' => ['siakad_obe_cpmk' => true, 'siakad_mata_kuliah' => true],
     ];
 
     /** Apakah handler sudah menyatakan prasyaratnya (array kosong = dinyatakan tanpa prasyarat). */

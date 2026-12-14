@@ -882,6 +882,117 @@ class IamApiIntegrationSeeder extends Seeder
                 'is_active' => true,
             ],
             [
+                'key' => 'siakad_obe_cpmk',
+                'required_permission' => 'siakad.kurikulum.manage',
+                'sync_handler' => 'syncCpmkProdi',
+                'name' => 'Sinkronisasi Rumusan CPMK Prodi OBE',
+                'module' => 'siakad',
+                'display_module' => 'obe',
+                'http_method' => 'GET',
+                'description' => 'Menarik rumusan CPMK program studi dari custom API. Kontrak payload ditetapkan oleh sistem ini; sistem sumber menyesuaikan. Satu CPMK terikat satu kurikulum dan satu CPL. CPL dan kurikulum harus sudah ada.',
+                'source_type' => 'custom_api',
+                'supported_sources' => ['custom_api'],
+                'source_schemas' => [
+                    'custom_api' => [
+                        'source' => 'Custom API (kontrak ditetapkan sistem ini)',
+                        'connection_managed' => false,
+                        'target_entity' => 'obe_cpmk',
+                        'fields' => [
+                            'source_id' => 'ID stabil CPMK di sistem sumber (disimpan ke siakad_cpmk_prodi.source_id). Wajib bila kode_cpmk kosong.',
+                            'kode_cpmk' => 'Kode CPMK (maks 50, unik per kurikulum). Wajib untuk CPMK baru.',
+                            'deskripsi' => 'Rumusan CPMK. Wajib untuk CPMK baru; bila dikirim tidak boleh kosong.',
+                            'cpl_source_id' => 'source_id CPL induk (siakad_cpl.source_id). Wajib bila kode_cpl kosong. Satu CPMK hanya satu CPL.',
+                            'kode_cpl' => 'Kode CPL induk. Dipakai bila cpl_source_id kosong; butuh kode_prodi/id_feeder_prodi.',
+                            'kode_prodi' => 'Kode program studi. Wajib bila CPL diidentifikasi lewat kode.',
+                            'id_feeder_prodi' => 'UUID prodi di Neo Feeder. Fallback bila kode_prodi tidak ditemukan atau ambigu.',
+                            'kode_kurikulum' => 'Kode kurikulum (opsional; bawaan: kurikulum milik CPL).',
+                            'id_feeder_kurikulum' => 'UUID kurikulum di Neo Feeder; fallback kode_kurikulum (opsional).',
+                        ],
+                    ],
+                ],
+                'expected_schema' => [
+                    'type' => 'object',
+                    'description' => 'Respons paginasi CPMK: {data: [...], pagination: {current_page, total_pages}}.',
+                    'properties' => [
+                        'data' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'source_id' => ['type' => 'string'],
+                                    'kode_cpmk' => ['type' => 'string'],
+                                    'deskripsi' => ['type' => 'string'],
+                                    'cpl_source_id' => ['type' => 'string'],
+                                    'kode_cpl' => ['type' => 'string'],
+                                    'kode_prodi' => ['type' => 'string'],
+                                    'id_feeder_prodi' => ['type' => 'string'],
+                                    'kode_kurikulum' => ['type' => 'string'],
+                                    'id_feeder_kurikulum' => ['type' => 'string'],
+                                ],
+                                'required' => ['deskripsi'],
+                            ],
+                        ],
+                    ],
+                ],
+                'auth_type' => 'bearer',
+                'is_active' => true,
+            ],
+            [
+                'key' => 'siakad_obe_pemetaan_cpmk_mk',
+                'required_permission' => 'siakad.kurikulum.manage',
+                'sync_handler' => 'syncPemetaanCpmkMk',
+                'name' => 'Sinkronisasi Pemetaan CPL-CPMK-MK OBE',
+                'module' => 'siakad',
+                'display_module' => 'obe',
+                'http_method' => 'GET',
+                'description' => 'Menarik tautan CPMK ke Mata Kuliah dari custom API. CPL melekat pada CPMK. Satu baris = satu tautan; hanya menambah, tidak pernah melepas. CPMK dan Mata Kuliah harus sudah ada.',
+                'source_type' => 'custom_api',
+                'supported_sources' => ['custom_api'],
+                'source_schemas' => [
+                    'custom_api' => [
+                        'source' => 'Custom API (kontrak ditetapkan sistem ini)',
+                        'connection_managed' => false,
+                        'target_entity' => 'obe_pemetaan_cpmk_mk',
+                        'fields' => [
+                            'cpmk_source_id' => 'source_id CPMK (sama dengan integrasi Rumusan CPMK). Wajib bila kode_cpmk kosong.',
+                            'kode_cpmk' => 'Kode CPMK. Dipakai bila cpmk_source_id kosong; butuh kode_prodi/id_feeder_prodi.',
+                            'cpl_source_id' => 'source_id CPL (opsional, pemeriksaan silang): bila berbeda dengan CPL milik CPMK, baris dilewati.',
+                            'id_feeder_mk' => 'UUID Mata Kuliah di Neo Feeder. Wajib bila kode_mk kosong.',
+                            'kode_mk' => 'Kode Mata Kuliah. Dipakai bila id_feeder_mk kosong atau tidak ditemukan.',
+                            'kode_prodi' => 'Kode program studi.',
+                            'id_feeder_prodi' => 'UUID prodi di Neo Feeder. Fallback kode_prodi.',
+                            'kode_kurikulum' => 'Kode kurikulum (opsional).',
+                            'id_feeder_kurikulum' => 'UUID kurikulum di Neo Feeder (opsional).',
+                        ],
+                    ],
+                ],
+                'expected_schema' => [
+                    'type' => 'object',
+                    'description' => 'Respons paginasi tautan CPMK-MK: {data: [...], pagination: {current_page, total_pages}}.',
+                    'properties' => [
+                        'data' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'cpmk_source_id' => ['type' => 'string'],
+                                    'kode_cpmk' => ['type' => 'string'],
+                                    'cpl_source_id' => ['type' => 'string'],
+                                    'id_feeder_mk' => ['type' => 'string'],
+                                    'kode_mk' => ['type' => 'string'],
+                                    'kode_prodi' => ['type' => 'string'],
+                                    'id_feeder_prodi' => ['type' => 'string'],
+                                    'kode_kurikulum' => ['type' => 'string'],
+                                    'id_feeder_kurikulum' => ['type' => 'string'],
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
+                'auth_type' => 'bearer',
+                'is_active' => true,
+            ],
+            [
                 'key' => 'siakad_obe_bahan_kajian',
                 'required_permission' => 'siakad.kurikulum.manage',
                 'sync_handler' => 'syncBahanKajian',
@@ -1240,6 +1351,8 @@ class IamApiIntegrationSeeder extends Seeder
                 'siakad_obe_bahan_kajian' => $this->bahanKajianSourcePrompt($integrationRef['expected_schema']),
                 'siakad_obe_pemetaan_bk_mk' => $this->pemetaanBkMkSourcePrompt($integrationRef['expected_schema']),
                 'siakad_obe_pemetaan_cpl_mk' => $this->pemetaanCplMkSourcePrompt($integrationRef['expected_schema']),
+                'siakad_obe_cpmk' => $this->cpmkSourcePrompt($integrationRef['expected_schema']),
+                'siakad_obe_pemetaan_cpmk_mk' => $this->pemetaanCpmkMkSourcePrompt($integrationRef['expected_schema']),
                 default => null,
             };
         }
@@ -1558,6 +1671,77 @@ Ketentuan:
 - kode_prodi atau id_feeder_prodi wajib bila CPL dikenali lewat kode_cpl. Jangan mengisi kode_prodi dengan UUID.
 - CPL dan MK dalam satu tautan harus berasal dari program studi dan kurikulum yang sama; bila berbeda, baris dilewati.
 - RAGI hanya MENAMBAH tautan. Tautan yang hilang dari respons TIDAK dilepas, jadi jangan kirim tautan yang sudah dihapus di sumber.
+- Kembalikan JSON berupa objek dengan properti data berisi array, dan pagination {current_page, total_pages}. Dukung parameter page dan per_page (maks 100).
+- Jelaskan URL endpoint, format autentikasi (Bearer atau X-API-KEY), serta contoh respons sukses dan error. Balas HTTP 4xx/5xx untuk error, jangan HTTP 200.
+- Jangan melakukan perubahan atau impor data ke database tujuan; berikan rancangan dan hasil validasi terlebih dahulu.
+PROMPT;
+    }
+
+    private function cpmkSourcePrompt(array $expectedSchema): string
+    {
+        $schema = json_encode($expectedSchema, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return <<<PROMPT
+Saya sedang menyiapkan integrasi master OBE "Rumusan CPMK Program Studi" dari sistem sumber ke modul SIAKAD/OBE RAGI. Kontrak data ditetapkan oleh sistem RAGI; sistem sumber yang menyesuaikan.
+
+Bantu siapkan endpoint API sumber yang read-only dengan method GET untuk mengambil daftar CPMK. Ikuti kontrak data berikut:
+{$schema}
+
+Contoh satu data:
+{
+  "source_id": "CPMK-SRC-0001",
+  "kode_cpmk": "CPMK-01",
+  "deskripsi": "Mampu menerapkan prinsip rekayasa perangkat lunak pada studi kasus.",
+  "cpl_source_id": "CPL-SRC-0003",
+  "kode_cpl": "CPL-03",
+  "kode_prodi": "58302",
+  "id_feeder_prodi": "ed1245dd-0afa-4f4b-aff3-965b8a2626e7",
+  "kode_kurikulum": "PDDIKTI-80e92f48-aedb-4846-a822-55b76baccd7f",
+  "id_feeder_kurikulum": "80e92f48-aedb-4846-a822-55b76baccd7f"
+}
+
+Ketentuan:
+- Sebelum merancang, laporkan: apakah ada CPMK yang tertaut ke LEBIH DARI SATU CPL, dan apakah kode CPMK berulang dalam satu kurikulum. Di RAGI satu CPMK hanya boleh satu CPL dan kode unik per kurikulum; jangan memecah atau menggabungkan data sendiri, laporkan dulu.
+- Yang dimaksud adalah rumusan CPMK tingkat program studi, bukan CPMK per mata kuliah. Tautan CPMK ke mata kuliah tidak ikut dalam payload ini.
+- CPL harus SUDAH disinkronkan (integrasi Perumusan CPL). Dikenali lewat cpl_source_id (sama dengan integrasi CPL) atau kode_cpl; bila lewat kode, kode_prodi atau id_feeder_prodi wajib. Jangan mengisi kode_prodi dengan UUID.
+- Kurikulum wajib diketahui: kode_kurikulum / id_feeder_kurikulum, atau bawaan dari kurikulum CPL. Bila berbeda dari kurikulum CPL, baris dilewati. Kurikulum CPMK tidak bisa dipindahkan setelah dibuat.
+- source_id stabil dan tidak berubah (maks 100). kode_cpmk maks 50. deskripsi wajib untuk CPMK baru.
+- Field opsional yang tidak dikirim tidak mengubah data di RAGI. RAGI tidak menghapus data yang hilang dari respons.
+- Kembalikan JSON berupa objek dengan properti data berisi array, dan pagination {current_page, total_pages}. Dukung parameter page dan per_page (maks 100).
+- Jelaskan URL endpoint, format autentikasi (Bearer atau X-API-KEY), serta contoh respons sukses dan error. Balas HTTP 4xx/5xx untuk error, jangan HTTP 200.
+- Jangan melakukan perubahan atau impor data ke database tujuan; berikan rancangan dan hasil validasi terlebih dahulu.
+PROMPT;
+    }
+
+    private function pemetaanCpmkMkSourcePrompt(array $expectedSchema): string
+    {
+        $schema = json_encode($expectedSchema, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return <<<PROMPT
+Saya sedang menyiapkan integrasi "Pemetaan CPL-CPMK-MK" (tautan CPMK ke Mata Kuliah) dari sistem sumber ke modul SIAKAD/OBE RAGI. Kontrak data ditetapkan oleh sistem RAGI; sistem sumber yang menyesuaikan.
+
+Bantu siapkan endpoint API sumber yang read-only dengan method GET. Satu item = SATU tautan CPMK-MK. Ikuti kontrak data berikut:
+{$schema}
+
+Contoh satu data:
+{
+  "cpmk_source_id": "CPMK-SRC-0001",
+  "kode_cpmk": "CPMK011",
+  "cpl_source_id": "CPL-SRC-0028",
+  "id_feeder_mk": "7b0c2a1e-1111-2222-3333-444455556666",
+  "kode_mk": "TI101",
+  "kode_prodi": null,
+  "id_feeder_prodi": "ed1245dd-0afa-4f4b-aff3-965b8a2626e7",
+  "kode_kurikulum": "PDDIKTI-80e92f48-aedb-4846-a822-55b76baccd7f",
+  "id_feeder_kurikulum": "80e92f48-aedb-4846-a822-55b76baccd7f"
+}
+
+Ketentuan:
+- Sebelum merancang, laporkan: jumlah tautan, CPMK tanpa MK, MK yang tidak punya ID Feeder, dan tautan yang CPMK-nya tidak ikut dikirim /api/cpmk.
+- cpmk_source_id identik dengan source_id pada integrasi Rumusan CPMK. CPMK dan Mata Kuliah harus SUDAH ada di RAGI.
+- id_feeder_mk adalah UUID Mata Kuliah di Neo Feeder; sertakan juga kode_mk. Jangan mengisi kode_prodi dengan UUID.
+- MK harus satu program studi dan satu kurikulum dengan CPMK; yang berbeda akan dilewati. Jangan memindahkan atau menebak pasangan sendiri, laporkan.
+- RAGI hanya MENAMBAH tautan; tautan yang hilang dari respons tidak dilepas.
 - Kembalikan JSON berupa objek dengan properti data berisi array, dan pagination {current_page, total_pages}. Dukung parameter page dan per_page (maks 100).
 - Jelaskan URL endpoint, format autentikasi (Bearer atau X-API-KEY), serta contoh respons sukses dan error. Balas HTTP 4xx/5xx untuk error, jangan HTTP 200.
 - Jangan melakukan perubahan atau impor data ke database tujuan; berikan rancangan dan hasil validasi terlebih dahulu.
