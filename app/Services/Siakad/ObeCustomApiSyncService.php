@@ -4,15 +4,23 @@ namespace App\Services\Siakad;
 
 use App\Models\Siakad\BahanKajian;
 use App\Models\Siakad\Cpl;
+use App\Models\Siakad\Cpmk;
 use App\Models\Siakad\CpmkProdi;
 use App\Models\Siakad\JenisCpl;
 use App\Models\Siakad\Kurikulum;
+use App\Models\Siakad\ObeRubrik;
+use App\Models\Siakad\ObeRubrikKriteria;
 use App\Models\Siakad\MataKuliah;
 use App\Models\Siakad\ProfesiKarir;
 use App\Models\Siakad\ProfilLulusan;
+use App\Models\Siakad\Rps;
+use App\Models\Siakad\RpsMingguan;
+use App\Models\Siakad\RpsReferensi;
+use App\Models\Siakad\SubCpmk;
 use App\Models\Siakad\RumpunMataKuliah;
 use App\Services\Siakad\Concerns\FetchesLegacySiakadApi;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -107,6 +115,57 @@ class ObeCustomApiSyncService
     {
         return $this->runSync($options, 'pemetaan CPL-CPMK-MK (OBE)', 'pemetaan CPMK-MK', 'cpmk_source_id', 'kode_cpmk',
             fn (mixed $item, array &$summary, bool $preview) => $this->persistPemetaanCpmkMk($item, $summary, $preview));
+    }
+
+    public function syncRpsJenisPembelajaran(array $options = []): array
+    {
+        return $this->syncRpsReferensi('jenis_pembelajaran', 'Jenis Pembelajaran RPS', $options);
+    }
+
+    public function syncRpsBentuk(array $options = []): array
+    {
+        return $this->syncRpsReferensi('bentuk', 'Bentuk Pembelajaran RPS', $options);
+    }
+
+    public function syncRpsMetode(array $options = []): array
+    {
+        return $this->syncRpsReferensi('metode', 'Metode Pembelajaran RPS', $options);
+    }
+
+    public function syncRpsKriteria(array $options = []): array
+    {
+        return $this->syncRpsReferensi('kriteria', 'Kriteria Penilaian RPS', $options);
+    }
+
+    public function syncRpsKomponen(array $options = []): array
+    {
+        return $this->syncRpsReferensi('komponen', 'Komponen Evaluasi RPS', $options);
+    }
+
+    /** Referensi RPS: satu tabel, dibedakan kolom `tipe`. Tanpa prodi berarti berlaku untuk semua prodi. */
+    private function syncRpsReferensi(string $tipe, string $label, array $options): array
+    {
+        return $this->runSync($options, "{$label} (OBE)", $label, 'source_id', 'kode',
+            fn (mixed $item, array &$summary, bool $preview) => $this->persistRpsReferensi($tipe, $item, $summary, $preview));
+    }
+
+    /** Kelola Dokumen RPS: dokumen per mata kuliah beserta rencana pertemuan mingguannya. */
+    public function syncRpsDokumen(array $options = []): array
+    {
+        return $this->runSync($options, 'dokumen RPS (OBE)', 'RPS', 'source_id', 'kode_rps',
+            function (mixed $item, array &$summary, bool $preview): void {
+                // Isi RPS saling merujuk (CPMK -> Sub-CPMK -> minggu), jadi pratinjau menulis lalu membatalkannya.
+                if (!$preview) {
+                    $this->persistRpsDokumen($item, $summary);
+                    return;
+                }
+                DB::beginTransaction();
+                try {
+                    $this->persistRpsDokumen($item, $summary);
+                } finally {
+                    DB::rollBack();
+                }
+            });
     }
 
     /** Pemetaan CPL-Profil Lulusan: satu baris = satu tautan (pivot). Hanya menambah, tidak pernah melepas tautan. */
@@ -951,6 +1010,616 @@ class ObeCustomApiSyncService
             $cpmk->mataKuliahs()->attach($mk->id);
         }
         $summary['created']++;
+    }
+
+    private function persistRpsReferensi(string $tipe, mixed $item, array &$summary, bool $preview): void
+    {
+        if (!is_array($item)) {
+            $this->recordSkip($summary, 'invalid_row', 'Item bukan object.');
+            return;
+        }
+        $sourceId = $this->cleanString($item['source_id'] ?? null);
+        $kode = $this->cleanString($item['kode'] ?? null);
+        $nama = $this->cleanString($item['nama'] ?? null);
+        $ref = $sourceId ?? $kode ?? $nama;
+
+        if ($ref === null) {
+            $this->recordSkip($summary, 'identitas_kosong', 'source_id, kode, atau nama wajib diisi.');
+            return;
+        }
+        if (($sourceId !== null && mb_strlen($sourceId) > 100) || ($kode !== null && mb_strlen($kode) > 50) || ($nama !== null && mb_strlen($nama) > 255)) {
+            $this->recordSkip($summary, 'terlalu_panjang', 'Panjang field melebihi batas (source_id 100, kode 50, nama 255).', $ref);
+            return;
+        }
+        $prodi = $this->resolveProdiFromRow($item, $summary, $ref);
+        if ($prodi === false) {
+            return;
+        }
+
+        $found = $sourceId !== null
+            ? RpsReferensi::withTrashed()->where('tipe', $tipe)->where('source_id', $sourceId)->first()
+            : null;
+        // Kode lebih spesifik daripada nama: baris manual diadopsi lewat kode. Lewat nama hanya bila
+        // salah satu sisi belum berkode. Selalu di dalam tipe dan prodi yang sama.
+        foreach (['kode' => $kode, 'nama' => $nama] as $column => $value) {
+            if ($found !== null || $value === null) {
+                continue;
+            }
+            $matches = RpsReferensi::withTrashed()->where('tipe', $tipe)->where('program_studi_id', $prodi)->where($column, $value)
+                ->when($column === 'nama' && $kode !== null, fn ($q) => $q->where(fn ($w) => $w->whereNull('kode')->orWhere('kode', '')))
+                ->limit(2)->get();
+            if ($matches->count() > 1) {
+                $this->recordSkip($summary, 'ambigu', "Lebih dari satu data lokal dengan {$column} yang sama.", $ref);
+                return;
+            }
+            $found = $matches->first();
+            if ($found !== null && $sourceId !== null && $found->source_id !== null && $found->source_id !== $sourceId) {
+                $this->recordSkip($summary, "{$column}_bentrok", "{$column} sudah dipakai data lain dari sumber berbeda.", $ref);
+                return;
+            }
+        }
+        if ($found !== null && $found->trashed()) {
+            $this->recordSkip($summary, 'dihapus_lokal', 'Data sudah dihapus di sistem ini; tidak dipulihkan otomatis.', $ref);
+            return;
+        }
+        if ($nama === null && ($found === null || array_key_exists('nama', $item))) {
+            $this->recordSkip($summary, 'nama_kosong', 'nama wajib diisi.', $ref);
+            return;
+        }
+
+        $attributes = ['tipe' => $tipe];
+        foreach (['source_id' => $sourceId, 'kode' => $kode, 'nama' => $nama] as $column => $value) {
+            if ($value !== null) {
+                $attributes[$column] = $value;
+            }
+        }
+        if (array_key_exists('deskripsi', $item)) {
+            $attributes['deskripsi'] = $this->cleanString($item['deskripsi']);
+        }
+        if (array_key_exists('is_active', $item) && $item['is_active'] !== null) {
+            $attributes['is_active'] = filter_var($item['is_active'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        if ($found === null) {
+            // Data yang sudah nonaktif di sumber dan belum pernah ada di sini tidak diimpor.
+            if (($attributes['is_active'] ?? true) === false) {
+                $this->recordSkip($summary, 'nonaktif_baru', 'Data nonaktif di sumber dan belum ada di sistem ini.', $ref);
+                return;
+            }
+            if (!$preview) {
+                RpsReferensi::create($attributes + ['program_studi_id' => $prodi, 'is_active' => true]);
+            }
+            $summary['created']++;
+            return;
+        }
+        // Prodi hanya diubah bila sumber mengirimnya.
+        if ($prodi !== null) {
+            $attributes['program_studi_id'] = $prodi;
+        }
+        $found->fill($attributes);
+        if (!$found->isDirty()) {
+            $this->recordSkip($summary, 'tidak_berubah', 'Tidak ada perubahan.', $ref);
+            return;
+        }
+        if (!$preview) {
+            $found->save();
+        }
+        $summary['updated']++;
+    }
+
+    private function persistRpsDokumen(mixed $item, array &$summary): void
+    {
+        if (!is_array($item)) {
+            $this->recordSkip($summary, 'invalid_row', 'Item bukan object.');
+            return;
+        }
+        $sourceId = $this->cleanString($item['source_id'] ?? null);
+        if ($sourceId === null) {
+            $this->recordSkip($summary, 'identitas_kosong', 'source_id wajib diisi.');
+            return;
+        }
+        $ref = $sourceId;
+
+        $attributes = [];
+        $limits = [
+            'kode_rps' => 100, 'tahun_ajaran' => 20, 'mata_kuliah_syarat' => 255, 'jenis_pembelajaran' => 100,
+            'deskripsi_singkat' => null, 'bahan_kajian_mk' => null, 'pustaka_utama' => null, 'pustaka_pendukung' => null,
+            'media_pembelajaran_software' => null, 'media_pembelajaran_hardware' => null, 'catatan_revisi' => null,
+        ];
+        foreach ($limits as $field => $max) {
+            if (!array_key_exists($field, $item)) {
+                continue;
+            }
+            $value = $this->cleanString($item[$field]);
+            if ($max !== null && $value !== null && mb_strlen($value) > $max) {
+                $this->recordSkip($summary, 'terlalu_panjang', "{$field} melebihi {$max} karakter.", $ref);
+                return;
+            }
+            // Kolom wajib di database tidak boleh dikosongkan.
+            if ($value !== null || !in_array($field, ['tahun_ajaran', 'mata_kuliah_syarat'], true)) {
+                $attributes[$field] = $value;
+            }
+        }
+        if (mb_strlen($sourceId) > 100) {
+            $this->recordSkip($summary, 'terlalu_panjang', 'source_id melebihi 100 karakter.', $ref);
+            return;
+        }
+        if (isset($attributes['tahun_ajaran']) && !preg_match('/^\d{4}\/\d{4}$/', $attributes['tahun_ajaran'])) {
+            $this->recordSkip($summary, 'tahun_ajaran_tidak_valid', 'tahun_ajaran harus berformat 2026/2027.', $ref);
+            return;
+        }
+        $semester = $item['semester'] ?? null;
+        if ($semester !== null && $semester !== '') {
+            $semester = filter_var($semester, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 14]]);
+            if ($semester === false) {
+                $this->recordSkip($summary, 'semester_tidak_valid', 'semester harus bilangan 1 sampai 14.', $ref);
+                return;
+            }
+            $attributes['semester'] = $semester;
+        }
+        $tanggal = $this->cleanString($item['tanggal_penyusunan'] ?? null);
+        if ($tanggal !== null) {
+            $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $tanggal);
+            if ($parsed === false || $parsed->format('Y-m-d') !== $tanggal) {
+                $this->recordSkip($summary, 'tanggal_tidak_valid', 'tanggal_penyusunan harus berformat YYYY-MM-DD.', $ref);
+                return;
+            }
+            $attributes['tanggal_penyusunan'] = $tanggal;
+        }
+        $status = $this->cleanString($item['status'] ?? null);
+        if ($status !== null && !in_array($status, ['draft', 'diajukan', 'disetujui', 'revisi'], true)) {
+            $this->recordSkip($summary, 'status_tidak_valid', 'status harus draft, diajukan, disetujui, atau revisi.', $ref);
+            return;
+        }
+
+        $feederMk = $this->cleanString($item['id_feeder_mk'] ?? null);
+        $kodeMk = $this->cleanString($item['kode_mk'] ?? null);
+        if ($feederMk === null && $kodeMk === null) {
+            $this->recordSkip($summary, 'mk_identitas_kosong', 'id_feeder_mk atau kode_mk wajib diisi.', $ref);
+            return;
+        }
+        $prodi = $this->resolveProdiFromRow($item, $summary, $ref);
+        if ($prodi === false) {
+            return;
+        }
+        if ($prodi === null) {
+            $this->recordSkip($summary, 'prodi_kosong', 'kode_prodi atau id_feeder_prodi wajib diisi.', $ref);
+            return;
+        }
+        $mk = $this->resolveMkFromRow($item, $feederMk, $kodeMk, $prodi, null, 'RPS', $summary, $ref);
+        if ($mk === null) {
+            return;
+        }
+        $attributes['mata_kuliah_id'] = (int) $mk->id;
+
+        // Jenis pembelajaran dirujuk lewat kode referensi; nama hanya cadangan bila kode tidak dikirim/dikenal.
+        $kodeJenis = $this->cleanString($item['kode_jenis_pembelajaran'] ?? null);
+        if ($kodeJenis !== null) {
+            $jenis = $this->findRpsReferensiByKode('jenis_pembelajaran', $kodeJenis, $prodi);
+            if ($jenis !== null) {
+                $attributes['jenis_pembelajaran'] = mb_substr($jenis->nama, 0, 100);
+            } else {
+                $summary['skip_reasons']['peringatan_jenis_pembelajaran_tidak_ditemukan'] = ($summary['skip_reasons']['peringatan_jenis_pembelajaran_tidak_ditemukan'] ?? 0) + 1;
+            }
+        }
+
+        // NIDN tidak dikenal diabaikan dengan peringatan; null eksplisit mengosongkan.
+        $warn = function () use (&$summary): void {
+            $summary['skip_reasons']['peringatan_dosen_tidak_ditemukan'] = ($summary['skip_reasons']['peringatan_dosen_tidak_ditemukan'] ?? 0) + 1;
+        };
+        foreach (['nidn_pengembang' => 'dosen_pengembang_id', 'nidn_koordinator_rmk' => 'koordinator_rmk_id', 'nidn_kaprodi' => 'kaprodi_id'] as $field => $column) {
+            if (!array_key_exists($field, $item)) {
+                continue;
+            }
+            $nidn = $this->cleanString($item[$field]);
+            if ($nidn === null) {
+                $attributes[$column] = null;
+            } elseif (($dosenId = $this->resolveDosenId(['nidn' => $nidn])) !== null) {
+                $attributes[$column] = $dosenId;
+            } else {
+                $warn();
+            }
+        }
+        if (isset($item['nidn_anggota']) && is_array($item['nidn_anggota'])) {
+            $ids = [];
+            foreach ($item['nidn_anggota'] as $value) {
+                $nidn = $this->cleanString($value);
+                if ($nidn === null) {
+                    continue;
+                }
+                $dosenId = $this->resolveDosenId(['nidn' => $nidn]);
+                $dosenId === null ? $warn() : $ids[] = (int) $dosenId;
+            }
+            // Bila tidak satu pun dikenal, anggota yang sudah ada dibiarkan.
+            if ($ids !== [] || $item['nidn_anggota'] === []) {
+                $attributes['dosen_anggota_ids'] = array_values(array_unique($ids));
+            }
+        }
+
+        $found = Rps::withTrashed()->where('source_id', $sourceId)->first();
+        if ($found === null && isset($attributes['tahun_ajaran'])) {
+            // RPS manual pada mata kuliah dan tahun ajaran yang sama diadopsi, bukan diduplikasi.
+            $found = Rps::withTrashed()->where('mata_kuliah_id', $mk->id)->where('tahun_ajaran', $attributes['tahun_ajaran'])->first();
+            if ($found !== null && $found->source_id !== null) {
+                $this->recordSkip($summary, 'rps_ganda', 'Mata kuliah ini sudah punya RPS lain dari sumber pada tahun ajaran tersebut.', $ref);
+                return;
+            }
+        }
+        if ($found !== null && $found->trashed()) {
+            $this->recordSkip($summary, 'dihapus_lokal', 'RPS sudah dihapus di sistem ini; tidak dipulihkan otomatis.', $ref);
+            return;
+        }
+
+        if ($found === null) {
+            if (!isset($attributes['tahun_ajaran'])) {
+                $this->recordSkip($summary, 'tahun_ajaran_kosong', 'tahun_ajaran wajib untuk RPS baru.', $ref);
+                return;
+            }
+            $attributes += ['semester' => (int) ($mk->semester_anjuran ?: 1)];
+            $attributes['status'] = $status ?? 'draft';
+            $rps = (new Rps())->fill($attributes)->forceFill(['source_id' => $sourceId]);
+            $rps->save();
+            $this->persistRpsIsi($item, $mk, $prodi, $summary);
+            $this->persistRpsMingguan($rps, $item, $prodi, $summary);
+            $summary['created']++;
+            return;
+        }
+
+        // RPS yang sudah disetujui tidak diubah; status alur persetujuan hanya diatur saat dibuat.
+        if ($found->status === Rps::STATUS_DISETUJUI) {
+            $this->recordSkip($summary, 'sudah_disetujui', 'RPS sudah disetujui; tidak diubah oleh sinkronisasi.', $ref);
+            return;
+        }
+        $found->fill($attributes)->forceFill(['source_id' => $sourceId]);
+        $headerChanged = $found->isDirty();
+        if ($headerChanged) {
+            $found->save();
+        }
+        $isiChanged = $this->persistRpsIsi($item, $mk, $prodi, $summary);
+        $weeksChanged = $this->persistRpsMingguan($found, $item, $prodi, $summary);
+        if (!$headerChanged && !$isiChanged && !$weeksChanged) {
+            $this->recordSkip($summary, 'tidak_berubah', 'Tidak ada perubahan.', $ref);
+            return;
+        }
+        $summary['updated']++;
+    }
+
+    /**
+     * Isi yang dibawa dokumen RPS: referensi yang belum ada, CPMK mata kuliah beserta Sub-CPMK, dan rubrik.
+     * Mata Kuliah, dosen, prodi, dan CPL tetap berasal dari sync masternya. Tidak ada yang dihapus.
+     */
+    private function persistRpsIsi(array $item, MataKuliah $mk, int $prodi, array &$summary): bool
+    {
+        $changed = false;
+        $list = static fn (mixed $v): array => is_array($v) ? array_values(array_filter($v, 'is_array')) : [];
+
+        // Referensi hanya dibuat bila kodenya belum ada; pembaruan tetap lewat integrasi referensi.
+        foreach ($list($item['referensi'] ?? null) as $row) {
+            $tipe = $this->cleanString($row['tipe'] ?? null);
+            $kode = $this->cleanString($row['kode'] ?? null);
+            $nama = $this->cleanString($row['nama'] ?? null);
+            if (!in_array($tipe, ['jenis_pembelajaran', 'bentuk', 'metode', 'kriteria', 'komponen'], true)
+                || $kode === null || $nama === null || mb_strlen($kode) > 50 || mb_strlen($nama) > 255) {
+                $this->warnRps($summary, 'peringatan_referensi_tidak_valid');
+                continue;
+            }
+            if ($this->findRpsReferensiByKode($tipe, $kode, $prodi) !== null) {
+                continue;
+            }
+            RpsReferensi::create(['tipe' => $tipe, 'kode' => $kode, 'nama' => $nama, 'program_studi_id' => $prodi, 'is_active' => true]);
+            $this->countRps($summary, 'referensi_created');
+            $changed = true;
+        }
+
+        foreach ($list($item['cpmk'] ?? null) as $row) {
+            $cplSource = $this->cleanString($row['cpl_source_id'] ?? null);
+            $kodeCpl = $this->cleanString($row['kode_cpl'] ?? null);
+            $extra = [];
+            if ($cplSource !== null || $kodeCpl !== null) {
+                $cpl = $this->findActiveBySourceOrKode(Cpl::class, 'kode_cpl', $cplSource, $kodeCpl, $prodi);
+                $cpl === null || (int) $cpl->program_studi_id !== $prodi
+                    ? $this->warnRps($summary, 'peringatan_cpl_tidak_ditemukan')
+                    : $extra['cpl_id'] = (int) $cpl->id;
+            }
+            $cpmk = $this->upsertRpsChild(Cpmk::class, ['mata_kuliah_id' => (int) $mk->id], 'kode_cpmk', $row,
+                ['deskripsi' => null, 'bobot_persentase' => 'angka'], $extra, ['deskripsi'], 'cpmk', $summary, $changed);
+            if ($cpmk === null) {
+                continue;
+            }
+            foreach ($list($row['sub_cpmk'] ?? null) as $sub) {
+                $this->upsertRpsChild(SubCpmk::class, ['cpmk_id' => (int) $cpmk->id], 'kode_sub_cpmk', $sub,
+                    ['deskripsi' => null, 'indikator' => null, 'bobot_persentase' => 'angka'], [], ['deskripsi'], 'sub_cpmk', $summary, $changed);
+            }
+        }
+
+        foreach ($list($item['rubrik'] ?? null) as $row) {
+            $kode = $this->cleanString($row['kode_rubrik'] ?? null);
+            // kode_rubrik unik se-institusi: milik prodi lain tidak disentuh.
+            if ($kode !== null && ObeRubrik::withTrashed()->where('kode_rubrik', $kode)->where(fn ($q) => $q->where('program_studi_id', '!=', $prodi))->exists()) {
+                $this->warnRps($summary, 'peringatan_rubrik_bentrok');
+                continue;
+            }
+            $extra = [];
+            $kodeCpmk = $this->cleanString($row['kode_cpmk'] ?? null);
+            if ($kodeCpmk !== null) {
+                $cpmkId = Cpmk::query()->where('mata_kuliah_id', $mk->id)->where('kode_cpmk', $kodeCpmk)->value('id');
+                $cpmkId === null ? $this->warnRps($summary, 'peringatan_cpmk_tidak_ditemukan') : $extra['cpmk_id'] = (int) $cpmkId;
+            }
+            $rubrik = $this->upsertRpsChild(ObeRubrik::class, ['program_studi_id' => $prodi], 'kode_rubrik', $row,
+                ['nama_rubrik' => null, 'tipe_rubrik' => null, 'deskripsi' => null], $extra, ['nama_rubrik'], 'rubrik', $summary, $changed);
+            if ($rubrik === null) {
+                continue;
+            }
+            foreach ($list($row['kriteria'] ?? null) as $kriteria) {
+                $this->upsertRpsChild(ObeRubrikKriteria::class, ['rubrik_id' => (int) $rubrik->id], 'nama_kriteria', $kriteria,
+                    ['skor_min' => 'angka', 'skor_max' => 'angka', 'bobot_persen' => 'angka', 'urutan' => 'angka', 'deskripsi' => null,
+                        'deskripsi_sangat_baik' => null, 'deskripsi_baik' => null, 'deskripsi_cukup' => null, 'deskripsi_kurang' => null],
+                    [], [], 'rubrik_kriteria', $summary, $changed);
+            }
+        }
+
+        return $changed;
+    }
+
+    /**
+     * Upsert satu anak dokumen RPS menurut kodenya di dalam induk. Null bila dilewati (peringatan dicatat).
+     *
+     * @param class-string<Model> $modelClass
+     * @param array<string, string|null> $fields kolom => 'angka' untuk numerik
+     * @param list<string> $requiredNew
+     */
+    private function upsertRpsChild(string $modelClass, array $parent, string $keyColumn, array $row, array $fields, array $extra, array $requiredNew, string $label, array &$summary, bool &$changed): ?Model
+    {
+        $kode = $this->cleanString($row[$keyColumn] ?? null);
+        if ($kode === null || mb_strlen($kode) > ($keyColumn === 'nama_kriteria' ? 255 : 50)) {
+            $this->warnRps($summary, "peringatan_{$label}_tidak_valid");
+            return null;
+        }
+        $attributes = $extra;
+        foreach ($fields as $column => $type) {
+            if (!array_key_exists($column, $row)) {
+                continue;
+            }
+            $value = $type === 'angka' ? (is_numeric($row[$column]) ? $row[$column] + 0 : null) : $this->cleanString($row[$column]);
+            if ($value !== null) {
+                $attributes[$column] = $value;
+            }
+        }
+
+        $query = in_array(SoftDeletes::class, class_uses_recursive($modelClass), true) ? $modelClass::withTrashed() : $modelClass::query();
+        // Rubrik dicari lewat kode saja karena unik se-institusi.
+        $model = $query->where($modelClass === ObeRubrik::class ? [] : $parent)->where($keyColumn, $kode)->first();
+        if ($model !== null && method_exists($model, 'trashed') && $model->trashed()) {
+            $this->warnRps($summary, "peringatan_{$label}_dihapus_lokal");
+            return null;
+        }
+        if ($model === null) {
+            foreach ($requiredNew as $column) {
+                if (!isset($attributes[$column])) {
+                    $this->warnRps($summary, "peringatan_{$label}_tidak_lengkap");
+                    return null;
+                }
+            }
+            $model = $modelClass::create($parent + [$keyColumn => $kode] + $attributes);
+            $this->countRps($summary, "{$label}_created");
+            $changed = true;
+
+            return $model;
+        }
+        $model->fill($attributes);
+        if ($model->isDirty()) {
+            $model->save();
+            $this->countRps($summary, "{$label}_updated");
+            $changed = true;
+        }
+
+        return $model;
+    }
+
+    private function warnRps(array &$summary, string $reason): void
+    {
+        $summary['skip_reasons'][$reason] = ($summary['skip_reasons'][$reason] ?? 0) + 1;
+    }
+
+    private function countRps(array &$summary, string $key): void
+    {
+        $summary['rincian'][$key] = ($summary['rincian'][$key] ?? 0) + 1;
+    }
+
+    /**
+     * Rencana pertemuan mingguan, dicocokkan per minggu_ke. Referensi dirujuk lewat kode. Field yang tidak
+     * dikirim tidak diubah; minggu yang tidak dikirim tidak dihapus. Mengembalikan true bila ada perubahan.
+     */
+    private function persistRpsMingguan(Rps $rps, array $item, int $prodi, array &$summary): bool
+    {
+        if (!isset($item['mingguan']) || !is_array($item['mingguan'])) {
+            return false;
+        }
+        $warn = function (string $reason) use (&$summary): void {
+            $summary['skip_reasons'][$reason] = ($summary['skip_reasons'][$reason] ?? 0) + 1;
+        };
+        $seen = [];
+        $changed = false;
+        foreach ($item['mingguan'] as $week) {
+            $minggu = is_array($week)
+                ? filter_var($week['minggu_ke'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 16]])
+                : false;
+            if ($minggu === false) {
+                $warn('peringatan_minggu_tidak_valid');
+                continue;
+            }
+            if (isset($seen[$minggu])) {
+                $warn('peringatan_minggu_ganda');
+                continue;
+            }
+            $seen[$minggu] = true;
+
+            $existing = RpsMingguan::where('rps_id', $rps->id)->where('minggu_ke', $minggu)->limit(2)->get();
+            if ($existing->count() > 1) {
+                $warn('peringatan_minggu_ganda');
+                continue;
+            }
+            $model = $existing->first() ?? new RpsMingguan();
+            $attributes = $this->rpsMingguanAttributes($week, $rps, $prodi, $warn);
+            if (!$model->exists) {
+                // Kolom wajib di database: diisi penanda netral, bukan teks karangan.
+                $attributes += ['kemampuan_akhir' => '-', 'bahan_kajian' => '-', 'bentuk_metode' => '-', 'estimasi_waktu' => '-', 'bobot_penilaian' => 0];
+            }
+            $model->fill($attributes + ['minggu_ke' => $minggu]);
+            if ($model->exists && !$model->isDirty()) {
+                continue;
+            }
+            $changed = true;
+            $summary[$model->exists ? 'mingguan_updated' : 'mingguan_created'] = ($summary[$model->exists ? 'mingguan_updated' : 'mingguan_created'] ?? 0) + 1;
+            $model->rps_id = $rps->id;
+            $model->save();
+        }
+
+        return $changed;
+    }
+
+    private function rpsMingguanAttributes(array $week, Rps $rps, int $prodi, \Closure $warn): array
+    {
+        $attributes = [];
+        $texts = ['kemampuan_akhir', 'bahan_kajian', 'topik_materi', 'sub_topik_materi', 'estimasi_waktu', 'pengalaman_belajar',
+            'penugasan_mahasiswa', 'indikator_penilaian', 'teknik_penilaian', 'bentuk_luring', 'bentuk_daring'];
+        foreach ($texts as $field) {
+            if (!array_key_exists($field, $week)) {
+                continue;
+            }
+            $value = $this->cleanString($week[$field]);
+            $required = in_array($field, ['kemampuan_akhir', 'bahan_kajian', 'estimasi_waktu'], true);
+            if ($value !== null || !$required) {
+                $attributes[$field] = $field === 'estimasi_waktu' ? mb_substr($value, 0, 255) : $value;
+            }
+        }
+        // Form sesi memakai kriteria_teknik sebagai cermin teknik_penilaian.
+        if (array_key_exists('teknik_penilaian', $attributes)) {
+            $attributes['kriteria_teknik'] = $attributes['teknik_penilaian'];
+        }
+        if (isset($week['bobot_penilaian']) && $week['bobot_penilaian'] !== '') {
+            if (is_numeric($week['bobot_penilaian']) && $week['bobot_penilaian'] >= 0 && $week['bobot_penilaian'] <= 100) {
+                $attributes['bobot_penilaian'] = number_format((float) $week['bobot_penilaian'], 2, '.', '');
+            } else {
+                $warn('peringatan_bobot_tidak_valid');
+            }
+        }
+
+        foreach (['kode_komponen' => ['komponen', 'komponen_evaluasi_id'], 'kode_kriteria' => ['kriteria', 'kriteria_penilaian_id']] as $field => [$tipe, $column]) {
+            if (!array_key_exists($field, $week)) {
+                continue;
+            }
+            $kode = $this->cleanString($week[$field]);
+            if ($kode === null) {
+                $attributes[$column] = null;
+            } elseif (($referensi = $this->findRpsReferensiByKode($tipe, $kode, $prodi)) !== null) {
+                $attributes[$column] = $referensi->id;
+            } else {
+                $warn("peringatan_{$tipe}_tidak_ditemukan");
+            }
+        }
+
+        $jenis = $this->cleanString($week['kode_jenis_pertemuan'] ?? null);
+        if ($jenis !== null) {
+            if (in_array(strtolower($jenis), ['uts', 'uas'], true)) {
+                $attributes['jenis_pertemuan'] = strtolower($jenis);
+            } elseif (($referensi = $this->findRpsReferensiByKode('jenis_pembelajaran', $jenis, $prodi)) !== null) {
+                $attributes['jenis_pertemuan'] = (string) $referensi->id;
+            } else {
+                $warn('peringatan_jenis_pembelajaran_tidak_ditemukan');
+            }
+        }
+
+        if (array_key_exists('kode_rubrik', $week)) {
+            $kode = $this->cleanString($week['kode_rubrik']);
+            $rubrikId = $kode === null ? null : DB::table('siakad_obe_rubrik')->whereNull('deleted_at')
+                ->where('program_studi_id', $prodi)->where('kode_rubrik', $kode)->value('id');
+            if ($kode !== null && $rubrikId === null) {
+                $warn('peringatan_rubrik_tidak_ditemukan');
+            } else {
+                $attributes['rubrik_id'] = $rubrikId;
+            }
+        }
+
+        if (isset($week['pustaka_ids']) && is_array($week['pustaka_ids'])) {
+            // Penunjuk baris pustaka dokumen, format yang sama dengan form sesi.
+            $pustaka = array_values(array_filter($week['pustaka_ids'], static fn ($v) => is_string($v) && preg_match('/^(utama|pendukung)_[1-9]\d*$/', $v)));
+            if (count($pustaka) !== count($week['pustaka_ids'])) {
+                $warn('peringatan_pustaka_tidak_valid');
+            }
+            $attributes['pustaka_ids'] = $pustaka;
+        }
+
+        if (isset($week['kode_sub_cpmk']) && is_array($week['kode_sub_cpmk'])) {
+            $ids = [];
+            foreach ($week['kode_sub_cpmk'] as $value) {
+                $kode = $this->cleanString($value);
+                if ($kode === null) {
+                    continue;
+                }
+                $matches = DB::table('siakad_sub_cpmk as s')->join('siakad_cpmk as c', 'c.id', '=', 's.cpmk_id')
+                    ->where('c.mata_kuliah_id', $rps->mata_kuliah_id)->where('s.kode_sub_cpmk', $kode)
+                    ->whereNull('s.deleted_at')->whereNull('c.deleted_at')->limit(2)->pluck('s.id');
+                $matches->count() === 1 ? $ids[] = (int) $matches->first() : $warn('peringatan_sub_cpmk_tidak_ditemukan');
+            }
+            if ($ids !== []) {
+                $attributes['sub_cpmk_ids'] = array_values(array_unique($ids));
+                $attributes['sub_cpmk_id'] = $ids[0];
+            }
+        }
+
+        $summaryNames = [];
+        foreach (['luring', 'daring'] as $mode) {
+            if (!isset($week["aktivitas_{$mode}"]) || !is_array($week["aktivitas_{$mode}"])) {
+                continue;
+            }
+            $items = [];
+            $parts = [];
+            foreach ($week["aktivitas_{$mode}"] as $aktivitas) {
+                if (!is_array($aktivitas)) {
+                    continue;
+                }
+                $row = ['id' => $mode . '_' . (count($items) + 1), 'bentuk' => '', 'metode' => '', 'waktu_menit' => max(0, (int) ($aktivitas['waktu_menit'] ?? 0))];
+                $label = [];
+                foreach (['bentuk', 'metode'] as $tipe) {
+                    $kode = $this->cleanString($aktivitas["kode_{$tipe}"] ?? null);
+                    if ($kode === null) {
+                        continue;
+                    }
+                    $referensi = $this->findRpsReferensiByKode($tipe, $kode, $prodi);
+                    if ($referensi === null) {
+                        $warn("peringatan_{$tipe}_tidak_ditemukan");
+                        continue;
+                    }
+                    $row[$tipe] = (string) $referensi->id;
+                    $label[] = ucfirst($tipe) . ": {$referensi->nama}";
+                    $summaryNames[] = $referensi->nama;
+                }
+                if ($row['bentuk'] !== '' || $row['metode'] !== '') {
+                    $items[] = $row;
+                    $parts[] = implode(', ', $label) . " ({$row['waktu_menit']} mnt)";
+                }
+            }
+            // Semua kode tidak dikenal: isi yang sudah ada dibiarkan.
+            if ($items === [] && $week["aktivitas_{$mode}"] !== []) {
+                continue;
+            }
+            $attributes["aktivitas_{$mode}"] = $items;
+            $attributes["bentuk_{$mode}"] = $parts === [] ? null : implode('; ', $parts);
+        }
+        if ($summaryNames !== []) {
+            $attributes['bentuk_metode'] = mb_substr(implode(', ', array_unique($summaryNames)), 0, 255);
+        }
+
+        return $attributes;
+    }
+
+    /** Referensi berkode milik prodi diutamakan, lalu yang berlaku umum. */
+    private function findRpsReferensiByKode(string $tipe, string $kode, int $prodi): ?RpsReferensi
+    {
+        return RpsReferensi::query()->where('tipe', $tipe)->where('kode', $kode)
+            ->where(fn ($q) => $q->where('program_studi_id', $prodi)->orWhereNull('program_studi_id'))
+            ->orderByDesc('program_studi_id')->first();
     }
 
     /** Cari baris aktif (tidak dihapus): source_id dulu; selain itu kode dalam prodi. */

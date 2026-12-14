@@ -12,6 +12,7 @@ use App\Models\Siakad\Kurikulum;
 use App\Models\Siakad\MataKuliah;
 use App\Models\Siakad\ProfilLulusan;
 use App\Models\Siakad\ProgramStudi;
+use App\Models\Siakad\RpsReferensi;
 
 /**
  * Aturan prasyarat sync master OBE. "Terpenuhi" dinilai dari data di tabel tujuan (bukan riwayat sync),
@@ -19,7 +20,7 @@ use App\Models\Siakad\ProgramStudi;
  */
 class ObeSyncPrerequisites
 {
-    /** key integrasi prasyarat => model data tujuannya. */
+    /** key integrasi prasyarat => model data tujuannya (atau [model, tipe]). */
     private const SOURCES = [
         'siakad_program_studi' => ProgramStudi::class,
         'siakad_kurikulum' => Kurikulum::class,
@@ -30,6 +31,10 @@ class ObeSyncPrerequisites
         'siakad_obe_cpl' => Cpl::class,
         'siakad_obe_bahan_kajian' => BahanKajian::class,
         'siakad_obe_cpmk' => CpmkProdi::class,
+        // Referensi RPS berbagi satu tabel; jumlahnya disaring per tipe.
+        'siakad_obe_rps_bentuk' => [RpsReferensi::class, 'bentuk'],
+        'siakad_obe_rps_metode' => [RpsReferensi::class, 'metode'],
+        'siakad_obe_rps_komponen' => [RpsReferensi::class, 'komponen'],
     ];
 
     /** sync_handler => [key prasyarat => wajib?]. */
@@ -46,6 +51,12 @@ class ObeSyncPrerequisites
         'syncPemetaanCplMk' => ['siakad_obe_cpl' => true, 'siakad_mata_kuliah' => true],
         'syncCpmkProdi' => ['siakad_obe_cpl' => true, 'siakad_kurikulum' => true],
         'syncPemetaanCpmkMk' => ['siakad_obe_cpmk' => true, 'siakad_mata_kuliah' => true],
+        'syncRpsDokumen' => ['siakad_mata_kuliah' => true, 'siakad_obe_cpl' => false, 'siakad_dosen' => false, 'siakad_obe_rps_bentuk' => false, 'siakad_obe_rps_metode' => false, 'siakad_obe_rps_komponen' => false],
+        'syncRpsJenisPembelajaran' => ['siakad_program_studi' => false],
+        'syncRpsBentuk' => ['siakad_program_studi' => false],
+        'syncRpsMetode' => ['siakad_program_studi' => false],
+        'syncRpsKriteria' => ['siakad_program_studi' => false],
+        'syncRpsKomponen' => ['siakad_program_studi' => false],
     ];
 
     /** Apakah handler sudah menyatakan prasyaratnya (array kosong = dinyatakan tanpa prasyarat). */
@@ -73,7 +84,10 @@ class ObeSyncPrerequisites
         $result = [];
         foreach ($rules as $key => $required) {
             $source = $sources->get($key);
-            $count = self::SOURCES[$key]::query()->count();
+            $target = self::SOURCES[$key];
+            $count = is_array($target)
+                ? $target[0]::query()->where('tipe', $target[1])->count()
+                : $target::query()->count();
             // Status "processing" lebih lama dari masa lock dianggap macet, tidak memblokir.
             $running = $source?->last_status === 'processing'
                 && $source->last_synced_at !== null

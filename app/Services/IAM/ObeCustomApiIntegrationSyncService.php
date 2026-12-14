@@ -33,6 +33,12 @@ class ObeCustomApiIntegrationSyncService
         'syncPemetaanCplMk' => 'siakad.kurikulum.manage',
         'syncCpmkProdi' => 'siakad.kurikulum.manage',
         'syncPemetaanCpmkMk' => 'siakad.kurikulum.manage',
+        'syncRpsDokumen' => 'siakad.kurikulum.manage',
+        'syncRpsJenisPembelajaran' => 'siakad.kurikulum.manage',
+        'syncRpsBentuk' => 'siakad.kurikulum.manage',
+        'syncRpsMetode' => 'siakad.kurikulum.manage',
+        'syncRpsKriteria' => 'siakad.kurikulum.manage',
+        'syncRpsKomponen' => 'siakad.kurikulum.manage',
     ];
 
     public function __construct(
@@ -201,6 +207,11 @@ class ObeCustomApiIntegrationSyncService
             'read_only' => (bool) ($res['read_only'] ?? false),
             'source_total' => $res['fetched'] ?? 0,
             'created' => $res['created'] ?? 0,
+            // Hanya diisi sync dokumen RPS (jumlah rencana pertemuan).
+            // Isi yang ikut dibuat/diperbarui dari dokumen RPS (CPMK, Sub-CPMK, rubrik, referensi).
+            'rincian' => $res['rincian'] ?? [],
+            'mingguan_created' => $res['mingguan_created'] ?? 0,
+            'mingguan_updated' => $res['mingguan_updated'] ?? 0,
             'updated' => $res['updated'] ?? 0,
             'skipped' => $res['skipped'] ?? 0,
             'failed' => $res['failed'] ?? 0,

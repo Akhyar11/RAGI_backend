@@ -1097,6 +1097,8 @@ Alasan skip: `cpl_identitas_kosong`, `mk_identitas_kosong`, `prodi_kosong`, `pro
 | Pemetaan CPL-MK | CPL, Mata Kuliah | - |
 | Rumusan CPMK | CPL, Kurikulum | - |
 | Pemetaan CPL-CPMK-MK | Rumusan CPMK, Mata Kuliah | - |
+| Lima Referensi RPS | - | Program Studi |
+| Kelola Dokumen RPS | Mata Kuliah | CPL, Dosen, Bentuk, Metode, Komponen |
 
 "Terpenuhi" dinilai dari isi tabel tujuan (termasuk data manual), tidak per program studi.
 
@@ -1194,4 +1196,53 @@ Alasan skip: `identitas_kosong`, `terlalu_panjang`, `cpl_identitas_kosong`, `pro
 - MK harus satu prodi dan kurikulum dengan CPMK. Hanya menambah tautan, idempoten.
 
 Alasan skip: `cpmk_identitas_kosong`, `mk_identitas_kosong`, `prodi_kosong`, `prodi_tidak_ditemukan`, `cpmk_tidak_ditemukan`, `beda_prodi`, `cpl_tidak_sesuai`, `mk_tidak_ditemukan` (serta alasan resolusi MK yang sama dengan BK-MK), `tidak_berubah`.
+
+---
+
+## Sync Master OBE via Custom API: Referensi RPS
+
+| Integrasi | Handler | `tipe` |
+|---|---|---|
+| `siakad_obe_rps_jenis_pembelajaran` | `syncRpsJenisPembelajaran` | jenis_pembelajaran |
+| `siakad_obe_rps_bentuk` | `syncRpsBentuk` | bentuk |
+| `siakad_obe_rps_metode` | `syncRpsMetode` | metode |
+| `siakad_obe_rps_kriteria` | `syncRpsKriteria` | kriteria |
+| `siakad_obe_rps_komponen` | `syncRpsKomponen` | komponen |
+
+Permission `siakad.kurikulum.manage`, queue. Target `siakad_rps_referensi` (kolom baru `source_id`, unik bersama `tipe`).
+Baris: `{ "source_id", "kode", "nama", "deskripsi", "kode_prodi", "id_feeder_prodi", "is_active" }`. Tanpa prodi = berlaku semua prodi.
+Upsert: `source_id` dalam tipe, lalu `kode`; `nama` hanya bila salah satu sisi belum berkode (dalam tipe dan prodi sama, baris manual diadopsi). Data terhapus tidak dipulihkan. `is_active: false` hanya menonaktifkan data yang sudah ada; data nonaktif baru dilewati.
+Alasan skip: `nonaktif_baru`, `identitas_kosong`, `terlalu_panjang`, `prodi_tidak_ditemukan`, `ambigu`, `kode_bentrok`, `nama_bentrok`, `nama_kosong`, `dihapus_lokal`, `tidak_berubah`.
+
+---
+
+## Sync Master OBE via Custom API: Kelola Dokumen RPS
+
+> **Integrasi**: `siakad_obe_rps_dokumen` (handler `syncRpsDokumen`, permission `siakad.kurikulum.manage`, queue). Target `siakad_rps` (kolom baru `source_id`, unik) dan `siakad_rps_mingguan`.
+
+Baris: `source_id` (wajib), `kode_rps`, `tahun_ajaran` (`YYYY/YYYY`, wajib untuk baru), `semester` 1-14, `tanggal_penyusunan`, `id_feeder_mk`/`kode_mk` + prodi + kurikulum, `nidn_pengembang`, `nidn_anggota[]`, `nidn_koordinator_rmk`, `nidn_kaprodi`, `deskripsi_singkat`, `bahan_kajian_mk`, `mata_kuliah_syarat`, `jenis_pembelajaran`, `kode_jenis_pembelajaran` (diutamakan daripada nama), `pustaka_utama`, `pustaka_pendukung`, `media_pembelajaran_software`, `media_pembelajaran_hardware`, `status`, `catatan_revisi`.
+
+- Upsert: `source_id`, lalu RPS manual pada MK + tahun ajaran yang sama (diadopsi).
+- RPS berstatus `disetujui` tidak diubah. `status` hanya dipakai saat dibuat.
+- NIDN tidak dikenal diabaikan (peringatan); `null` eksplisit mengosongkan.
+
+Alasan skip: `identitas_kosong`, `terlalu_panjang`, `tahun_ajaran_tidak_valid`, `tahun_ajaran_kosong`, `semester_tidak_valid`, `tanggal_tidak_valid`, `status_tidak_valid`, `mk_identitas_kosong`, `prodi_kosong`, `prodi_tidak_ditemukan`, `mk_tidak_ditemukan`, `rps_ganda`, `dihapus_lokal`, `sudah_disetujui`, `tidak_berubah`.
+
+### Rencana pertemuan (`mingguan[]`)
+
+`minggu_ke` (1-16, wajib), `kode_jenis_pertemuan` (kode Jenis Pembelajaran, atau `uts`/`uas`), `kode_sub_cpmk[]`, `kemampuan_akhir`, `bahan_kajian`, `topik_materi`, `sub_topik_materi`, `aktivitas_luring[]`/`aktivitas_daring[]` (`kode_bentuk`, `kode_metode`, `waktu_menit`), `estimasi_waktu`, `pengalaman_belajar`, `penugasan_mahasiswa`, `indikator_penilaian`, `teknik_penilaian`, `kode_komponen`, `kode_kriteria`, `kode_rubrik`, `bobot_penilaian`.
+
+- Dicocokkan per `minggu_ke`; minggu atau field yang tidak dikirim tidak diubah/dihapus. RPS `disetujui` tidak diubah, termasuk mingguannya.
+- Rujukan lewat kode; kode tidak dikenal menghasilkan peringatan `peringatan_*_tidak_ditemukan` dan isi lama dibiarkan.
+- Kolom wajib minggu baru yang tidak dikirim diisi `-` (bobot 0).
+- Ringkasan hasil menambah `mingguan_created` dan `mingguan_updated`.
+
+### Isi yang dibawa dokumen
+
+- `referensi[]` (`tipe`, `kode`, `nama`): dibuat untuk prodi dokumen bila kodenya belum ada; tidak memperbarui.
+- `cpmk[]` (`kode_cpmk`, `deskripsi`, `bobot_persentase`, `cpl_source_id`/`kode_cpl`) beserta `sub_cpmk[]`: upsert per mata kuliah dan per CPMK (`siakad_cpmk`, `siakad_sub_cpmk`).
+- `rubrik[]` beserta `kriteria[]`: upsert per `kode_rubrik` (unik se-institusi); milik prodi lain tidak disentuh.
+- `mingguan[].pustaka_ids`: `utama_N` / `pendukung_N`, menunjuk baris pustaka dokumen.
+- Program Studi, Mata Kuliah, Dosen, dan CPL tidak dibuat dari RPS. Tidak ada data yang dihapus; data terhapus lokal tidak dipulihkan.
+- Pratinjau menulis lalu membatalkan transaksi. Ringkasan menambah `rincian`.
 

@@ -993,6 +993,105 @@ class IamApiIntegrationSeeder extends Seeder
                 'is_active' => true,
             ],
             [
+                'key' => 'siakad_obe_rps_dokumen',
+                'required_permission' => 'siakad.kurikulum.manage',
+                'sync_handler' => 'syncRpsDokumen',
+                'name' => 'Sinkronisasi Kelola Dokumen RPS OBE',
+                'module' => 'siakad',
+                'display_module' => 'obe',
+                'http_method' => 'GET',
+                'description' => 'Menarik dokumen RPS per mata kuliah dari custom API beserta rencana pertemuan mingguannya. RPS yang sudah disetujui tidak diubah. Mata Kuliah harus sudah ada.',
+                'source_type' => 'custom_api',
+                'supported_sources' => ['custom_api'],
+                'source_schemas' => [
+                    'custom_api' => [
+                        'source' => 'Custom API (kontrak ditetapkan sistem ini)',
+                        'connection_managed' => false,
+                        'target_entity' => 'obe_rps_dokumen',
+                        'fields' => [
+                            'source_id' => 'ID stabil dokumen RPS di sistem sumber (wajib, maks 100).',
+                            'kode_rps' => 'Kode RPS (maks 100).',
+                            'tahun_ajaran' => 'Format 2026/2027. Wajib untuk RPS baru.',
+                            'semester' => '1 sampai 14 (bawaan: semester anjuran MK).',
+                            'tanggal_penyusunan' => 'YYYY-MM-DD.',
+                            'id_feeder_mk' => 'UUID Mata Kuliah di Neo Feeder. Wajib bila kode_mk kosong.',
+                            'kode_mk' => 'Kode Mata Kuliah.',
+                            'kode_prodi' => 'Kode program studi. Wajib bila id_feeder_prodi kosong.',
+                            'id_feeder_prodi' => 'UUID prodi di Neo Feeder.',
+                            'kode_kurikulum' => 'Kode kurikulum (wajib bila MK dikenali lewat kode_mk, atau isi id_feeder_kurikulum).',
+                            'id_feeder_kurikulum' => 'UUID kurikulum di Neo Feeder.',
+                            'nidn_pengembang' => 'NIDN dosen pengembang.',
+                            'nidn_anggota' => 'Array NIDN dosen anggota.',
+                            'nidn_koordinator_rmk' => 'NIDN koordinator RMK.',
+                            'nidn_kaprodi' => 'NIDN kaprodi.',
+                            'deskripsi_singkat' => 'Deskripsi mata kuliah.',
+                            'bahan_kajian_mk' => 'Bahan kajian.',
+                            'mata_kuliah_syarat' => 'Mata kuliah syarat (maks 255).',
+                            'jenis_pembelajaran' => 'Jenis pembelajaran (maks 100). Cadangan bila kode_jenis_pembelajaran tidak dikirim.',
+                            'kode_jenis_pembelajaran' => 'Kode referensi Jenis Pembelajaran (mis. JPB-0001). Diutamakan daripada nama.',
+                            'pustaka_utama' => 'Pustaka utama.',
+                            'pustaka_pendukung' => 'Pustaka pendukung.',
+                            'media_pembelajaran_software' => 'Media perangkat lunak.',
+                            'media_pembelajaran_hardware' => 'Media perangkat keras.',
+                            'status' => 'draft, diajukan, disetujui, atau revisi (hanya dipakai saat RPS dibuat; bawaan draft).',
+                            'catatan_revisi' => 'Catatan revisi.',
+                            'referensi' => 'Array {tipe: jenis_pembelajaran|bentuk|metode|kriteria|komponen, kode, nama}: referensi yang dipakai dokumen; dibuat bila kodenya belum ada.',
+                            'cpmk' => 'Array CPMK mata kuliah: kode_cpmk, deskripsi, bobot_persentase, cpl_source_id atau kode_cpl, sub_cpmk[] (kode_sub_cpmk, deskripsi, indikator, bobot_persentase).',
+                            'rubrik' => 'Array rubrik: kode_rubrik, nama_rubrik, tipe_rubrik, deskripsi, kode_cpmk, kriteria[] (nama_kriteria, skor_min, skor_max, bobot_persen, urutan, deskripsi_sangat_baik, deskripsi_baik, deskripsi_cukup, deskripsi_kurang).',
+                            'mingguan' => 'Array rencana pertemuan: minggu_ke (1-16), kode_jenis_pertemuan, kode_sub_cpmk[], pustaka_ids[] (utama_1, pendukung_2), kemampuan_akhir, topik_materi, sub_topik_materi, bahan_kajian, aktivitas_luring[] dan aktivitas_daring[] ({kode_bentuk, kode_metode, waktu_menit}), estimasi_waktu, pengalaman_belajar, penugasan_mahasiswa, indikator_penilaian, teknik_penilaian, kode_komponen, kode_kriteria, kode_rubrik, bobot_penilaian.',
+                        ],
+                    ],
+                ],
+                'expected_schema' => [
+                    'type' => 'object',
+                    'description' => 'Respons paginasi dokumen RPS: {data: [...], pagination: {current_page, total_pages}}.',
+                    'properties' => [
+                        'data' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'source_id' => ['type' => 'string'],
+                                    'kode_rps' => ['type' => 'string'],
+                                    'tahun_ajaran' => ['type' => 'string'],
+                                    'semester' => ['type' => 'integer'],
+                                    'tanggal_penyusunan' => ['type' => 'string'],
+                                    'id_feeder_mk' => ['type' => 'string'],
+                                    'kode_mk' => ['type' => 'string'],
+                                    'kode_prodi' => ['type' => 'string'],
+                                    'id_feeder_prodi' => ['type' => 'string'],
+                                    'kode_kurikulum' => ['type' => 'string'],
+                                    'id_feeder_kurikulum' => ['type' => 'string'],
+                                    'nidn_pengembang' => ['type' => 'string'],
+                                    'nidn_anggota' => ['type' => 'array'],
+                                    'nidn_koordinator_rmk' => ['type' => 'string'],
+                                    'nidn_kaprodi' => ['type' => 'string'],
+                                    'deskripsi_singkat' => ['type' => 'string'],
+                                    'bahan_kajian_mk' => ['type' => 'string'],
+                                    'mata_kuliah_syarat' => ['type' => 'string'],
+                                    'jenis_pembelajaran' => ['type' => 'string'],
+                                    'kode_jenis_pembelajaran' => ['type' => 'string'],
+                                    'pustaka_utama' => ['type' => 'string'],
+                                    'pustaka_pendukung' => ['type' => 'string'],
+                                    'media_pembelajaran_software' => ['type' => 'string'],
+                                    'media_pembelajaran_hardware' => ['type' => 'string'],
+                                    'status' => ['type' => 'string'],
+                                    'catatan_revisi' => ['type' => 'string'],
+                                    'referensi' => ['type' => 'array'],
+                                    'cpmk' => ['type' => 'array'],
+                                    'rubrik' => ['type' => 'array'],
+                                    'mingguan' => ['type' => 'array'],
+                                ],
+                                'required' => ['source_id', 'tahun_ajaran'],
+                            ],
+                        ],
+                    ],
+                ],
+                'auth_type' => 'bearer',
+                'is_active' => true,
+            ],
+            ...$this->rpsReferensiEntries(),
+            [
                 'key' => 'siakad_obe_bahan_kajian',
                 'required_permission' => 'siakad.kurikulum.manage',
                 'sync_handler' => 'syncBahanKajian',
@@ -1342,6 +1441,8 @@ class IamApiIntegrationSeeder extends Seeder
         foreach ($integrations as &$integrationRef) {
             $integrationRef['source_prompt'] = match ($integrationRef['key']) {
                 'siakad_obe_rumpun_mk' => $this->rumpunMkSourcePrompt($integrationRef['expected_schema']),
+                'siakad_obe_rps_dokumen' => $this->rpsDokumenSourcePrompt($integrationRef['expected_schema']),
+                'siakad_obe_rps_jenis_pembelajaran', 'siakad_obe_rps_bentuk', 'siakad_obe_rps_metode', 'siakad_obe_rps_kriteria', 'siakad_obe_rps_komponen' => $this->rpsReferensiSourcePrompt($integrationRef['name'], $integrationRef['expected_schema']),
                 'siakad_obe_jenis_cpl' => $this->jenisCplSourcePrompt($integrationRef['expected_schema']),
                 'siakad_obe_profil_lulusan' => $this->profilLulusanSourcePrompt($integrationRef['expected_schema']),
                 'siakad_obe_profesi_karir' => $this->profesiKarirSourcePrompt($integrationRef['expected_schema']),
@@ -1742,6 +1843,177 @@ Ketentuan:
 - id_feeder_mk adalah UUID Mata Kuliah di Neo Feeder; sertakan juga kode_mk. Jangan mengisi kode_prodi dengan UUID.
 - MK harus satu program studi dan satu kurikulum dengan CPMK; yang berbeda akan dilewati. Jangan memindahkan atau menebak pasangan sendiri, laporkan.
 - RAGI hanya MENAMBAH tautan; tautan yang hilang dari respons tidak dilepas.
+- Kembalikan JSON berupa objek dengan properti data berisi array, dan pagination {current_page, total_pages}. Dukung parameter page dan per_page (maks 100).
+- Jelaskan URL endpoint, format autentikasi (Bearer atau X-API-KEY), serta contoh respons sukses dan error. Balas HTTP 4xx/5xx untuk error, jangan HTTP 200.
+- Jangan melakukan perubahan atau impor data ke database tujuan; berikan rancangan dan hasil validasi terlebih dahulu.
+PROMPT;
+    }
+
+    /** Lima referensi RPS berbagi kontrak yang sama; hanya `tipe` tujuan yang berbeda. */
+    private function rpsReferensiEntries(): array
+    {
+        $fields = [
+            'source_id' => 'ID stabil data di sistem sumber (maks 100), unik per jenis referensi.',
+            'kode' => 'Kode unik per prodi (maks 50). Penentu identitas utama setelah source_id; sangat disarankan.',
+            'nama' => 'Nama referensi (maks 255). Wajib untuk data baru; bila dikirim tidak boleh kosong.',
+            'deskripsi' => 'Deskripsi (opsional).',
+            'kode_prodi' => 'Kode program studi. Kosongkan bila berlaku untuk semua prodi.',
+            'id_feeder_prodi' => 'UUID prodi di Neo Feeder. Fallback kode_prodi.',
+            'is_active' => 'Status aktif (boolean, opsional).',
+        ];
+        $properties = [];
+        foreach (array_keys($fields) as $field) {
+            $properties[$field] = ['type' => $field === 'is_active' ? 'boolean' : 'string'];
+        }
+        $entries = [];
+        foreach ([
+            'jenis_pembelajaran' => ['syncRpsJenisPembelajaran', 'Jenis Pembelajaran RPS'],
+            'bentuk' => ['syncRpsBentuk', 'Bentuk Pembelajaran RPS'],
+            'metode' => ['syncRpsMetode', 'Metode Pembelajaran RPS'],
+            'kriteria' => ['syncRpsKriteria', 'Kriteria Penilaian RPS'],
+            'komponen' => ['syncRpsKomponen', 'Komponen Evaluasi RPS'],
+        ] as $tipe => [$handler, $label]) {
+            $entries[] = [
+                'key' => "siakad_obe_rps_{$tipe}",
+                'required_permission' => 'siakad.kurikulum.manage',
+                'sync_handler' => $handler,
+                'name' => "Sinkronisasi {$label} OBE",
+                'module' => 'siakad',
+                'display_module' => 'obe',
+                'http_method' => 'GET',
+                'description' => "Menarik referensi {$label} dari custom API. Data tanpa program studi berlaku untuk semua prodi.",
+                'source_type' => 'custom_api',
+                'supported_sources' => ['custom_api'],
+                'source_schemas' => [
+                    'custom_api' => [
+                        'source' => 'Custom API (kontrak ditetapkan sistem ini)',
+                        'connection_managed' => false,
+                        'target_entity' => "obe_rps_{$tipe}",
+                        'fields' => $fields,
+                    ],
+                ],
+                'expected_schema' => [
+                    'type' => 'object',
+                    'description' => "Respons paginasi {$label}: {data: [...], pagination: {current_page, total_pages}}.",
+                    'properties' => [
+                        'data' => [
+                            'type' => 'array',
+                            'items' => ['type' => 'object', 'properties' => $properties, 'required' => ['nama']],
+                        ],
+                    ],
+                ],
+                'auth_type' => 'bearer',
+                'is_active' => true,
+            ];
+        }
+
+        return $entries;
+    }
+
+    private function rpsReferensiSourcePrompt(string $name, array $expectedSchema): string
+    {
+        $schema = json_encode($expectedSchema, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return <<<PROMPT
+Saya sedang menyiapkan integrasi "{$name}" dari sistem sumber ke modul SIAKAD/OBE RAGI. Kontrak data ditetapkan oleh sistem RAGI; sistem sumber yang menyesuaikan.
+
+Bantu siapkan endpoint API sumber yang read-only dengan method GET untuk referensi ini saja (satu endpoint per jenis referensi). Ikuti kontrak data berikut:
+{$schema}
+
+Contoh satu data:
+{
+  "source_id": "REF-SRC-0001",
+  "kode": "REF-0001",
+  "nama": "Contoh nama referensi",
+  "deskripsi": "Penjelasan singkat",
+  "kode_prodi": null,
+  "id_feeder_prodi": null,
+  "is_active": true
+}
+
+Ketentuan:
+- Sebelum merancang, laporkan: jumlah data, apakah datanya per program studi atau berlaku umum, dan apakah ada kode atau nama yang berulang.
+- source_id stabil dan tidak berubah. nama wajib. Jangan menggabungkan atau mengganti nama data sendiri, laporkan dulu.
+- KIRIM kode pada setiap data. RAGI memakai kode sebagai penentu identitas (setelah source_id) karena lebih spesifik daripada nama; nama hanya cadangan untuk data lama yang belum berkode.
+- kode unik per program studi (maks 50), stabil walau nama diedit, dan tidak dipakai ulang untuk data lain. Bila sumber tidak punya kolom kode, turunkan dari ID database (contoh: BPB-0001) dan laporkan aturannya. Kode asli dari prodi tetap dipakai.
+- Kode tampil di pilihan form RPS sebagai "[kode] nama".
+- Data tanpa kode_prodi dan id_feeder_prodi berlaku untuk semua program studi. Jangan mengisi kode_prodi dengan UUID.
+- Field opsional yang tidak dikirim tidak mengubah data di RAGI. RAGI tidak menghapus data yang hilang dari respons.
+- Kembalikan JSON berupa objek dengan properti data berisi array, dan pagination {current_page, total_pages}. Dukung parameter page dan per_page (maks 100).
+- Jelaskan URL endpoint, format autentikasi (Bearer atau X-API-KEY), serta contoh respons sukses dan error. Balas HTTP 4xx/5xx untuk error, jangan HTTP 200.
+- Jangan melakukan perubahan atau impor data ke database tujuan; berikan rancangan dan hasil validasi terlebih dahulu.
+PROMPT;
+    }
+
+    private function rpsDokumenSourcePrompt(array $expectedSchema): string
+    {
+        $schema = json_encode($expectedSchema, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return <<<PROMPT
+Saya sedang menyiapkan integrasi "Kelola Dokumen RPS" dari sistem sumber ke modul SIAKAD/OBE RAGI. Kontrak data ditetapkan oleh sistem RAGI; sistem sumber yang menyesuaikan.
+
+Bantu siapkan endpoint API sumber yang read-only dengan method GET. Satu item = satu dokumen RPS lengkap dengan rencana pertemuan mingguannya di properti mingguan. Ikuti kontrak data berikut:
+{$schema}
+
+Contoh satu data:
+{
+  "source_id": "RPS-SRC-0001",
+  "kode_rps": "RPS-TI101-2026",
+  "tahun_ajaran": "2026/2027",
+  "semester": 1,
+  "tanggal_penyusunan": "2026-08-20",
+  "kode_mk": "TI101",
+  "id_feeder_prodi": "ed1245dd-0afa-4f4b-aff3-965b8a2626e7",
+  "id_feeder_kurikulum": "80e92f48-aedb-4846-a822-55b76baccd7f",
+  "kode_jenis_pembelajaran": "JPB-0003",
+  "nidn_pengembang": "0600000000",
+  "nidn_anggota": [],
+  "deskripsi_singkat": "Ringkasan mata kuliah",
+  "mata_kuliah_syarat": "-",
+  "status": "draft",
+  "pustaka_utama": "Penulis (2024). Judul buku.",
+  "referensi": [{ "tipe": "metode", "kode": "C", "nama": "Ceramah" }],
+  "cpmk": [
+    {
+      "kode_cpmk": "CPMK-1",
+      "deskripsi": "Mampu menjelaskan konsep dasar",
+      "cpl_source_id": "CPL-SRC-0001",
+      "sub_cpmk": [{ "kode_sub_cpmk": "SUB-CPMK-1", "deskripsi": "Mampu menjelaskan ruang lingkup" }]
+    }
+  ],
+  "rubrik": [],
+  "mingguan": [
+    {
+      "minggu_ke": 1,
+      "kode_jenis_pertemuan": "JPB-0001",
+      "kode_sub_cpmk": ["SUB-CPMK-1"],
+      "kemampuan_akhir": "Mampu menjelaskan konsep dasar",
+      "topik_materi": "Pengantar",
+      "sub_topik_materi": "Ruang lingkup",
+      "aktivitas_luring": [{ "kode_bentuk": "BPB-0001", "kode_metode": "C", "waktu_menit": 100 }],
+      "aktivitas_daring": [],
+      "kode_komponen": "KEV-0001",
+      "kode_kriteria": "KRP-0001",
+      "teknik_penilaian": "Tes tulis",
+      "bobot_penilaian": 5
+    }
+  ]
+}
+
+Ketentuan:
+- Sebelum merancang, laporkan: jumlah dokumen, jumlah per tahun ajaran, apakah ada mata kuliah dengan lebih dari satu RPS pada tahun ajaran yang sama, field mana yang tidak dimiliki sumber, apakah isinya memakai HTML, dan teks terpanjang per field.
+- source_id stabil dan tidak berubah. tahun_ajaran berformat 2026/2027. Satu mata kuliah hanya boleh satu RPS per tahun ajaran; jangan memilih atau menggabungkan sendiri, laporkan.
+- Mata kuliah harus SUDAH ada di RAGI, dikenali lewat id_feeder_mk, atau kode_mk di dalam kurikulum yang dikirim.
+- Rujuk Jenis Pembelajaran lewat kode_jenis_pembelajaran (kode yang sama persis dengan integrasi Jenis Pembelajaran), bukan hanya nama. Integrasi Jenis Pembelajaran dijalankan lebih dulu.
+- Dosen dikenali lewat NIDN. NIDN yang tidak dikenal diabaikan; jangan mengarang NIDN. Kirim null hanya bila memang ingin mengosongkan.
+- mingguan: satu objek per minggu_ke (1 sampai 16), tidak boleh ganda dalam satu RPS. Laporkan bila sumber punya beberapa baris untuk satu minggu atau satu baris untuk beberapa minggu.
+- Rujukan di mingguan WAJIB memakai kode yang sama persis dengan integrasi referensinya: kode_jenis_pertemuan (Jenis Pembelajaran, atau "uts"/"uas"), kode_bentuk, kode_metode, kode_komponen, kode_kriteria. Jalankan kelima integrasi referensi lebih dulu. Jangan mengirim nama sebagai pengganti kode.
+- SATU dokumen RPS harus membawa semua isinya: CPMK mata kuliah beserta Sub-CPMK (cpmk), rubrik yang dipakai (rubrik), referensi yang dipakai (referensi), pustaka (satu judul per baris), dan seluruh minggu. kode_sub_cpmk dan kode_rubrik di mingguan merujuk isi tersebut.
+- Yang TIDAK dibuat dari RPS dan harus sudah ada: Program Studi, Mata Kuliah, Dosen, dan CPL. CPL dirujuk lewat cpl_source_id atau kode_cpl.
+- kode_cpmk unik per mata kuliah, kode_sub_cpmk unik per CPMK, kode_rubrik unik se-institusi. Laporkan data yang tidak punya kode atau berulang.
+- Minggu atau field yang tidak dikirim tidak mengubah dan tidak menghapus data di RAGI.
+- status hanya dipakai saat RPS pertama dibuat. RPS yang sudah disetujui di RAGI tidak diubah lagi.
+- Field opsional yang tidak dikirim tidak mengubah data di RAGI. RAGI tidak menghapus data yang hilang dari respons.
 - Kembalikan JSON berupa objek dengan properti data berisi array, dan pagination {current_page, total_pages}. Dukung parameter page dan per_page (maks 100).
 - Jelaskan URL endpoint, format autentikasi (Bearer atau X-API-KEY), serta contoh respons sukses dan error. Balas HTTP 4xx/5xx untuk error, jangan HTTP 200.
 - Jangan melakukan perubahan atau impor data ke database tujuan; berikan rancangan dan hasil validasi terlebih dahulu.

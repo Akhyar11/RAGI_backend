@@ -19,6 +19,7 @@ class RpsReferensi extends Model
         'tipe',
         'program_studi_id',
         'kode',
+        'source_id',
         'nama',
         'deskripsi',
         'is_active',
