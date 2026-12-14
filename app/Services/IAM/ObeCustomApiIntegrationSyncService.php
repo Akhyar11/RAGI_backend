@@ -33,7 +33,10 @@ class ObeCustomApiIntegrationSyncService
         'syncPemetaanCplMk' => 'siakad.kurikulum.manage',
     ];
 
-    public function __construct(private ObeCustomApiSyncService $syncService) {}
+    public function __construct(
+        private ObeCustomApiSyncService $syncService,
+        private ObeSyncPrerequisites $prerequisites,
+    ) {}
 
     public function supports(IamApiIntegration $integration): bool
     {
@@ -94,6 +97,11 @@ class ObeCustomApiIntegrationSyncService
     {
         $this->assertReady($integration);
         Gate::authorize($this->requiredPermission($integration));
+
+        // Pratinjau tidak menulis apa pun, jadi tetap boleh dipakai untuk memeriksa data sumber.
+        if (!filter_var($options['preview'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            $this->prerequisites->assertMet($integration);
+        }
 
         if (config('queue.default') === 'sync') {
             throw new ApiIntegrationSyncException('Sinkronisasi OBE memerlukan queue worker. Atur QUEUE_CONNECTION ke database dan jalankan worker queue default.', 503);

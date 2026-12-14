@@ -76,6 +76,13 @@ Tugasmu menilai FULL Git Diff secara kontekstual dan ketat. Gunakan hanya bukti 
     - Kontrak `docs/specs/api-contract.md` dan dokumentasi API/indeks harus menjelaskan action count yang diverifikasi atau ketidaktersediaannya, queue/progress, batch 500, persistensi per batch, pagination cap, mapping, idempotensi, skip, dan error upstream.
     - Rubrik ini berlaku hanya bila diff menambah/mengubah integrasi import PDDIKTI; jangan mewajibkan job/import pada perubahan yang hanya berupa tes koneksi read-only atau dokumentasi yang tidak mengubah sync.
 
+4. INFORMASI DATA PRASYARAT PADA SETIAP SYNC (WAJIB JIKA DIFF MENAMBAH INTEGRASI/HANDLER SYNC ATAU MENGUBAH SUMBER DATA YANG DIRUJUKNYA):
+    - Setiap sync tulis WAJIB menyatakan data apa yang harus sudah ada: WAJIB (memblokir) atau disarankan (hanya diberitahukan), atau dinyatakan eksplisit tanpa prasyarat (array kosong).
+    - Sync custom API OBE: tambahkan entri di `App\Services\IAM\ObeSyncPrerequisites::RULES` (dan `SOURCES` bila prasyaratnya baru). Handler baru di `HANDLER_PERMISSIONS` tanpa entri RULES = REJECTED.
+    - Sync jalur lain yang baru dan bergantung pada data master (relasi/foreign key) harus menyediakan informasi serupa lewat endpoint prerequisites; sync non-pratinjau menolak 422 bila data wajib belum ada.
+    - Tes dan `docs/api/IAM/IamApiIntegrationController.md` (tabel Prasyarat) harus ikut diperbarui.
+    - Jangan menolak integrasi lama yang tidak diubah oleh diff, dan jangan menuduh RULES tidak ada bila diff tidak menambah handler.
+
 ==================================================================================
 
 Catatan Penilaian:

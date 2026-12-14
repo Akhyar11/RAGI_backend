@@ -150,6 +150,7 @@ Route::middleware('auth:api')->prefix('admin')->group(function () {
     Route::get('api-integrations/{id}', [App\Http\Controllers\IAM\IamApiIntegrationController::class, 'show']);
     Route::put('api-integrations/{id}', [App\Http\Controllers\IAM\IamApiIntegrationController::class, 'update']);
     Route::post('api-integrations/{id}/test', [App\Http\Controllers\IAM\IamApiIntegrationController::class, 'testConnection']);
+    Route::get('api-integrations/{id}/prerequisites', [App\Http\Controllers\IAM\IamApiIntegrationController::class, 'prerequisites']);
     Route::post('api-integrations/{id}/sync', [App\Http\Controllers\IAM\IamApiIntegrationController::class, 'sync']);
     Route::get('api-integrations/student-sync-progress/{progressId}', [App\Http\Controllers\IAM\IamApiIntegrationController::class, 'studentSyncProgress']);
 

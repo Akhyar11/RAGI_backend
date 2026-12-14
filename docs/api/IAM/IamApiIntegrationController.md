@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1` (atau `/api`)  
 > **Autentikasi**: Bearer Token (Sanctum / Passport)  
 > **Dibuat**: 2026-10-12  
-> **Diperbarui**: 2026-12-07
+> **Diperbarui**: 2026-12-14
 
 Controller ini mengelola registrasi integrasi API eksternal tingkat sistem yang dikunci oleh developer dan memberikan akses bagi Admin IAM untuk mengonfigurasi URL endpoint, kredensial token, menguji koneksi, serta menjalankan sinkronisasi data yang didukung.
 
@@ -17,6 +17,7 @@ Controller ini mengelola registrasi integrasi API eksternal tingkat sistem yang 
 | PUT | `/api/api-integrations/{id}` | Update tipe sumber, URL API, Token / Kredensial SISTER, Auth Type, dan Status | ✅ Permission `iam.api_integration.manage` |
 | POST | `/api/api-integrations/{id}/test` | Uji koneksi sumber Custom API, Neo Feeder PDDikti, atau SISTER WS 1.0 | ✅ Permission `iam.api_integration.manage` |
 | POST | `/api/api-integrations/{id}/sync` | Ambil data sumber dan sinkronkan ke master yang didukung (SIMPEG SISTER/SIAKAD/SIKEU) | ✅ Permission `iam.api_integration.manage` |
+| GET | `/api/admin/api-integrations/{id}/prerequisites` | Daftar data prasyarat (wajib/disarankan) sebelum sync | ✅ Permission `iam.api_integration.read` |
 | GET | `/api/admin/api-integrations/student-sync-progress/{progressId}` | Ambil progres sinkronisasi mahasiswa/dosen/kelas PDDIKTI milik peminta | ✅ Permission `iam.api_integration.manage` |
 
 ---
@@ -1074,4 +1075,92 @@ Satu baris = satu tautan: `{ "cpl_source_id", "kode_cpl", "id_feeder_mk", "kode_
 - Hanya menambah tautan. Tautan yang dilepas manual di matriks akan ditambahkan lagi bila sumber masih mengirimnya.
 
 Alasan skip: `cpl_identitas_kosong`, `mk_identitas_kosong`, `prodi_kosong`, `prodi_tidak_ditemukan`, `kurikulum_tidak_ditemukan`, `kurikulum_kosong`, `cpl_tidak_ditemukan`, `mk_tidak_ditemukan`, `beda_prodi`, `beda_kurikulum`, `tidak_berubah`.
+
+---
+
+## Prasyarat Sync Master OBE
+
+`GET /api/admin/api-integrations/{id}/prerequisites` (permission `iam.api_integration.read`) mengembalikan daftar `{ key, name, required, ready, running, data_count, last_status, last_synced_at }`; integrasi non-OBE mengembalikan array kosong.
+
+`POST /sync` (bukan pratinjau) membalas `422` bila ada prasyarat **wajib** yang belum `ready` (data tujuan kosong, atau sync prasyarat sedang berjalan kurang dari 1 jam).
+
+| Sync | Wajib | Anjuran |
+|---|---|---|
+| Rumpun MK | - | Program Studi, Dosen |
+| Jenis CPL, Profesi | - | Program Studi |
+| Profil Lulusan | Program Studi | Kurikulum |
+| CPL | Program Studi | Kurikulum, Jenis CPL |
+| Bahan Kajian | Program Studi | Kurikulum, Dosen |
+| Pemetaan CPL-PL | Profil Lulusan, CPL | - |
+| Pemetaan CPL-BK | CPL, Bahan Kajian | - |
+| Pemetaan BK-MK | Bahan Kajian, Mata Kuliah | - |
+| Pemetaan CPL-MK | CPL, Mata Kuliah | - |
+
+"Terpenuhi" dinilai dari isi tabel tujuan (termasuk data manual), tidak per program studi.
+
+### `GET /api/admin/api-integrations/{id}/prerequisites`
+
+Request headers: `Authorization: Bearer <access_token>`, `Accept: application/json`. Tanpa query parameter dan request body; tidak dipaginasi. Hanya membaca, tidak menulis apa pun.
+
+**200 OK**
+
+```json
+{
+    "status": "success",
+    "message": "Prasyarat sinkronisasi berhasil diambil.",
+    "data": [
+        {
+            "key": "siakad_obe_cpl",
+            "name": "Sinkronisasi Perumusan CPL Prodi OBE",
+            "required": true,
+            "ready": true,
+            "running": false,
+            "data_count": 85,
+            "last_status": "success",
+            "last_synced_at": "2026-12-14T02:00:00.000000Z"
+        },
+        {
+            "key": "siakad_obe_bahan_kajian",
+            "name": "Sinkronisasi Perumusan Bahan Kajian OBE",
+            "required": true,
+            "ready": false,
+            "running": false,
+            "data_count": 0,
+            "last_status": null,
+            "last_synced_at": null
+        }
+    ]
+}
+```
+
+Integrasi tanpa aturan prasyarat membalas `"data": []`.
+
+**401 Unauthorized** (token tidak ada/kedaluwarsa)
+
+```json
+{ "message": "Unauthenticated." }
+```
+
+**403 Forbidden** (tanpa `iam.api_integration.read`)
+
+```json
+{ "message": "This action is unauthorized." }
+```
+
+**404 Not Found** (id integrasi tidak ada)
+
+```json
+{ "message": "No query results for model [App\\Models\\IamApiIntegration] 999" }
+```
+
+### `POST /api/admin/api-integrations/{id}/sync` saat prasyarat wajib belum terpenuhi
+
+**422 Unprocessable Content** (tidak ada job yang diantrekan)
+
+```json
+{
+    "status": "error",
+    "message": "Sinkronisasi belum bisa dijalankan. Selesaikan dulu: Sinkronisasi Perumusan Bahan Kajian OBE (data masih kosong)."
+}
+```
 

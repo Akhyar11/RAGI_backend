@@ -669,6 +669,17 @@ class IamApiIntegrationController extends Controller
         }
     }
 
+    public function prerequisites(int $id, \App\Services\IAM\ObeSyncPrerequisites $prerequisites): JsonResponse
+    {
+        Gate::authorize('iam.api_integration.read');
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Prasyarat sinkronisasi berhasil diambil.',
+            'data' => $prerequisites->check(IamApiIntegration::findOrFail($id)),
+        ]);
+    }
+
     public function studentSyncProgress(Request $request, string $progressId): JsonResponse
     {
         Gate::authorize('iam.api_integration.manage');
