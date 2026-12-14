@@ -332,7 +332,10 @@ class SisterLuaranSyncService
             $detail = null;
             try {
                 $this->throttlePause();
-                $detail = $this->sisterClient->get($integration, "{$endpoint}/{$sisterId}");
+                $rawDetail = $this->sisterClient->get($integration, "{$endpoint}/{$sisterId}");
+                $detail = (isset($rawDetail['data']) && is_array($rawDetail['data']) && ! array_is_list($rawDetail['data']))
+                    ? $rawDetail['data']
+                    : $rawDetail;
             } catch (Throwable $e) {
                 // Fallback memakai summary jika endpoint detail gagal sementara
                 Log::warning("Gagal mengambil detail SISTER {$endpoint}/{$sisterId}: " . $e->getMessage());
@@ -443,6 +446,16 @@ class SisterLuaranSyncService
                 $nextJournalName = $existing->nama_jurnal_prosiding;
             }
 
+            $existingTglTerbit = $existing->tgl_terbit?->format('Y-m-d');
+            $nextTglTerbit = $payload['tgl_terbit'] ?? $existingTglTerbit;
+            if ($existingTglTerbit !== null
+                && $payload['tgl_terbit'] !== null
+                && str_ends_with($payload['tgl_terbit'], '-01-01')
+                && ! str_ends_with($existingTglTerbit, '-01-01')
+                && substr($existingTglTerbit, 0, 4) === substr($payload['tgl_terbit'], 0, 4)) {
+                $nextTglTerbit = $existingTglTerbit;
+            }
+
             $updatable = [
                 'sister_id' => $payload['sister_id'],
                 'judul_artikel' => $payload['judul_artikel'],
@@ -450,12 +463,15 @@ class SisterLuaranSyncService
                 'nama_jurnal_prosiding' => $nextJournalName,
                 'indexing' => $nextIndexing,
                 'volume_issue_tahun' => $payload['volume_issue_tahun'],
-                'tgl_terbit' => $payload['tgl_terbit'] ?? $existing->tgl_terbit,
                 'doi' => $payload['doi'] ?: $existing->doi,
                 'url_artikel' => $payload['url_artikel'] ?: $existing->url_artikel,
                 'publisher' => $payload['publisher'] ?: $existing->publisher,
                 'sumber_sinkronisasi' => 'sister',
             ];
+
+            if ($nextTglTerbit !== $existingTglTerbit) {
+                $updatable['tgl_terbit'] = $nextTglTerbit;
+            }
 
             if (empty($existing->sdg_goals) && ! empty($payload['sdg_goals'])) {
                 $updatable['sdg_goals'] = $payload['sdg_goals'];
@@ -565,14 +581,31 @@ class SisterLuaranSyncService
         $jenisPublikasi = $resolved['jenis_publikasi'];
         $indexing = $resolved['indexing'];
 
-        $tanggalRaw = trim((string) ($src['tanggal'] ?? ''));
-        $year = preg_match('/^(\d{4})/', $tanggalRaw, $m) ? $m[1] : date('Y');
-        $tglTerbit = match (true) {
-            preg_match('/^(\d{4}-\d{2}-\d{2})/', $tanggalRaw, $dm) === 1 => $dm[1],
-            preg_match('/^(\d{4}-\d{2})$/', $tanggalRaw, $dm) === 1 => $dm[1] . '-01',
-            preg_match('/^(\d{4})$/', $tanggalRaw, $dm) === 1 => $dm[1] . '-01-01',
-            default => null,
-        };
+        $dateInfo = $this->parsePublicationDateInfo($src);
+        $tglTerbit = $dateInfo['date'];
+        $year = $dateInfo['year'];
+
+        // Jika SISTER tidak menyediakan tanggal lengkap (kosong/hanya tahun), lengkapi dari OpenAlex/Crossref
+        if ($dateInfo['precision'] !== 'exact') {
+            $externalDate = $resolved['tgl_terbit'] ?? null;
+            if ($externalDate === null || str_ends_with($externalDate, '-01-01')) {
+                $lookedUpDate = $this->indexResolver->resolvePublicationDate($src);
+                if ($lookedUpDate !== null) {
+                    $externalDate = $lookedUpDate;
+                }
+            }
+
+            if ($externalDate !== null) {
+                if ($tglTerbit === null || ! str_ends_with($externalDate, '-01-01')) {
+                    $tglTerbit = $externalDate;
+                }
+                if ($year === null) {
+                    $year = substr($externalDate, 0, 4);
+                }
+            }
+        }
+
+        $year ??= date('Y');
 
         $parts = [];
         if (! empty($src['volume'])) {
@@ -671,10 +704,8 @@ class SisterLuaranSyncService
             $penerbit = 'DJKI / SISTER Kemdiktisaintek';
         }
 
-        $tanggalRaw = trim((string) ($src['tanggal'] ?? ''));
-        $tglCatat = preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggalRaw)
-            ? $tanggalRaw
-            : (preg_match('/^\d{4}$/', $tanggalRaw) ? "{$tanggalRaw}-01-01" : now()->toDateString());
+        $hkiDateInfo = $this->parsePublicationDateInfo($src);
+        $tglCatat = $hkiDateInfo['date'] ?? now()->toDateString();
 
         return [
             'pegawai_id' => $this->resolvePrimaryPegawaiId($src, $pegawai),
@@ -686,6 +717,185 @@ class SisterLuaranSyncService
             'tgl_terbit_catat' => $tglCatat,
             'sdg_goals' => $this->sdgClassifier->classify($judul, $jenisLuaran, $penerbit, $src['keterangan'] ?? null),
         ];
+    }
+
+    /**
+     * Menguraikan tanggal publikasi/luaran dari berbagai kemungkinan field dan format SISTER.
+     *
+     * @param  array<string, mixed>  $src
+     * @return array{date: ?string, precision: 'exact'|'month'|'year'|'none', year: ?string}
+     */
+    private function parsePublicationDateInfo(array $src): array
+    {
+        $candidateKeys = [
+            'tanggal',
+            'tanggal_terbit',
+            'tgl_terbit',
+            'tanggal_publikasi',
+            'tgl_publikasi',
+            'waktu_terbit',
+            'tanggal_pencatatan',
+            'tgl_pencatatan',
+            'tgl_terbit_catat',
+            'published_at',
+            'date',
+        ];
+
+        $bestFallback = null;
+        foreach ($candidateKeys as $key) {
+            $parsed = $this->parseDateString($src[$key] ?? null);
+            if ($parsed['precision'] === 'exact') {
+                return $parsed;
+            }
+            if ($bestFallback === null && $parsed['precision'] !== 'none') {
+                $bestFallback = $parsed;
+            }
+        }
+
+        if ($bestFallback !== null) {
+            return $bestFallback;
+        }
+
+        foreach (['tahun', 'tahun_terbit', 'year'] as $yearKey) {
+            $rawYear = trim((string) ($src[$yearKey] ?? ''));
+            if (preg_match('/^((?:19|20)\d{2})$/', $rawYear, $ym)) {
+                return [
+                    'date' => "{$ym[1]}-01-01",
+                    'precision' => 'year',
+                    'year' => $ym[1],
+                ];
+            }
+        }
+
+        return ['date' => null, 'precision' => 'none', 'year' => null];
+    }
+
+    /**
+     * @return array{date: ?string, precision: 'exact'|'month'|'year'|'none', year: ?string}
+     */
+    private function parseDateString(mixed $raw): array
+    {
+        $text = trim((string) ($raw ?? ''));
+        if ($text === '' || $text === '-') {
+            return ['date' => null, 'precision' => 'none', 'year' => null];
+        }
+
+        // 1. YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD (termasuk ISO timestamp)
+        if (preg_match('/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(?:\D|$)/', $text, $m)) {
+            $y = (int) $m[1];
+            $mo = (int) $m[2];
+            $d = (int) $m[3];
+            if ($y >= 1900 && $y <= 2100 && checkdate($mo, $d, $y)) {
+                return [
+                    'date' => sprintf('%04d-%02d-%02d', $y, $mo, $d),
+                    'precision' => 'exact',
+                    'year' => sprintf('%04d', $y),
+                ];
+            }
+        }
+
+        // 2. DD-MM-YYYY / DD/MM/YYYY / DD.MM.YYYY
+        if (preg_match('/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})(?:\D|$)/', $text, $m)) {
+            $d = (int) $m[1];
+            $mo = (int) $m[2];
+            $y = (int) $m[3];
+            if ($y >= 1900 && $y <= 2100 && checkdate($mo, $d, $y)) {
+                return [
+                    'date' => sprintf('%04d-%02d-%02d', $y, $mo, $d),
+                    'precision' => 'exact',
+                    'year' => sprintf('%04d', $y),
+                ];
+            }
+        }
+
+        $months = [
+            'jan' => 1, 'januari' => 1, 'january' => 1,
+            'feb' => 2, 'februari' => 2, 'february' => 2, 'peb' => 2, 'pebruari' => 2,
+            'mar' => 3, 'maret' => 3, 'march' => 3,
+            'apr' => 4, 'april' => 4,
+            'mei' => 5, 'may' => 5,
+            'jun' => 6, 'juni' => 6, 'june' => 6,
+            'jul' => 7, 'juli' => 7, 'july' => 7,
+            'agu' => 8, 'ags' => 8, 'agustus' => 8, 'aug' => 8, 'august' => 8,
+            'sep' => 9, 'sept' => 9, 'september' => 9,
+            'okt' => 10, 'oktober' => 10, 'oct' => 10, 'october' => 10,
+            'nov' => 11, 'nop' => 11, 'november' => 11, 'nopember' => 11,
+            'des' => 12, 'desember' => 12, 'dec' => 12, 'december' => 12,
+        ];
+
+        // 3. "21 Nov 2025" / "21 November 2025"
+        if (preg_match('/^(\d{1,2})\s+([A-Za-z]+)\.?,?\s+(\d{4})$/u', $text, $m)) {
+            $mo = $months[strtolower($m[2])] ?? null;
+            $d = (int) $m[1];
+            $y = (int) $m[3];
+            if ($mo !== null && $y >= 1900 && $y <= 2100 && checkdate($mo, $d, $y)) {
+                return [
+                    'date' => sprintf('%04d-%02d-%02d', $y, $mo, $d),
+                    'precision' => 'exact',
+                    'year' => sprintf('%04d', $y),
+                ];
+            }
+        }
+
+        // 4. "Nov 21, 2025" / "November 21, 2025"
+        if (preg_match('/^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/u', $text, $m)) {
+            $mo = $months[strtolower($m[1])] ?? null;
+            $d = (int) $m[2];
+            $y = (int) $m[3];
+            if ($mo !== null && $y >= 1900 && $y <= 2100 && checkdate($mo, $d, $y)) {
+                return [
+                    'date' => sprintf('%04d-%02d-%02d', $y, $mo, $d),
+                    'precision' => 'exact',
+                    'year' => sprintf('%04d', $y),
+                ];
+            }
+        }
+
+        // 5. YYYY-MM atau MM-YYYY atau "Nov 2025"
+        if (preg_match('/^(\d{4})[-\/.](\d{1,2})$/', $text, $m)) {
+            $y = (int) $m[1];
+            $mo = (int) $m[2];
+            if ($y >= 1900 && $y <= 2100 && checkdate($mo, 1, $y)) {
+                return [
+                    'date' => sprintf('%04d-%02d-01', $y, $mo),
+                    'precision' => 'month',
+                    'year' => sprintf('%04d', $y),
+                ];
+            }
+        }
+        if (preg_match('/^(\d{1,2})[-\/.](\d{4})$/', $text, $m)) {
+            $mo = (int) $m[1];
+            $y = (int) $m[2];
+            if ($y >= 1900 && $y <= 2100 && checkdate($mo, 1, $y)) {
+                return [
+                    'date' => sprintf('%04d-%02d-01', $y, $mo),
+                    'precision' => 'month',
+                    'year' => sprintf('%04d', $y),
+                ];
+            }
+        }
+        if (preg_match('/^([A-Za-z]+)\.?\s+(\d{4})$/u', $text, $m)) {
+            $mo = $months[strtolower($m[1])] ?? null;
+            $y = (int) $m[2];
+            if ($mo !== null && $y >= 1900 && $y <= 2100) {
+                return [
+                    'date' => sprintf('%04d-%02d-01', $y, $mo),
+                    'precision' => 'month',
+                    'year' => sprintf('%04d', $y),
+                ];
+            }
+        }
+
+        // 6. Tahun saja (YYYY)
+        if (preg_match('/^((?:19|20)\d{2})$/', $text, $m)) {
+            return [
+                'date' => "{$m[1]}-01-01",
+                'precision' => 'year',
+                'year' => $m[1],
+            ];
+        }
+
+        return ['date' => null, 'precision' => 'none', 'year' => null];
     }
 
     /**

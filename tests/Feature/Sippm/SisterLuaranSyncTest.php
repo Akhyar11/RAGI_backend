@@ -768,4 +768,134 @@ HTML;
             'indexing' => 'sinta_2',
         ]);
     }
+
+    public function test_publication_dates_are_parsed_across_formats_and_backfilled_from_external_sources(): void
+    {
+        // Buat 1 entri SISTER lama yang belum memiliki tgl_terbit
+        PublikasiIlmiah::create([
+            'pegawai_id' => $this->dosenSister->id,
+            'sister_id' => 'pub-legacy-null-date',
+            'judul_artikel' => 'Sistem Monitoring Klinik Terpadu',
+            'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
+            'nama_jurnal_prosiding' => 'Jurnal Kesehatan Digital',
+            'indexing' => 'sinta_3',
+            'volume_issue_tahun' => 'Tahun 2025',
+            'tgl_terbit' => null,
+            'is_verified_lppm' => false,
+            'status_verifikasi' => 'pending',
+            'sumber_sinkronisasi' => 'sister',
+        ]);
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+
+            if (str_ends_with($url, '/authorize')) {
+                return Http::response([
+                    'token' => 'jwt-date-parse',
+                    'role' => 'Admin PT',
+                ], 200);
+            }
+
+            if (str_contains($url, '/publikasi?id_sdm=')) {
+                return Http::response([
+                    [
+                        'id' => 'pub-legacy-null-date',
+                        'judul' => 'Sistem Monitoring Klinik Terpadu',
+                        'jenis_publikasi' => 'Jurnal nasional terakreditasi SINTA 3',
+                        'tanggal' => '21-11-2025',
+                    ],
+                    [
+                        'id' => 'pub-indo-date-wrapped',
+                        'judul' => 'Audit Rekam Medis Berbasis Standar',
+                        'jenis_publikasi' => 'Jurnal nasional terakreditasi SINTA 2',
+                    ],
+                    [
+                        'id' => 'pub-no-sister-date-with-doi',
+                        'judul' => 'Deteksi Dini Infeksi Nosokomial',
+                        'jenis_publikasi' => 'Jurnal internasional bereputasi',
+                        'quartile' => 2,
+                        'doi' => '10.1000/jmi.2025.99',
+                    ],
+                ], 200);
+            }
+
+            if (str_contains($url, '/publikasi/pub-legacy-null-date')) {
+                return Http::response([
+                    'id' => 'pub-legacy-null-date',
+                    'judul' => 'Sistem Monitoring Klinik Terpadu',
+                    'nama_jurnal' => 'Jurnal Kesehatan Digital',
+                    'tanggal' => '21-11-2025',
+                    'jenis_publikasi' => 'Jurnal nasional terakreditasi SINTA 3',
+                ], 200);
+            }
+
+            if (str_contains($url, '/publikasi/pub-indo-date-wrapped')) {
+                return Http::response([
+                    'data' => [
+                        'id' => 'pub-indo-date-wrapped',
+                        'judul' => 'Audit Rekam Medis Berbasis Standar',
+                        'nama_jurnal' => 'Jurnal Rekam Medis Indonesia',
+                        'tanggal_terbit' => '15 Agu 2025',
+                        'jenis_publikasi' => 'Jurnal nasional terakreditasi SINTA 2',
+                    ],
+                ], 200);
+            }
+
+            if (str_contains($url, '/publikasi/pub-no-sister-date-with-doi')) {
+                return Http::response([
+                    'id' => 'pub-no-sister-date-with-doi',
+                    'judul' => 'Deteksi Dini Infeksi Nosokomial',
+                    'nama_jurnal' => 'International Journal of Medical Informatics',
+                    'quartile' => 2,
+                    'doi' => '10.1000/jmi.2025.99',
+                    'tanggal' => '',
+                ], 200);
+            }
+
+            if (str_contains($url, 'api.openalex.org/works/')) {
+                return Http::response([
+                    'id' => 'https://openalex.org/W999',
+                    'publication_date' => '2025-09-05',
+                    'publication_year' => 2025,
+                    'cited_by_count' => 7,
+                    'primary_location' => [
+                        'source' => [
+                            'display_name' => 'International Journal of Medical Informatics',
+                            'type' => 'journal',
+                            'host_organization_name' => 'Elsevier',
+                        ],
+                    ],
+                ], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        app()->forgetInstance(\App\Services\Sippm\JournalIndexResolverService::class);
+        app()->forgetInstance(\App\Services\Sippm\SisterLuaranSyncService::class);
+
+        $res = $this->actingAs($this->admin, 'api')
+            ->postJson('/api/sippm/luaran/sister/sync', [
+                'type' => 'publikasi',
+                'mode' => 'single',
+                'pegawai_id' => $this->dosenSister->id,
+            ]);
+
+        $res->assertOk()
+            ->assertJsonPath('data.created', 2)
+            ->assertJsonPath('data.updated', 1);
+
+        $this->assertSame(
+            '2025-11-21',
+            PublikasiIlmiah::where('sister_id', 'pub-legacy-null-date')->firstOrFail()->tgl_terbit?->format('Y-m-d')
+        );
+        $this->assertSame(
+            '2025-08-15',
+            PublikasiIlmiah::where('sister_id', 'pub-indo-date-wrapped')->firstOrFail()->tgl_terbit?->format('Y-m-d')
+        );
+        $this->assertSame(
+            '2025-09-05',
+            PublikasiIlmiah::where('sister_id', 'pub-no-sister-date-with-doi')->firstOrFail()->tgl_terbit?->format('Y-m-d')
+        );
+    }
 }

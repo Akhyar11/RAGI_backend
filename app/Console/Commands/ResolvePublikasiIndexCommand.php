@@ -71,6 +71,18 @@ class ResolvePublikasiIndexCommand extends Command
                     $pub->citation_count = (int) $resolved['citation_count'];
                     $dirty = true;
                 }
+                if ($pub->tgl_terbit === null) {
+                    $resolvedDate = $resolved['tgl_terbit'] ?? $resolver->resolvePublicationDate([
+                        'judul_artikel' => $pub->judul_artikel,
+                        'nama_jurnal' => $pub->nama_jurnal_prosiding,
+                        'doi' => $pub->doi,
+                        'url_artikel' => $pub->url_artikel,
+                    ]);
+                    if ($resolvedDate !== null) {
+                        $pub->tgl_terbit = $resolvedDate;
+                        $dirty = true;
+                    }
+                }
 
                 if ($dirty) {
                     $pub->save();
