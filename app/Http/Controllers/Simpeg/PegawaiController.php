@@ -232,6 +232,40 @@ class PegawaiController extends Controller
         ]);
     }
 
+    /**
+     * Daftar Program Studi aktif untuk pengisian homebase dosen pada form pegawai.
+     */
+    public function getProgramStudi(Request $request)
+    {
+        $user = $request->user();
+        if (!$user || (!$user->isAdmin() && !$user->hasPermission('simpeg.pegawai.read') && !$user->hasPermission('simpeg.pegawai.update') && !$user->hasPermission('simpeg.pegawai.manage'))) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki hak akses (permission) untuk mengakses daftar program studi.',
+            ], 403);
+        }
+
+        $query = \App\Models\Siakad\ProgramStudi::where('is_active', true)
+            ->orderBy('nama');
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('nama', 'like', "%{$search}%")
+                    ->orWhere('kode_prodi', 'like', "%{$search}%")
+                    ->orWhere('jenjang', 'like', "%{$search}%");
+            });
+        }
+
+        $prodi = $query->get(['id', 'kode_prodi', 'nama', 'jenjang']);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Daftar program studi aktif berhasil diambil.',
+            'data' => $prodi,
+        ]);
+    }
+
     public function store(StorePegawaiRequest $request)
     {
         $pegawai = $this->pegawaiService->create($request->validated());

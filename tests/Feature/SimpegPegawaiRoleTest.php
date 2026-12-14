@@ -373,4 +373,91 @@ class SimpegPegawaiRoleTest extends TestCase
         $this->assertSame('2021-03-01', $pegawai->tanggal_masuk?->format('Y-m-d'));
         $this->assertSame('BUDI SANTOSO PUTRA', $selfUser->fresh()->name);
     }
+
+    public function test_can_update_dosen_program_studi_on_pegawai_edit_for_admin_and_self_dosen(): void
+    {
+        $prodiAwal = \App\Models\Siakad\ProgramStudi::create([
+            'kode_prodi' => 'MI',
+            'nama' => 'Manajemen Informatika',
+            'jenjang' => 'D3',
+            'is_active' => true,
+        ]);
+
+        $prodiBaru = \App\Models\Siakad\ProgramStudi::create([
+            'kode_prodi' => 'TI',
+            'nama' => 'Teknik Informatika',
+            'jenjang' => 'D4',
+            'is_active' => true,
+        ]);
+
+        $permPegawaiRead = \App\Models\Permission::firstOrCreate(
+            ['slug' => 'simpeg.pegawai.read'],
+            ['name' => 'Lihat Pegawai', 'module' => 'simpeg', 'action' => 'read']
+        );
+        $this->roleDosen->permissions()->syncWithoutDetaching([$permPegawaiRead->id]);
+
+        $dosenUser = User::factory()->create([
+            'name' => 'DOSEN UJI PRODI',
+            'username' => '0610109001',
+            'email' => 'dosen.prodi@campus.ac.id',
+        ]);
+        $dosenUser->roles()->attach([$this->roleDosen->id]);
+
+        $pegawai = Pegawai::create([
+            'user_id' => $dosenUser->id,
+            'unit_kerja_id' => $this->unitKerja->id,
+            'nama_lengkap' => 'DOSEN UJI PRODI',
+            'nip' => '199101012020011009',
+            'nidn' => '0610109001',
+            'jenis_kelamin' => 'L',
+            'status_kepegawaian' => 'tetap_yayasan',
+            'status' => 'aktif',
+            'jenis_pegawai' => 'Dosen Pengajar',
+        ]);
+        $pegawai->roles()->attach([$this->roleDosen->id]);
+
+        Dosen::create([
+            'pegawai_id' => $pegawai->id,
+            'user_id' => $dosenUser->id,
+            'program_studi_id' => $prodiAwal->id,
+            'nama_lengkap' => 'DOSEN UJI PRODI',
+            'nidn' => '0610109001',
+            'is_active' => true,
+        ]);
+
+        // 1. Opsi program studi dapat diakses oleh dosen
+        $listRes = $this->actingAs($dosenUser, 'api')
+            ->getJson('/api/simpeg/pegawai/program-studi?search=Informatika');
+        $listRes->assertStatus(200)
+            ->assertJsonPath('status', 'success');
+        $this->assertCount(2, $listRes->json('data'));
+
+        // 2. Dosen edit mandiri mengubah program studi homebase
+        $selfUpdateRes = $this->actingAs($dosenUser, 'api')
+            ->putJson("/api/simpeg/pegawai/{$pegawai->id}", [
+                'nama_lengkap' => 'DOSEN UJI PRODI',
+                'program_studi_id' => $prodiBaru->id,
+            ]);
+        $selfUpdateRes->assertStatus(200)
+            ->assertJsonPath('data.dosen.program_studi_id', $prodiBaru->id)
+            ->assertJsonPath('data.dosen.program_studi.id', $prodiBaru->id);
+
+        $this->assertDatabaseHas('siakad_dosen', [
+            'pegawai_id' => $pegawai->id,
+            'program_studi_id' => $prodiBaru->id,
+        ]);
+
+        // 3. Admin dapat mengembalikan/mengubah program studi pegawai dosen
+        $adminUpdateRes = $this->actingAs($this->admin, 'api')
+            ->putJson("/api/simpeg/pegawai/{$pegawai->id}", [
+                'program_studi_id' => $prodiAwal->id,
+            ]);
+        $adminUpdateRes->assertStatus(200)
+            ->assertJsonPath('data.dosen.program_studi_id', $prodiAwal->id);
+
+        $this->assertDatabaseHas('siakad_dosen', [
+            'pegawai_id' => $pegawai->id,
+            'program_studi_id' => $prodiAwal->id,
+        ]);
+    }
 }

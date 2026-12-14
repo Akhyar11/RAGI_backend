@@ -435,6 +435,12 @@ class PegawaiService
         return \Illuminate\Support\Facades\DB::transaction(function () use ($pegawai, $data) {
             unset($data['email'], $data['username']);
 
+            $hasProgramStudiInput = array_key_exists('program_studi_id', $data);
+            $programStudiId = $hasProgramStudiInput && $data['program_studi_id'] !== null && $data['program_studi_id'] !== ''
+                ? (int) $data['program_studi_id']
+                : null;
+            unset($data['program_studi_id']);
+
             $roleIds = null;
             if (isset($data['role_ids'])) {
                 $roleIds = (array)$data['role_ids'];
@@ -464,7 +470,8 @@ class PegawaiService
             ]);
 
             $pegawai->load(['roles', 'user.roles']);
-            $this->syncDosenRecord($pegawai, $roleIds ?? []);
+            $this->syncDosenRecord($pegawai, $roleIds ?? [], $hasProgramStudiInput, $programStudiId);
+            $pegawai->load(['unitKerja', 'jabatanFungsional', 'shiftTemplate', 'dosen.programStudi']);
 
             return $pegawai;
         });
@@ -622,7 +629,7 @@ class PegawaiService
     /**
      * Sinkronisasi data Pegawai berstatus Dosen ke modul SIAKAD (siakad_dosen).
      */
-    public function syncDosenRecord(Pegawai $pegawai, array $roleIds = []): ?Dosen
+    public function syncDosenRecord(Pegawai $pegawai, array $roleIds = [], bool $hasProgramStudiInput = false, ?int $explicitProdiId = null): ?Dosen
     {
         $isDosen = $this->isPegawaiDosen($pegawai, $roleIds);
 
@@ -660,12 +667,14 @@ class PegawaiService
         }
 
         // Tentukan Program Studi (Homebase)
-        $prodiId = $existingDosen?->program_studi_id;
+        $prodiId = $hasProgramStudiInput
+            ? $explicitProdiId
+            : $existingDosen?->program_studi_id;
         if ($prodiId && !MasterProgramStudi::where('id', $prodiId)->exists()) {
             $prodiId = null;
         }
 
-        if (!$prodiId && $pegawai->unit_kerja_id) {
+        if (!$hasProgramStudiInput && !$prodiId && $pegawai->unit_kerja_id) {
             $unitKerja = $pegawai->unitKerja ?? \App\Models\Simpeg\UnitKerja::find($pegawai->unit_kerja_id);
             if ($unitKerja) {
                 $matchedProdi = MasterProgramStudi::where('nama', trim($unitKerja->nama))->first();

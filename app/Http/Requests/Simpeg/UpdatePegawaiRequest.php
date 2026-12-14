@@ -67,12 +67,14 @@ class UpdatePegawaiRequest extends FormRequest
                 'tanggal_lahir' => 'nullable|date',
                 'jenis_kelamin' => 'sometimes|string|max:10',
                 'agama' => 'nullable|string|max:50',
+                'program_studi_id' => 'nullable|integer|exists:siakad_program_studi,id',
             ];
         }
 
         return [
             'user_id' => 'nullable|exists:core_users,id|unique:simpeg_pegawai,user_id,' . $id,
             'unit_kerja_id' => 'nullable|exists:simpeg_unit_kerja,id',
+            'program_studi_id' => 'nullable|integer|exists:siakad_program_studi,id',
             'jabatan_fungsional_id' => 'nullable|exists:simpeg_jabatan_fungsional_akademik,id',
             'nip' => 'nullable|string|unique:simpeg_pegawai,nip,' . $id,
             'nidn' => 'nullable|string|unique:simpeg_pegawai,nidn,' . $id,
@@ -113,6 +115,7 @@ class UpdatePegawaiRequest extends FormRequest
             'nidn' => 'NIDN',
             'nuptk' => 'NUPTK',
             'nama_lengkap' => 'Nama Lengkap',
+            'program_studi_id' => 'Program Studi (Homebase)',
             'jabatan_fungsional_id' => 'Jabatan Fungsional Akademik',
             'shift_template_id' => 'Shift Kerja (Jadwal Presensi)',
         ];

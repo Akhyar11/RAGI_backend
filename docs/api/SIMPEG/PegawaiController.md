@@ -4,7 +4,7 @@
 > **Base URL**: `/api/simpeg/pegawai`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-09-14  
-> **Diperbarui**: 2026-10-29  
+> **Diperbarui**: 2026-12-14  
 
 Controller ini mengelola master data pegawai di lingkungan universitas/institusi, mencakup pendaftaran pegawai baru, penetapan multi-role jenis pegawai (`core_roles`), pembuatan akun login SSO otomatis (`core_users`), pengunduhan template import berkas, import pegawai massal via CSV/Excel, manajemen biometrik presensi, serta clearance inventaris aset dinas (SINAPRA).
 
@@ -15,6 +15,7 @@ Controller ini mengelola master data pegawai di lingkungan universitas/institusi
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
 | GET | `/api/simpeg/pegawai/roles` | Daftar opsi role aktif SSO untuk jenis pegawai | ✅ |
+| GET | `/api/simpeg/pegawai/program-studi` | Daftar opsi program studi aktif (homebase dosen) | ✅ |
 | GET | `/api/simpeg/pegawai/template` | Mengunduh template file CSV impor pegawai | ✅ |
 | POST | `/api/simpeg/pegawai/import` | Mengimpor berkas data pegawai massal (.csv, .xlsx) | ✅ |
 | GET | `/api/simpeg/pegawai/export` | Mengekspor data pegawai terfilter dengan kolom kustom (.xlsx) | ✅ |
@@ -66,6 +67,55 @@ Accept: application/json
 {
   "status": "error",
   "message": "Unauthenticated."
+}
+```
+
+---
+
+## GET /api/simpeg/pegawai/program-studi
+
+> Mengambil daftar seluruh program studi aktif (`siakad_program_studi`) untuk pilihan homebase dosen pada form edit pegawai. Memerlukan hak akses `simpeg.pegawai.read`, `simpeg.pegawai.update`, `simpeg.pegawai.manage`, atau admin.
+
+### Headers
+```http
+Authorization: Bearer <token>
+Accept: application/json
+```
+
+### Query Parameters
+| Parameter | Tipe | Default | Wajib | Keterangan |
+|---|---|---|---|---|
+| `search` | string | - | ❌ | Pencarian berdasarkan nama, kode prodi, atau jenjang |
+
+### Response Success (200 OK)
+```json
+{
+  "status": "success",
+  "message": "Daftar program studi aktif berhasil diambil.",
+  "data": [
+    {
+      "id": 4,
+      "kode_prodi": "TI",
+      "nama": "Teknik Informatika",
+      "jenjang": "D4"
+    }
+  ]
+}
+```
+
+### Response Error (401 Unauthorized)
+```json
+{
+  "status": "error",
+  "message": "Unauthenticated."
+}
+```
+
+### Response Error (403 Forbidden)
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses (permission) untuk mengakses daftar program studi."
 }
 ```
 
@@ -512,7 +562,7 @@ Accept: application/json
 
 ## PUT /api/simpeg/pegawai/{id}
 
-> Memperbarui data pegawai di SIMPEG beserta perubahan gelar, tanggal masuk, penugasan shift kerja, dan sinkronisasi role SSO. Pegawai non-admin pada pembaruan mandiri dapat mengubah nama lengkap (wajib huruf KAPITAL semua), gelar depan/belakang, tanggal masuk, kontak, rekening bank, dan biodata pribadi dasar.
+> Memperbarui data pegawai di SIMPEG beserta perubahan gelar, tanggal masuk, homebase program studi dosen (`program_studi_id` tersinkron ke `siakad_dosen`), penugasan shift kerja, dan sinkronisasi role SSO. Pegawai non-admin pada pembaruan mandiri dapat mengubah nama lengkap (wajib huruf KAPITAL semua), gelar depan/belakang, tanggal masuk, program studi (untuk dosen), kontak, rekening bank, dan biodata pribadi dasar.
 
 ### Headers
 ```http
@@ -538,6 +588,7 @@ Content-Type: application/json
   "tanggal_masuk": "2024-01-15",
   "shift_template_id": 1,
   "unit_kerja_id": 2,
+  "program_studi_id": 4,
   "jabatan_fungsional_id": 2,
   "role_ids": [5],
   "status_kepegawaian": "tetap_yayasan",

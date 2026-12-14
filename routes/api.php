@@ -247,6 +247,7 @@ Route::middleware('auth:api')->prefix('simpeg')->group(function () {
     Route::get('pegawai/export', [App\Http\Controllers\Simpeg\PegawaiController::class, 'export']);
     Route::get('pegawai/me', [App\Http\Controllers\Simpeg\PegawaiController::class, 'me']);
     Route::get('pegawai/roles', [App\Http\Controllers\Simpeg\PegawaiController::class, 'getRoles']);
+    Route::get('pegawai/program-studi', [App\Http\Controllers\Simpeg\PegawaiController::class, 'getProgramStudi']);
     Route::apiResource('pegawai', App\Http\Controllers\Simpeg\PegawaiController::class);
     Route::post('pegawai/{id}/reset-face', [App\Http\Controllers\Simpeg\PegawaiController::class, 'resetFace']);
     Route::get('pegawai/{id}/clearance', [App\Http\Controllers\Simpeg\PegawaiController::class, 'clearance']);
