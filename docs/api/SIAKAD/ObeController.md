@@ -54,7 +54,7 @@ Kurikulum berbasis capaian (OBE): CPL/CPMK, Profil Lulusan, Bahan Kajian, RPS, R
 | POST | `/api/v1/siakad/obe/rps-referensi` | Tambah referensi RPS | ✅ `siakad.kurikulum.manage` |
 | PUT | `/api/v1/siakad/obe/rps-referensi/{id}` | Perbarui referensi RPS | ✅ `siakad.kurikulum.manage` |
 | DELETE | `/api/v1/siakad/obe/rps-referensi/{id}` | Hapus referensi RPS (soft delete) | ✅ `siakad.kurikulum.manage` |
-| GET | `/api/v1/siakad/obe/rps` | Daftar RPS (filter + pagination) | ✅ |
+| GET | `/api/v1/siakad/obe/rps` | Daftar RPS (filter + pagination; `saya=1` = RPS Saya) | ✅ |
 | GET | `/api/v1/siakad/obe/rps/{id}` | Detail RPS | ✅ |
 | POST | `/api/v1/siakad/obe/rps` | Simpan RPS (header + pengesahan + mingguan) | ✅ |
 | PATCH | `/api/v1/siakad/obe/rps/{id}/toggle-dosen-edit` | Toggle izin edit dosen pada RPS | ✅ `siakad.kurikulum.manage` |
@@ -2754,5 +2754,30 @@ Menghapus opsi jawaban soal pilihan ganda.
         "semester": ["The selected semester is invalid."],
         "kurikulum_id": ["The selected kurikulum id is invalid."]
     }
+}
+```
+
+---
+
+## [GET] /api/v1/siakad/obe/rps
+
+> Daftar dokumen RPS berbasis distribusi mengajar, dipaginasi (`page`, `per_page` maks. 100).
+
+### Query Parameters
+
+| Parameter | Type | Required | Deskripsi |
+|---|---|---|---|
+| `saya` | boolean | ❌ | `1` = hanya penugasan dosen yang login (koordinator, anggota, atau tim RPS), lintas prodi, disaring sebelum paginasi; RPS dicocokkan per tahun ajaran; diurutkan per program studi lebih dulu; tiap baris membawa `tim_rps` (daftar dosen anggota tim RPS sesuai urutan, kosong bila RPS belum punya tim). Akun tanpa data dosen menerima daftar kosong |
+| `tahun_akademik_id`, `kurikulum_id`, `mata_kuliah_id`, `semester`, `dosen_id` | integer | ❌ | Filter |
+| `search` | string | ❌ | Kode/nama mata kuliah atau nama koordinator |
+| `sort_by`, `sort_order` | string | ❌ | `created_at`, `id`, `semester` |
+
+### Response (200)
+
+```json
+{
+  "status": "success",
+  "data": [{ "id": 318, "has_rps": true, "distribusi_id": 919, "mata_kuliah_id": 730, "tahun_ajaran": "2026/2027", "status": "draft", "total_bobot": 100 }],
+  "meta": { "current_page": 1, "per_page": 15, "total": 4, "last_page": 1 }
 }
 ```

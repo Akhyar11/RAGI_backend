@@ -98,10 +98,15 @@ class ObeRpsDokumenSyncTest extends TestCase
         $this->sync()->assertJsonPath('data.result.updated', 1);
         $this->assertSame(['Baru', 'draft'], [$rps->fresh()->deskripsi_singkat, $rps->fresh()->status]);
 
-        $rps->update(['status' => 'disetujui']);
-        $this->fakeSource([$this->row(['deskripsi_singkat' => 'Timpa'])]);
+        // Sumber menyatakan disetujui: status naik, isi ikut pada sync yang sama.
+        $this->fakeSource([$this->row(['deskripsi_singkat' => 'Baru', 'status' => 'disetujui'])]);
+        $this->sync()->assertJsonPath('data.result.updated', 1);
+        $this->assertSame('disetujui', $rps->fresh()->status);
+        $this->assertNotNull($rps->fresh()->disetujui_at);
+
+        $this->fakeSource([$this->row(['deskripsi_singkat' => 'Timpa', 'status' => 'draft'])]);
         $this->sync()->assertJsonPath('data.result.skip_reasons.sudah_disetujui', 1);
-        $this->assertSame('Baru', $rps->fresh()->deskripsi_singkat);
+        $this->assertSame(['Baru', 'disetujui'], [$rps->fresh()->deskripsi_singkat, $rps->fresh()->status]);
     }
 
     public function test_jenis_pembelajaran_dirujuk_lewat_kode(): void
@@ -208,5 +213,18 @@ class ObeRpsDokumenSyncTest extends TestCase
 
         Passport::actingAs(User::factory()->create(['is_active' => true]));
         $this->sync()->assertStatus(403);
+    }
+
+    public function test_anggota_digabung_dari_nidn_dan_nuptk(): void
+    {
+        $a = \App\Models\Siakad\Dosen::create(['nidn' => '0600000001', 'nama_lengkap' => 'Ber NIDN']);
+        $b = \App\Models\Siakad\Dosen::create(['nuptk' => '1111222233334444', 'nama_lengkap' => 'Hanya NUPTK']);
+        $c = \App\Models\Siakad\Dosen::create(['nuptk' => '5555666677778888', 'nama_lengkap' => 'NUPTK di field NIDN']);
+        $this->fakeSource([$this->row(['nidn_pengembang' => '5555666677778888', 'nidn_anggota' => ['0600000001', '5555666677778888'], 'nuptk_anggota' => ['1111222233334444', '9999999999999999']])]);
+
+        $this->sync()->assertOk();
+
+        $this->assertEqualsCanonicalizing([$a->id, $b->id, $c->id], \App\Models\Siakad\Rps::firstOrFail()->dosen_anggota_ids);
+        $this->assertSame($c->id, \App\Models\Siakad\Rps::firstOrFail()->dosen_pengembang_id);
     }
 }

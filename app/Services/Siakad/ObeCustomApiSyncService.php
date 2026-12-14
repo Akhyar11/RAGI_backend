@@ -13,6 +13,7 @@ use App\Models\Siakad\ObeRubrikKriteria;
 use App\Models\Siakad\MataKuliah;
 use App\Models\Siakad\ProfesiKarir;
 use App\Models\Siakad\ProfilLulusan;
+use App\Models\Siakad\Dosen;
 use App\Models\Siakad\Rps;
 use App\Models\Siakad\RpsMingguan;
 use App\Models\Siakad\RpsReferensi;
@@ -233,7 +234,7 @@ class ObeCustomApiSyncService
         // Koordinator via NIDN: tidak ketemu = diabaikan + peringatan (baris tetap disimpan).
         $nidn = $this->cleanString($item['nidn_koordinator'] ?? null);
         if ($nidn !== null) {
-            $dosenId = $this->resolveDosenId(['nidn' => $nidn]);
+            $dosenId = $this->resolveDosenByNomor($nidn);
             // NIDN tidak dikenal: koordinator yang sudah ada dibiarkan, hanya diberi peringatan.
             if ($dosenId === null) {
                 $summary['skip_reasons']['peringatan_koordinator_tidak_ditemukan'] = ($summary['skip_reasons']['peringatan_koordinator_tidak_ditemukan'] ?? 0) + 1;
@@ -558,7 +559,7 @@ class ObeCustomApiSyncService
         // Koordinator via NIDN: tidak ketemu = diabaikan + peringatan (baris tetap disimpan).
         $nidn = $this->cleanString($item['nidn_koordinator'] ?? null);
         if ($nidn !== null) {
-            $dosenId = $this->resolveDosenId(['nidn' => $nidn]);
+            $dosenId = $this->resolveDosenByNomor($nidn);
             // NIDN tidak dikenal: koordinator yang sudah ada dibiarkan, hanya diberi peringatan.
             if ($dosenId === null) {
                 $summary['skip_reasons']['peringatan_koordinator_tidak_ditemukan'] = ($summary['skip_reasons']['peringatan_koordinator_tidak_ditemukan'] ?? 0) + 1;
@@ -1214,26 +1215,36 @@ class ObeCustomApiSyncService
             $nidn = $this->cleanString($item[$field]);
             if ($nidn === null) {
                 $attributes[$column] = null;
-            } elseif (($dosenId = $this->resolveDosenId(['nidn' => $nidn])) !== null) {
+            } elseif (($dosenId = $this->resolveDosenByNomor($nidn)) !== null) {
                 $attributes[$column] = $dosenId;
             } else {
                 $warn();
             }
         }
-        if (isset($item['nidn_anggota']) && is_array($item['nidn_anggota'])) {
-            $ids = [];
-            foreach ($item['nidn_anggota'] as $value) {
-                $nidn = $this->cleanString($value);
-                if ($nidn === null) {
+        // Anggota digabung dari NIDN dan NUPTK (dosen tanpa NIDN hanya punya NUPTK).
+        $ids = [];
+        $dikirim = false;
+        $adaNilai = false;
+        foreach (['nidn_anggota' => 'nidn', 'nuptk_anggota' => 'nuptk'] as $field => $kolom) {
+            if (!isset($item[$field]) || !is_array($item[$field])) {
+                continue;
+            }
+            $dikirim = true;
+            foreach ($item[$field] as $value) {
+                $nomor = $this->cleanString($value);
+                if ($nomor === null) {
                     continue;
                 }
-                $dosenId = $this->resolveDosenId(['nidn' => $nidn]);
+                $adaNilai = true;
+                $dosenId = $kolom === 'nidn'
+                    ? $this->resolveDosenByNomor($nomor)
+                    : $this->resolveSingleId(Dosen::query()->where('nuptk', $nomor));
                 $dosenId === null ? $warn() : $ids[] = (int) $dosenId;
             }
-            // Bila tidak satu pun dikenal, anggota yang sudah ada dibiarkan.
-            if ($ids !== [] || $item['nidn_anggota'] === []) {
-                $attributes['dosen_anggota_ids'] = array_values(array_unique($ids));
-            }
+        }
+        // Bila tidak satu pun nomor dikenal, anggota yang sudah ada dibiarkan; array kosong mengosongkan.
+        if ($dikirim && ($ids !== [] || !$adaNilai)) {
+            $attributes['dosen_anggota_ids'] = array_values(array_unique($ids));
         }
 
         $found = Rps::withTrashed()->where('source_id', $sourceId)->first();
@@ -1257,6 +1268,7 @@ class ObeCustomApiSyncService
             }
             $attributes += ['semester' => (int) ($mk->semester_anjuran ?: 1)];
             $attributes['status'] = $status ?? 'draft';
+            $attributes['disetujui_at'] = $status === Rps::STATUS_DISETUJUI ? now() : null;
             $rps = (new Rps())->fill($attributes)->forceFill(['source_id' => $sourceId]);
             $rps->save();
             $this->persistRpsIsi($item, $mk, $prodi, $summary);
@@ -1265,12 +1277,15 @@ class ObeCustomApiSyncService
             return;
         }
 
-        // RPS yang sudah disetujui tidak diubah; status alur persetujuan hanya diatur saat dibuat.
+        // RPS yang sudah disetujui tidak diubah. Status RPS lama hanya boleh naik ke disetujui, tidak pernah turun.
         if ($found->status === Rps::STATUS_DISETUJUI) {
             $this->recordSkip($summary, 'sudah_disetujui', 'RPS sudah disetujui; tidak diubah oleh sinkronisasi.', $ref);
             return;
         }
         $found->fill($attributes)->forceFill(['source_id' => $sourceId]);
+        if ($status === Rps::STATUS_DISETUJUI) {
+            $found->fill(['status' => $status, 'disetujui_at' => now(), 'catatan_revisi' => null]);
+        }
         $headerChanged = $found->isDirty();
         if ($headerChanged) {
             $found->save();
@@ -1808,5 +1823,14 @@ class ObeCustomApiSyncService
         } else {
             $this->recordSkip($summary, 'tidak_berubah', 'Tidak ada perubahan.', $ref);
         }
+    }
+
+    /**
+     * Field nidn_* boleh berisi NUPTK: NIDN dicek lebih dulu, lalu NUPTK sebagai cadangan.
+     */
+    private function resolveDosenByNomor(string $nomor): ?int
+    {
+        return $this->resolveDosenId(['nidn' => $nomor])
+            ?? $this->resolveSingleId(Dosen::query()->where('nuptk', $nomor));
     }
 }

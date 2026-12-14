@@ -1487,9 +1487,11 @@ class ObeController extends Controller
     // --- RPS & Alur Approval Prodi (Menampilkan Semua Distribusi Mengajar Prodi) ---
     public function listRps(Request $request)
     {
-        $prodiIds = $this->resolveObeProdiId($request);
+        // saya=1: "RPS Saya" — penugasan dosen yang login, lintas prodi, disaring sebelum paginasi
+        $milikSaya = $request->boolean('saya');
+        $prodiIds = $milikSaya ? [] : $this->resolveObeProdiId($request);
 
-        // Query basis: Distribusi Mengajar prodi aktif
+        // Query basis: Distribusi Mengajar
         $distQuery = \App\Models\Siakad\DistribusiMengajar::with([
             'mataKuliah.kurikulum.programStudi',
             'mataKuliah.rumpunMataKuliah',
@@ -1500,22 +1502,9 @@ class ObeController extends Controller
 
         if (!empty($prodiIds)) {
             $distQuery->whereHas('mataKuliah.kurikulum', fn($q) => $q->whereIn('program_studi_id', $prodiIds));
-        } else {
-            // Jika akun login bukan Admin OBE prodi tertentu (misal Dosen murni),
-            // batasi ke RPS di mana user terdaftar sebagai dosen koordinator atau anggota
-            $user = $request->user();
-            if ($user) {
-                $userDosenId = \App\Models\Siakad\Dosen::where('user_id', $user->id)->value('id');
-                $userId = $user->id;
-                $distQuery->where(function ($q) use ($userId, $userDosenId) {
-                    if ($userDosenId) {
-                        $q->where('dosen_koordinator_id', $userDosenId)
-                          ->orWhereJsonContains('dosen_anggota_ids', $userDosenId);
-                    }
-                    $q->orWhere('dosen_koordinator_id', $userId)
-                      ->orWhereJsonContains('dosen_anggota_ids', $userId);
-                });
-            }
+        } elseif ($user = $request->user()) {
+            // Dosen murni / RPS Saya: hanya penugasan milik dosen tersebut
+            $this->batasiDistribusiMilikDosen($distQuery, \App\Models\Siakad\Dosen::where('user_id', $user->id)->value('id'));
         }
 
         if ($request->filled('tahun_akademik_id')) {
@@ -1552,13 +1541,16 @@ class ObeController extends Controller
 
         $allowedSort = ['created_at', 'id', 'semester'];
         $sortBy = in_array($request->sort_by, $allowedSort, true) ? $request->sort_by : 'semester';
+        if ($milikSaya) {
+            $distQuery->orderBy('program_studi_id'); // baris satu prodi berurutan lintas halaman
+        }
         $distQuery->orderBy($sortBy, $request->sort_order === 'desc' ? 'desc' : 'asc');
 
         if ($request->has('page') || $request->has('per_page') || $request->has('limit')) {
             $perPage = min(100, $request->integer('per_page', $request->integer('limit', 15)));
             $data = $distQuery->paginate($perPage);
 
-            $items = $this->transformDistribusiToRpsRow($data->items());
+            $items = $this->transformDistribusiToRpsRow($data->items(), $milikSaya);
 
             return response()->json([
                 'status' => 'success',
@@ -1576,7 +1568,7 @@ class ObeController extends Controller
         }
 
         $distList = $distQuery->get();
-        $items = $this->transformDistribusiToRpsRow($distList->all());
+        $items = $this->transformDistribusiToRpsRow($distList->all(), $milikSaya);
 
         return response()->json([
             'status' => 'success',
@@ -1585,12 +1577,44 @@ class ObeController extends Controller
         ]);
     }
 
-    private function transformDistribusiToRpsRow(array $distribusiItems): array
+    /**
+     * Batasi distribusi ke penugasan seorang dosen: koordinator, anggota, atau
+     * tercatat pada tim RPS mata kuliah tersebut di tahun ajaran yang sama.
+     * ID dosen dan ID user berbeda ruang, jadi hanya ID dosen yang dipakai.
+     */
+    private function batasiDistribusiMilikDosen($query, ?int $dosenId): void
+    {
+        if (!$dosenId) {
+            $query->whereRaw('1 = 0');
+            return;
+        }
+
+        $rpsTim = \App\Models\Siakad\Rps::where(fn($q) => $q->where('dosen_pengembang_id', $dosenId)
+            ->orWhere('koordinator_rmk_id', $dosenId)
+            ->orWhereJsonContains('dosen_anggota_ids', $dosenId))
+            ->get(['mata_kuliah_id', 'tahun_ajaran']);
+
+        $query->where(function ($q) use ($dosenId, $rpsTim) {
+            $q->where('dosen_koordinator_id', $dosenId)
+              ->orWhereJsonContains('dosen_anggota_ids', $dosenId);
+
+            foreach ($rpsTim as $rps) {
+                $q->orWhere(function ($sq) use ($rps) {
+                    $sq->where('mata_kuliah_id', $rps->mata_kuliah_id);
+                    if ($rps->tahun_ajaran) {
+                        $sq->whereHas('tahunAkademik', fn($ta) => $ta->where('tahun_mulai', (int) substr($rps->tahun_ajaran, 0, 4)));
+                    }
+                });
+            }
+        });
+    }
+
+    private function transformDistribusiToRpsRow(array $distribusiItems, bool $sesuaiTahunAjaran = false): array
     {
         $mkIds = collect($distribusiItems)->map(fn($r) => $r->mata_kuliah_id ?? $r['mata_kuliah_id'] ?? null)->filter()->unique()->values();
 
         $rpsRows = $mkIds->isNotEmpty()
-            ? \App\Models\Siakad\Rps::with(['dosenPengembang', 'koordinatorRmk', 'kaprodi', 'mingguan'])->whereIn('mata_kuliah_id', $mkIds)->get()->keyBy('mata_kuliah_id')
+            ? \App\Models\Siakad\Rps::with(['dosenPengembang', 'koordinatorRmk', 'kaprodi', 'mingguan'])->whereIn('mata_kuliah_id', $mkIds)->orderBy('id')->get()->groupBy('mata_kuliah_id')
             : collect();
 
         $allKelasIds = collect($distribusiItems)->flatMap(function ($item) {
@@ -1612,18 +1636,24 @@ class ObeController extends Controller
             $detailIds = collect(is_array($details) ? $details : [])->pluck('dosen_id')->all();
             return array_merge(is_array($aIds) ? $aIds : [], $detailIds);
         })
-        ->concat($rpsRows->pluck('dosen_anggota_ids')->flatten())
+        ->concat($rpsRows->flatten()->pluck('dosen_anggota_ids')->flatten())
         ->map(fn($v) => (int) $v)->filter()->unique()->values();
 
         $dosenMap = $allAnggotaIds->isNotEmpty()
             ? \App\Models\Siakad\Dosen::whereIn('id', $allAnggotaIds)->get()->keyBy('id')
             : collect();
 
-        return array_map(function ($item) use ($rpsRows, $masterKelasMap, $dosenMap) {
+        return array_map(function ($item) use ($rpsRows, $masterKelasMap, $dosenMap, $sesuaiTahunAjaran) {
             $dist = $item instanceof \Illuminate\Database\Eloquent\Model ? $item : (object) $item;
             $mkId = $dist->mata_kuliah_id;
 
-            $rps = $rpsRows->get($mkId);
+            $kandidat = $rpsRows->get($mkId, collect());
+            $ta = $sesuaiTahunAjaran ? $dist->tahunAkademik : null;
+            $tahunAjaran = $ta?->tahun_mulai ? "{$ta->tahun_mulai}/{$ta->tahun_selesai}" : null;
+            // RPS tanpa tahun ajaran (data lama) tetap dipakai bila tidak ada yang cocok persis
+            $rps = $tahunAjaran
+                ? ($kandidat->where('tahun_ajaran', $tahunAjaran)->last() ?? $kandidat->whereNull('tahun_ajaran')->last())
+                : $kandidat->last();
             $hasRps = (bool) $rps;
 
             $totalBobot = $rps ? (int) $rps->mingguan->sum('bobot_penilaian') : 0;
@@ -1680,6 +1710,8 @@ class ObeController extends Controller
                 'dosen_anggota_ids' => $rawAnggotaIds->all(),
                 'dosen_anggotas' => !empty($formattedDetails) ? $formattedDetails : $anggotas,
                 'dosen_anggota_details' => $formattedDetails,
+                // RPS Saya: susunan dosen mengikuti tim RPS (urutan sumber); kosong = pakai distribusi
+                'tim_rps' => $sesuaiTahunAjaran && !empty($rps?->dosen_anggota_ids) ? $anggotas : [],
                 'kaprodi' => $rps?->kaprodi ?? null,
                 'distribusi_kelas_list' => $kelasList,
                 'distribusi_kelas_formatted' => !empty($kelasList) ? implode(', ', $kelasList) : null,

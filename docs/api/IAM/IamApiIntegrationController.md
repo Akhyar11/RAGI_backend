@@ -1220,10 +1220,10 @@ Alasan skip: `nonaktif_baru`, `identitas_kosong`, `terlalu_panjang`, `prodi_tida
 
 > **Integrasi**: `siakad_obe_rps_dokumen` (handler `syncRpsDokumen`, permission `siakad.kurikulum.manage`, queue). Target `siakad_rps` (kolom baru `source_id`, unik) dan `siakad_rps_mingguan`.
 
-Baris: `source_id` (wajib), `kode_rps`, `tahun_ajaran` (`YYYY/YYYY`, wajib untuk baru), `semester` 1-14, `tanggal_penyusunan`, `id_feeder_mk`/`kode_mk` + prodi + kurikulum, `nidn_pengembang`, `nidn_anggota[]`, `nidn_koordinator_rmk`, `nidn_kaprodi`, `deskripsi_singkat`, `bahan_kajian_mk`, `mata_kuliah_syarat`, `jenis_pembelajaran`, `kode_jenis_pembelajaran` (diutamakan daripada nama), `pustaka_utama`, `pustaka_pendukung`, `media_pembelajaran_software`, `media_pembelajaran_hardware`, `status`, `catatan_revisi`.
+Baris: `source_id` (wajib), `kode_rps`, `tahun_ajaran` (`YYYY/YYYY`, wajib untuk baru), `semester` 1-14, `tanggal_penyusunan`, `id_feeder_mk`/`kode_mk` + prodi + kurikulum, `nidn_pengembang`, `nidn_anggota[]`, `nuptk_anggota[]` (digabung dengan `nidn_anggota`; semua field `nidn_*` juga menerima NUPTK sebagai cadangan bila NIDN tidak ditemukan; jangan isi NIK), `nidn_koordinator_rmk`, `nidn_kaprodi`, `deskripsi_singkat`, `bahan_kajian_mk`, `mata_kuliah_syarat`, `jenis_pembelajaran`, `kode_jenis_pembelajaran` (diutamakan daripada nama), `pustaka_utama`, `pustaka_pendukung`, `media_pembelajaran_software`, `media_pembelajaran_hardware`, `status`, `catatan_revisi`.
 
 - Upsert: `source_id`, lalu RPS manual pada MK + tahun ajaran yang sama (diadopsi).
-- RPS berstatus `disetujui` tidak diubah. `status` hanya dipakai saat dibuat.
+- RPS berstatus `disetujui` tidak diubah. `status` dipakai penuh saat dibuat; pada RPS yang sudah ada hanya `disetujui` yang diterapkan (naik satu arah, mengisi `disetujui_at`).
 - NIDN tidak dikenal diabaikan (peringatan); `null` eksplisit mengosongkan.
 
 Alasan skip: `identitas_kosong`, `terlalu_panjang`, `tahun_ajaran_tidak_valid`, `tahun_ajaran_kosong`, `semester_tidak_valid`, `tanggal_tidak_valid`, `status_tidak_valid`, `mk_identitas_kosong`, `prodi_kosong`, `prodi_tidak_ditemukan`, `mk_tidak_ditemukan`, `rps_ganda`, `dihapus_lokal`, `sudah_disetujui`, `tidak_berubah`.

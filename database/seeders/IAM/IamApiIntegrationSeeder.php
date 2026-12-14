@@ -521,7 +521,7 @@ class IamApiIntegrationSeeder extends Seeder
                             'nama_rumpun' => 'Nama rumpun (maks 150). Wajib.',
                             'kode_prodi' => 'Kode program studi (kode_prodi atau kode_prodi_dikti). Dicoba lebih dulu.',
                             'id_feeder_prodi' => 'UUID prodi di Neo Feeder (siakad_program_studi.id_feeder). Fallback bila kode_prodi tidak ditemukan atau ambigu (mis. kode_prodi_dikti kembar). Kedua field kosong = rumpun global; terisi tapi tidak ada yang cocok = baris dilewati.',
-                            'nidn_koordinator' => 'NIDN dosen koordinator. Tidak ditemukan = diabaikan (koordinator lama dipertahankan) + peringatan. Dikirim null = koordinator dikosongkan.',
+                            'nidn_koordinator' => 'NIDN dosen koordinator, atau NUPTK bila tidak punya NIDN (jangan NIK). Tidak ditemukan = diabaikan (koordinator lama dipertahankan) + peringatan. Dikirim null = koordinator dikosongkan.',
                             'deskripsi' => 'Deskripsi rumpun (opsional).',
                             'is_active' => 'Status aktif (opsional, boolean).',
                         ],
@@ -1021,7 +1021,8 @@ class IamApiIntegrationSeeder extends Seeder
                             'kode_kurikulum' => 'Kode kurikulum (wajib bila MK dikenali lewat kode_mk, atau isi id_feeder_kurikulum).',
                             'id_feeder_kurikulum' => 'UUID kurikulum di Neo Feeder.',
                             'nidn_pengembang' => 'NIDN dosen pengembang.',
-                            'nidn_anggota' => 'Array NIDN dosen anggota.',
+                            'nidn_anggota' => 'Array NIDN dosen anggota tim RPS.',
+                            'nuptk_anggota' => 'Array NUPTK dosen anggota yang tidak punya NIDN. Jangan isi NIK.',
                             'nidn_koordinator_rmk' => 'NIDN koordinator RMK.',
                             'nidn_kaprodi' => 'NIDN kaprodi.',
                             'deskripsi_singkat' => 'Deskripsi mata kuliah.',
@@ -1033,7 +1034,7 @@ class IamApiIntegrationSeeder extends Seeder
                             'pustaka_pendukung' => 'Pustaka pendukung.',
                             'media_pembelajaran_software' => 'Media perangkat lunak.',
                             'media_pembelajaran_hardware' => 'Media perangkat keras.',
-                            'status' => 'draft, diajukan, disetujui, atau revisi (hanya dipakai saat RPS dibuat; bawaan draft).',
+                            'status' => 'Status persetujuan RPS sebenarnya: draft, diajukan, disetujui, atau revisi (bawaan draft). Pada RPS yang sudah ada hanya disetujui yang diterapkan.',
                             'catatan_revisi' => 'Catatan revisi.',
                             'referensi' => 'Array {tipe: jenis_pembelajaran|bentuk|metode|kriteria|komponen, kode, nama}: referensi yang dipakai dokumen; dibuat bila kodenya belum ada.',
                             'cpmk' => 'Array CPMK mata kuliah: kode_cpmk, deskripsi, bobot_persentase, cpl_source_id atau kode_cpl, sub_cpmk[] (kode_sub_cpmk, deskripsi, indikator, bobot_persentase).',
@@ -1064,6 +1065,7 @@ class IamApiIntegrationSeeder extends Seeder
                                     'id_feeder_kurikulum' => ['type' => 'string'],
                                     'nidn_pengembang' => ['type' => 'string'],
                                     'nidn_anggota' => ['type' => 'array'],
+                                    'nuptk_anggota' => ['type' => 'array'],
                                     'nidn_koordinator_rmk' => ['type' => 'string'],
                                     'nidn_kaprodi' => ['type' => 'string'],
                                     'deskripsi_singkat' => ['type' => 'string'],
@@ -1115,7 +1117,7 @@ class IamApiIntegrationSeeder extends Seeder
                             'id_feeder_prodi' => 'UUID prodi di Neo Feeder (siakad_program_studi.id_feeder). Fallback bila kode_prodi tidak ditemukan atau ambigu. Salah satu dari keduanya WAJIB terisi dan cocok; bahan kajian selalu milik satu prodi.',
                             'kode_kurikulum' => 'Kode kurikulum (siakad_kurikulum.kode, mis. PDDIKTI-<UUID>) pada prodi yang sama (opsional). Dicoba lebih dulu.',
                             'id_feeder_kurikulum' => 'UUID kurikulum di Neo Feeder (siakad_kurikulum.id_feeder) pada prodi yang sama (opsional). Fallback bila kode_kurikulum tidak ditemukan.',
-                            'nidn_koordinator' => 'NIDN dosen koordinator (opsional). Tidak ditemukan = diabaikan (koordinator lama dipertahankan), baris tetap disimpan.',
+                            'nidn_koordinator' => 'NIDN dosen koordinator, atau NUPTK bila tidak punya NIDN (jangan NIK) (opsional). Tidak ditemukan = diabaikan (koordinator lama dipertahankan), baris tetap disimpan.',
                             'deskripsi' => 'Uraian bahan kajian (opsional).',
                         ],
                     ],
@@ -1968,6 +1970,7 @@ Contoh satu data:
   "kode_jenis_pembelajaran": "JPB-0003",
   "nidn_pengembang": "0600000000",
   "nidn_anggota": [],
+  "nuptk_anggota": [],
   "deskripsi_singkat": "Ringkasan mata kuliah",
   "mata_kuliah_syarat": "-",
   "status": "draft",
@@ -2005,14 +2008,14 @@ Ketentuan:
 - source_id stabil dan tidak berubah. tahun_ajaran berformat 2026/2027. Satu mata kuliah hanya boleh satu RPS per tahun ajaran; jangan memilih atau menggabungkan sendiri, laporkan.
 - Mata kuliah harus SUDAH ada di RAGI, dikenali lewat id_feeder_mk, atau kode_mk di dalam kurikulum yang dikirim.
 - Rujuk Jenis Pembelajaran lewat kode_jenis_pembelajaran (kode yang sama persis dengan integrasi Jenis Pembelajaran), bukan hanya nama. Integrasi Jenis Pembelajaran dijalankan lebih dulu.
-- Dosen dikenali lewat NIDN. NIDN yang tidak dikenal diabaikan; jangan mengarang NIDN. Kirim null hanya bila memang ingin mengosongkan.
+- Dosen dikenali lewat NIDN, dengan cadangan NUPTK: field nidn_* boleh diisi NUPTK bila dosen tidak punya NIDN (anggota juga boleh lewat nuptk_anggota). Jangan kirim NIK. Nomor yang tidak dikenal diabaikan; jangan mengarang nomor. Kirim null hanya bila memang ingin mengosongkan.
 - mingguan: satu objek per minggu_ke (1 sampai 16), tidak boleh ganda dalam satu RPS. Laporkan bila sumber punya beberapa baris untuk satu minggu atau satu baris untuk beberapa minggu.
 - Rujukan di mingguan WAJIB memakai kode yang sama persis dengan integrasi referensinya: kode_jenis_pertemuan (Jenis Pembelajaran, atau "uts"/"uas"), kode_bentuk, kode_metode, kode_komponen, kode_kriteria. Jalankan kelima integrasi referensi lebih dulu. Jangan mengirim nama sebagai pengganti kode.
 - SATU dokumen RPS harus membawa semua isinya: CPMK mata kuliah beserta Sub-CPMK (cpmk), rubrik yang dipakai (rubrik), referensi yang dipakai (referensi), pustaka (satu judul per baris), dan seluruh minggu. kode_sub_cpmk dan kode_rubrik di mingguan merujuk isi tersebut.
 - Yang TIDAK dibuat dari RPS dan harus sudah ada: Program Studi, Mata Kuliah, Dosen, dan CPL. CPL dirujuk lewat cpl_source_id atau kode_cpl.
 - kode_cpmk unik per mata kuliah, kode_sub_cpmk unik per CPMK, kode_rubrik unik se-institusi. Laporkan data yang tidak punya kode atau berulang.
 - Minggu atau field yang tidak dikirim tidak mengubah dan tidak menghapus data di RAGI.
-- status hanya dipakai saat RPS pertama dibuat. RPS yang sudah disetujui di RAGI tidak diubah lagi.
+- status diisi dari status persetujuan RPS yang sebenarnya: disetujui bila sudah disetujui, selain itu draft. RPS yang sudah ada di RAGI akan naik menjadi disetujui, tidak pernah diturunkan. RPS yang sudah disetujui di RAGI tidak diubah lagi.
 - Field opsional yang tidak dikirim tidak mengubah data di RAGI. RAGI tidak menghapus data yang hilang dari respons.
 - Kembalikan JSON berupa objek dengan properti data berisi array, dan pagination {current_page, total_pages}. Dukung parameter page dan per_page (maks 100).
 - Jelaskan URL endpoint, format autentikasi (Bearer atau X-API-KEY), serta contoh respons sukses dan error. Balas HTTP 4xx/5xx untuk error, jangan HTTP 200.
