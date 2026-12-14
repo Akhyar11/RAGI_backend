@@ -997,7 +997,7 @@ class StandarIku5ProdiService
             if (! $this->matchesAcademicWindow(
                 $pubDate,
                 $pub->volume_issue_tahun,
-                $pub->created_at,
+                $pub->sumber_sinkronisasi === 'sister' && $pubDate === null ? null : $pub->created_at,
                 $tahunAkademik,
                 $yearTokens,
                 $targetRanges,
@@ -1412,6 +1412,11 @@ class StandarIku5ProdiService
             }
 
             return "{$year}-01-01";
+        }
+
+        // Data SISTER tanpa tanggal & tanpa tahun ('Tahun Tidak Diketahui') tidak boleh memakai created_at agar tidak salah masuk bundle tahun berjalan
+        if ($pub->sumber_sinkronisasi === 'sister' || str_contains(strtolower($volText), 'tidak diketahui')) {
+            return null;
         }
 
         return $pub->created_at?->format('Y-m-d');

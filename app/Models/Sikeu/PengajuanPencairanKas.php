@@ -24,6 +24,14 @@ class PengajuanPencairanKas extends Model
     public const JENIS_SARPRAS = 'sarpras';
     public const JENIS_LAINNYA = 'lainnya';
 
+    public const KATEGORI_PENGADAAN_BARANG = 'pengadaan_barang';
+    public const KATEGORI_NON_BARANG = 'non_barang';
+
+    public const ALL_KATEGORI = [
+        self::KATEGORI_PENGADAAN_BARANG,
+        self::KATEGORI_NON_BARANG,
+    ];
+
     public const ALL_JENIS = [
         self::JENIS_OPERASIONAL,
         self::JENIS_KEGIATAN,

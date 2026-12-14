@@ -218,4 +218,63 @@ class SimpegUsulanJafungAdminScopeTest extends TestCase
         $this->assertSame(1, UsulanJafung::where('pegawai_id', $this->targetDosen->id)->count());
         $this->assertSame(0, UsulanJafung::where('pegawai_id', $this->adminPegawai->id)->count());
     }
+
+    public function test_active_jad_always_follows_latest_tanggal_mulai_berlaku_not_upload_order(): void
+    {
+        // 1. Upload JAD Lektor (TMT 2025-05-01) terlebih dahulu -> aktif: Lektor
+        $lektorRes = $this->actingAs($this->userAdminSimpeg, 'api')
+            ->postJson('/api/simpeg/usulan-jafung', [
+                'pegawai_id' => $this->targetDosen->id,
+                'jafung_tujuan_id' => $this->jafungLektor->id,
+                'nomor_sk' => 'SK-LEKTOR-2025',
+                'tanggal_mulai_berlaku' => '2025-05-01',
+            ]);
+        $lektorRes->assertStatus(201);
+
+        $this->assertSame($this->jafungLektor->id, $this->targetDosen->fresh()->jabatan_fungsional_id);
+
+        // 2. Upload SK lama Asisten Ahli (TMT 2021-02-01) belakangan -> JAD aktif tetap Lektor (TMT terbaru)
+        $asistenRes = $this->actingAs($this->userAdminSimpeg, 'api')
+            ->postJson('/api/simpeg/usulan-jafung', [
+                'pegawai_id' => $this->targetDosen->id,
+                'jafung_tujuan_id' => $this->jafungAsistenAhli->id,
+                'nomor_sk' => 'SK-AA-2021',
+                'tanggal_mulai_berlaku' => '2021-02-01',
+            ]);
+        $asistenRes->assertStatus(201);
+        $asistenUsulanId = $asistenRes->json('data.id');
+
+        $this->assertSame($this->jafungLektor->id, $this->targetDosen->fresh()->jabatan_fungsional_id);
+        $this->assertDatabaseHas('simpeg_riwayat_jabatan', [
+            'pegawai_id' => $this->targetDosen->id,
+            'jabatan_fungsional_id' => $this->jafungLektor->id,
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseHas('simpeg_riwayat_jabatan', [
+            'pegawai_id' => $this->targetDosen->id,
+            'jabatan_fungsional_id' => $this->jafungAsistenAhli->id,
+            'is_active' => false,
+        ]);
+
+        // 3. Perbarui TMT SK kedua menjadi lebih baru (2026-06-01) -> JAD aktif pindah mengikuti TMT terbaru
+        $this->actingAs($this->userAdminSimpeg, 'api')
+            ->putJson("/api/simpeg/usulan-jafung/{$asistenUsulanId}", [
+                'tanggal_mulai_berlaku' => '2026-06-01',
+            ])
+            ->assertStatus(200);
+
+        $this->assertSame($this->jafungAsistenAhli->id, $this->targetDosen->fresh()->jabatan_fungsional_id);
+
+        // 4. Hapus SK TMT 2026-06-01 -> JAD aktif kembali ke Lektor (2025-05-01)
+        $this->actingAs($this->userAdminSimpeg, 'api')
+            ->deleteJson("/api/simpeg/usulan-jafung/{$asistenUsulanId}")
+            ->assertStatus(200);
+
+        $this->assertSame($this->jafungLektor->id, $this->targetDosen->fresh()->jabatan_fungsional_id);
+        $this->assertDatabaseHas('simpeg_riwayat_jabatan', [
+            'pegawai_id' => $this->targetDosen->id,
+            'jabatan_fungsional_id' => $this->jafungLektor->id,
+            'is_active' => true,
+        ]);
+    }
 }

@@ -182,11 +182,16 @@ class PencairanBundleSikeuMonevTest extends TestCase
 
         $this->assertDatabaseHas('sikeu_pengajuan_pencairan_kas', [
             'id' => $bundleId,
+            'jenis_pengajuan' => PengajuanPencairanKas::JENIS_KEGIATAN,
+            'kategori_pengajuan' => PengajuanPencairanKas::KATEGORI_NON_BARANG,
             'sumber_type' => PengajuanPencairanKas::SUMBER_HIBAH_SIPPM,
             'kanal' => 'sippm_hibah',
             'status' => 'disetujui',
             'nominal_diajukan' => 2100000,
         ]);
+
+        $bundleRecord = PengajuanPencairanKas::findOrFail($bundleId);
+        $this->assertContains($bundleRecord->kategori_pengajuan, PengajuanPencairanKas::ALL_KATEGORI);
 
         $this->assertDatabaseHas('sippm_pencairan_dana_hibah', [
             'kontrak_id' => $kontrakIdGanjil,

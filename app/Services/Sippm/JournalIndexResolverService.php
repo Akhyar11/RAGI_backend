@@ -14,7 +14,9 @@ use Throwable;
  */
 class JournalIndexResolverService
 {
-    private const CACHE_PREFIX = 'sippm:journal-index:v3:';
+    public const UNKNOWN_YEAR_LABEL = 'Tahun Tidak Diketahui';
+
+    private const CACHE_PREFIX = 'sippm:journal-index:v4:';
     private const CACHE_HIT_TTL_DAYS = 14;
     private const CACHE_MISS_TTL_HOURS = 6;
     private const HTTP_TIMEOUT_SECONDS = 8;
@@ -32,45 +34,125 @@ class JournalIndexResolverService
      * Memetakan metadata publikasi SISTER (plus lookup eksternal cached bila perlu).
      *
      * @param  array<string, mixed>  $src
-     * @return array{jenis_publikasi: string, indexing: string, publisher: ?string, citation_count: int, tgl_terbit: ?string}
+     * @return array{jenis_publikasi: string, indexing: string, publisher: ?string, citation_count: int, tgl_terbit: ?string, publication_year: ?string}
      */
     public function resolve(array $src, bool $allowExternalLookup = true): array
     {
         $publicationDate = null;
-        $result = $this->resolveClassification($src, $allowExternalLookup, $publicationDate);
+        $publicationYear = null;
+        $result = $this->resolveClassification($src, $allowExternalLookup, $publicationDate, $publicationYear);
         $result['tgl_terbit'] = $publicationDate;
+        $result['publication_year'] = $publicationYear ?? ($publicationDate !== null ? substr($publicationDate, 0, 4) : null);
 
         return $result;
     }
 
     /**
-     * Mencari tanggal terbit artikel (YYYY-MM-DD) dari OpenAlex / Crossref berdasarkan DOI atau judul artikel.
+     * Mencari tanggal terbit artikel (YYYY-MM-DD / YYYY-MM-01) dari OpenAlex / Crossref berdasarkan DOI atau judul artikel.
      *
      * @param  array<string, mixed>  $src
      */
     public function resolvePublicationDate(array $src, bool $allowExternalLookup = true): ?string
     {
+        return $this->resolvePublicationMeta($src, $allowExternalLookup)['tgl_terbit'];
+    }
+
+    /**
+     * Mencari tanggal terbit (hanya presisi penuh/bulan) dan tahun terbit dari OpenAlex / Crossref.
+     *
+     * @param  array<string, mixed>  $src
+     * @return array{tgl_terbit: ?string, year: ?string}
+     */
+    public function resolvePublicationMeta(array $src, bool $allowExternalLookup = true): array
+    {
         if (! $allowExternalLookup) {
-            return null;
+            return ['tgl_terbit' => null, 'year' => null];
         }
 
         $doi = $this->normalizeDoi($src['doi'] ?? ($src['tautan'] ?? ($src['url_artikel'] ?? null)));
         $articleTitle = $this->extractArticleTitle($src);
         $journalName = $this->extractJournalName($src);
 
+        $date = null;
+        $year = null;
+
         if ($doi !== null) {
             $openAlexMeta = $this->lookupOpenAlex($doi, [], $journalName);
             $oaDate = $openAlexMeta['publication_date'] ?? null;
+            $oaYear = $openAlexMeta['publication_year'] ?? null;
             if (is_string($oaDate) && $oaDate !== '') {
-                return $oaDate;
+                $date = $oaDate;
+            }
+            if (is_string($oaYear) && $oaYear !== '') {
+                $year = $oaYear;
             }
         }
 
-        if ($doi !== null || $articleTitle !== null) {
+        if (($date === null || str_ends_with($date, '-01-01')) && ($doi !== null || $articleTitle !== null)) {
             $crossrefMeta = $this->lookupCrossref($doi, $articleTitle, $journalName);
             $crDate = $crossrefMeta['publication_date'] ?? null;
-            if (is_string($crDate) && $crDate !== '') {
-                return $crDate;
+            $crYear = $crossrefMeta['publication_year'] ?? null;
+            if (is_string($crDate) && $crDate !== '' && ($date === null || ! str_ends_with($crDate, '-01-01'))) {
+                $date = $crDate;
+            }
+            if ($year === null && is_string($crYear) && $crYear !== '') {
+                $year = $crYear;
+            }
+        }
+
+        if ($year === null && $date !== null) {
+            $year = substr($date, 0, 4);
+        }
+
+        return ['tgl_terbit' => $date, 'year' => $year];
+    }
+
+    /**
+     * Mengekstrak tahun terbit yang tertulis pada metadata publikasi (nama jurnal, penerbit, keterangan, DOI, atau URL).
+     * Mengabaikan pola ISSN/ISBN dan prefix registrant DOI agar tidak keliru terbaca sebagai tahun.
+     *
+     * @param  array<string, mixed>  $src
+     */
+    public function extractYearFromMetadata(array $src): ?string
+    {
+        $textFields = [
+            $src['nama_jurnal'] ?? null,
+            $src['nama_jurnal_prosiding'] ?? null,
+            $src['prosiding'] ?? null,
+            $src['jurnal'] ?? null,
+            $src['publisher'] ?? null,
+            $src['penerbit'] ?? null,
+            $src['keterangan'] ?? null,
+            $src['catatan'] ?? null,
+            $src['deskripsi'] ?? null,
+        ];
+
+        foreach ($textFields as $raw) {
+            $year = $this->extractYearFromText((string) ($raw ?? ''));
+            if ($year !== null) {
+                return $year;
+            }
+        }
+
+        $doiCandidates = [
+            $src['doi'] ?? null,
+            $src['tautan'] ?? null,
+            $src['url_artikel'] ?? null,
+        ];
+        foreach ($doiCandidates as $rawDoi) {
+            $doi = $this->normalizeDoi($rawDoi);
+            if ($doi !== null) {
+                $year = $this->extractYearFromDoi($doi);
+                if ($year !== null) {
+                    return $year;
+                }
+            }
+        }
+
+        $url = trim((string) ($src['url_artikel'] ?? ($src['tautan'] ?? '')));
+        if ($url !== '' && preg_match('/\/((?:19[89]\d|20\d{2}))\/\d{1,2}(?:\/|$)/', $url, $um)) {
+            if ($this->isPlausiblePublicationYear((int) $um[1])) {
+                return $um[1];
             }
         }
 
@@ -81,7 +163,12 @@ class JournalIndexResolverService
      * @param  array<string, mixed>  $src
      * @return array{jenis_publikasi: string, indexing: string, publisher: ?string, citation_count: int}
      */
-    private function resolveClassification(array $src, bool $allowExternalLookup, ?string &$publicationDate = null): array
+    private function resolveClassification(
+        array $src,
+        bool $allowExternalLookup,
+        ?string &$publicationDate = null,
+        ?string &$publicationYear = null
+    ): array
     {
         $jenisText = strtolower(trim((string) ($src['jenis_publikasi'] ?? '')));
         $katText = strtolower(trim((string) ($src['kategori_kegiatan'] ?? '')));
@@ -201,6 +288,9 @@ class JournalIndexResolverService
                 if ($publicationDate === null && ! empty($openAlexMeta['publication_date'])) {
                     $publicationDate = (string) $openAlexMeta['publication_date'];
                 }
+                if ($publicationYear === null && ! empty($openAlexMeta['publication_year'])) {
+                    $publicationYear = (string) $openAlexMeta['publication_year'];
+                }
                 if ($publisher === null && ! empty($openAlexMeta['publisher'])) {
                     $publisher = $openAlexMeta['publisher'];
                 }
@@ -243,6 +333,9 @@ class JournalIndexResolverService
                 if (! empty($crossrefMeta['publication_date'])
                     && ($publicationDate === null || str_ends_with($publicationDate, '-01-01'))) {
                     $publicationDate = (string) $crossrefMeta['publication_date'];
+                }
+                if ($publicationYear === null && ! empty($crossrefMeta['publication_year'])) {
+                    $publicationYear = (string) $crossrefMeta['publication_year'];
                 }
                 if ($publisher === null && ! empty($crossrefMeta['publisher'])) {
                     $publisher = $crossrefMeta['publisher'];
@@ -841,12 +934,16 @@ class JournalIndexResolverService
                     $work = $res->json();
                     if (is_array($work) && ! empty($work['id'])) {
                         $source = $work['primary_location']['source'] ?? [];
-                        $pubDate = $this->normalizeIsoDate($work['publication_date'] ?? ($work['publication_year'] ?? null));
+                        $pubDate = $this->normalizeIsoDate($work['publication_date'] ?? null);
+                        $pubYear = $pubDate !== null
+                            ? substr($pubDate, 0, 4)
+                            : $this->normalizeYearOnly($work['publication_year'] ?? null);
                         $result = $this->extractOpenAlexSourceResult(
                             $source,
                             $source['type'] ?? $work['type'] ?? null,
                             (int) ($work['cited_by_count'] ?? 0),
-                            $pubDate
+                            $pubDate,
+                            $pubYear
                         );
                     } else {
                         $definitiveMiss = true;
@@ -922,10 +1019,15 @@ class JournalIndexResolverService
 
     /**
      * @param  array<string, mixed>  $source
-     * @return array{type: ?string, publisher: ?string, citation_count: int, issns: list<string>, journal_name: ?string, publication_date: ?string}
+     * @return array{type: ?string, publisher: ?string, citation_count: int, issns: list<string>, journal_name: ?string, publication_date: ?string, publication_year: ?string}
      */
-    private function extractOpenAlexSourceResult(array $source, ?string $type, int $citationCount, ?string $publicationDate = null): array
-    {
+    private function extractOpenAlexSourceResult(
+        array $source,
+        ?string $type,
+        int $citationCount,
+        ?string $publicationDate = null,
+        ?string $publicationYear = null
+    ): array {
         $rawIssns = is_array($source['issn'] ?? null) ? $source['issn'] : [];
         if (! empty($source['issn_l'])) {
             $rawIssns[] = $source['issn_l'];
@@ -940,6 +1042,7 @@ class JournalIndexResolverService
             'issns' => array_values(array_unique(array_filter(array_map('strval', $rawIssns)))),
             'journal_name' => ! empty($source['display_name']) ? (string) $source['display_name'] : null,
             'publication_date' => $publicationDate,
+            'publication_year' => $publicationYear ?? ($publicationDate !== null ? substr($publicationDate, 0, 4) : null),
         ];
     }
 
@@ -1075,7 +1178,7 @@ class JournalIndexResolverService
 
     /**
      * @param  array<string, mixed>  $item
-     * @return array{type: ?string, publisher: ?string, citation_count: int, issns: list<string>, journal_name: ?string, publication_date: ?string}
+     * @return array{type: ?string, publisher: ?string, citation_count: int, issns: list<string>, journal_name: ?string, publication_date: ?string, publication_year: ?string}
      */
     private function extractCrossrefWorkResult(array $item): array
     {
@@ -1085,16 +1188,29 @@ class JournalIndexResolverService
             : ($item['container-title'] ?? null);
 
         $publicationDate = null;
+        $publicationYear = null;
         foreach (['published-print', 'published-online', 'published', 'issued'] as $dateKey) {
             $parts = $item[$dateKey]['date-parts'][0] ?? null;
-            if (is_array($parts) && ! empty($parts[0])) {
-                $y = (int) $parts[0];
-                $m = isset($parts[1]) ? max(1, min(12, (int) $parts[1])) : 1;
-                $d = isset($parts[2]) ? max(1, min(31, (int) $parts[2])) : 1;
-                if ($y >= 1900 && $y <= 2100 && checkdate($m, $d, $y)) {
-                    $publicationDate = sprintf('%04d-%02d-%02d', $y, $m, $d);
-                    break;
-                }
+            if (! is_array($parts) || empty($parts[0])) {
+                continue;
+            }
+
+            $y = (int) $parts[0];
+            if ($y < 1900 || $y > 2100) {
+                continue;
+            }
+
+            $publicationYear ??= sprintf('%04d', $y);
+            if (! isset($parts[1])) {
+                continue;
+            }
+
+            $m = max(1, min(12, (int) $parts[1]));
+            $d = isset($parts[2]) ? max(1, min(31, (int) $parts[2])) : 1;
+            if (checkdate($m, $d, $y)) {
+                $publicationDate = sprintf('%04d-%02d-%02d', $y, $m, $d);
+                $publicationYear = sprintf('%04d', $y);
+                break;
             }
         }
 
@@ -1105,6 +1221,7 @@ class JournalIndexResolverService
             'issns' => array_values(array_unique(array_filter(array_map('strval', $rawIssns)))),
             'journal_name' => is_string($container) && trim($container) !== '' ? trim($container) : null,
             'publication_date' => $publicationDate,
+            'publication_year' => $publicationYear,
         ];
     }
 
@@ -1124,10 +1241,64 @@ class JournalIndexResolverService
                 return "{$m[1]}-{$m[2]}-01";
             }
         }
-        if (preg_match('/^(\d{4})$/', $str, $m)) {
-            $y = (int) $m[1];
-            if ($y >= 1900 && $y <= 2100) {
-                return "{$m[1]}-01-01";
+
+        return null;
+    }
+
+    private function normalizeYearOnly(mixed $raw): ?string
+    {
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+        $str = trim((string) $raw);
+        if (preg_match('/^(\d{4})$/', $str, $m) && $this->isPlausiblePublicationYear((int) $m[1])) {
+            return $m[1];
+        }
+
+        return null;
+    }
+
+    private function isPlausiblePublicationYear(int $year): bool
+    {
+        return $year >= 1980 && $year <= ((int) date('Y') + 1);
+    }
+
+    private function extractYearFromText(string $text): ?string
+    {
+        $text = trim($text);
+        if ($text === '') {
+            return null;
+        }
+
+        // Abaikan pola ISSN (1234-567X) dan ISBN (978-...) agar digitnya tidak dikira tahun
+        $cleaned = preg_replace('/\b(?:[ep]-?issn|issn)?\s*:?\s*\d{4}[-\s]\d{3}[0-9X]\b/i', ' ', $text) ?? $text;
+        $cleaned = preg_replace('/\b97[89][-\d\s]{10,16}\b/', ' ', $cleaned) ?? $cleaned;
+
+        if (! preg_match_all('/(?:^|[^0-9])((?:19[89]\d|20\d{2}))(?:$|[^0-9])/', $cleaned, $matches)) {
+            return null;
+        }
+
+        $candidates = array_reverse($matches[1]);
+        foreach ($candidates as $yearStr) {
+            if ($this->isPlausiblePublicationYear((int) $yearStr)) {
+                return $yearStr;
+            }
+        }
+
+        return null;
+    }
+
+    private function extractYearFromDoi(string $doi): ?string
+    {
+        // Lewati prefix registrant DOI (10.XXXX/) dan ambil tahun yang dipisahkan tanda baca di suffix
+        $suffix = preg_replace('/^10\.\d{4,9}\//', '', $doi) ?? $doi;
+        if (! preg_match_all('/(?:^|[.\-\/_])((?:19[89]\d|20\d{2}))(?:$|[.\-\/_])/', $suffix, $matches)) {
+            return null;
+        }
+
+        foreach (array_reverse($matches[1]) as $yearStr) {
+            if ($this->isPlausiblePublicationYear((int) $yearStr)) {
+                return $yearStr;
             }
         }
 

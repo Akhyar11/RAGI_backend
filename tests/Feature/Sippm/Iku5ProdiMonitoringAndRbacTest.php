@@ -480,6 +480,21 @@ class Iku5ProdiMonitoringAndRbacTest extends TestCase
             'status_verifikasi' => 'verified',
         ]);
 
+        // Publikasi SISTER tanpa tanggal & tanpa tahun ('Tahun Tidak Diketahui') tidak boleh ikut terhitung via created_at
+        PublikasiIlmiah::create([
+            'pegawai_id' => $this->pegawaiA->id,
+            'sister_id' => 'pub-iku5-undated-unknown',
+            'judul_artikel' => 'Artikel SISTER Tanpa Tahun',
+            'jenis_publikasi' => 'jurnal_internasional_bereputasi',
+            'nama_jurnal_prosiding' => 'IEEE',
+            'indexing' => 'scopus_q1',
+            'volume_issue_tahun' => 'Tahun Tidak Diketahui',
+            'tgl_terbit' => null,
+            'is_verified_lppm' => true,
+            'status_verifikasi' => 'verified',
+            'sumber_sinkronisasi' => 'sister',
+        ]);
+
         // 6. Verifikasi Bundle 2025/2026 HANYA menghitung luaran bertanggal 2025-09-01..2026-08-31 (1 Scopus, 1 HKI, 0 Buku)
         $b1Res = $this->actingAs($this->adminLppm, 'api')
             ->getJson("/api/sippm/iku5-bundles/{$bundle1Id}?sort_by=nama_prodi&sort_order=asc");

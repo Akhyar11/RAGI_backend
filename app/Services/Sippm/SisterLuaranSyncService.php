@@ -449,6 +449,11 @@ class SisterLuaranSyncService
             $existingTglTerbit = $existing->tgl_terbit?->format('Y-m-d');
             $nextTglTerbit = $payload['tgl_terbit'] ?? $existingTglTerbit;
             if ($existingTglTerbit !== null
+                && $payload['tgl_terbit'] === null
+                && str_ends_with($existingTglTerbit, '-01-01')) {
+                // Bersihkan tanggal fabrikasi YYYY-01-01 dari sync lama bila SISTER/OpenAlex/Crossref hanya punya tahun atau tanpa tanggal
+                $nextTglTerbit = null;
+            } elseif ($existingTglTerbit !== null
                 && $payload['tgl_terbit'] !== null
                 && str_ends_with($payload['tgl_terbit'], '-01-01')
                 && ! str_ends_with($existingTglTerbit, '-01-01')
@@ -582,30 +587,35 @@ class SisterLuaranSyncService
         $indexing = $resolved['indexing'];
 
         $dateInfo = $this->parsePublicationDateInfo($src);
-        $tglTerbit = $dateInfo['date'];
+        $tglTerbit = $dateInfo['precision'] === 'year' ? null : $dateInfo['date'];
         $year = $dateInfo['year'];
 
-        // Jika SISTER tidak menyediakan tanggal lengkap (kosong/hanya tahun), lengkapi dari OpenAlex/Crossref
+        // Jika SISTER tidak menyediakan tanggal lengkap (kosong/hanya bulan/hanya tahun), lengkapi dari OpenAlex/Crossref
         if ($dateInfo['precision'] !== 'exact') {
             $externalDate = $resolved['tgl_terbit'] ?? null;
-            if ($externalDate === null || str_ends_with($externalDate, '-01-01')) {
-                $lookedUpDate = $this->indexResolver->resolvePublicationDate($src);
-                if ($lookedUpDate !== null) {
-                    $externalDate = $lookedUpDate;
+            $externalYear = $resolved['publication_year'] ?? ($externalDate !== null ? substr($externalDate, 0, 4) : null);
+
+            if ($externalDate === null) {
+                $lookedUpMeta = $this->indexResolver->resolvePublicationMeta($src);
+                if ($lookedUpMeta['tgl_terbit'] !== null) {
+                    $externalDate = $lookedUpMeta['tgl_terbit'];
                 }
+                $externalYear ??= $lookedUpMeta['year'];
             }
 
             if ($externalDate !== null) {
                 if ($tglTerbit === null || ! str_ends_with($externalDate, '-01-01')) {
                     $tglTerbit = $externalDate;
                 }
-                if ($year === null) {
-                    $year = substr($externalDate, 0, 4);
-                }
+                $year ??= substr($externalDate, 0, 4);
+            } elseif ($externalYear !== null && $year === null) {
+                $year = $externalYear;
             }
         }
 
-        $year ??= date('Y');
+        if ($year === null) {
+            $year = $this->indexResolver->extractYearFromMetadata($src);
+        }
 
         $parts = [];
         if (! empty($src['volume'])) {
@@ -614,9 +624,15 @@ class SisterLuaranSyncService
         if (! empty($src['nomor'])) {
             $parts[] = 'No. ' . $src['nomor'];
         }
-        $volumeIssueTahun = $parts !== []
-            ? implode(' ', $parts) . " ({$year})"
-            : "Tahun {$year}";
+        if ($year !== null) {
+            $volumeIssueTahun = $parts !== []
+                ? implode(' ', $parts) . " ({$year})"
+                : "Tahun {$year}";
+        } else {
+            $volumeIssueTahun = $parts !== []
+                ? implode(' ', $parts)
+                : JournalIndexResolverService::UNKNOWN_YEAR_LABEL;
+        }
 
         $doi = trim((string) ($src['doi'] ?? ''));
         $doi = $doi !== '' ? Str::limit($doi, 150, '') : null;
@@ -705,7 +721,8 @@ class SisterLuaranSyncService
         }
 
         $hkiDateInfo = $this->parsePublicationDateInfo($src);
-        $tglCatat = $hkiDateInfo['date'] ?? now()->toDateString();
+        $tglCatat = $hkiDateInfo['date']
+            ?? ($hkiDateInfo['year'] !== null ? "{$hkiDateInfo['year']}-01-01" : now()->toDateString());
 
         return [
             'pegawai_id' => $this->resolvePrimaryPegawaiId($src, $pegawai),
@@ -760,7 +777,7 @@ class SisterLuaranSyncService
             $rawYear = trim((string) ($src[$yearKey] ?? ''));
             if (preg_match('/^((?:19|20)\d{2})$/', $rawYear, $ym)) {
                 return [
-                    'date' => "{$ym[1]}-01-01",
+                    'date' => null,
                     'precision' => 'year',
                     'year' => $ym[1],
                 ];
@@ -886,10 +903,10 @@ class SisterLuaranSyncService
             }
         }
 
-        // 6. Tahun saja (YYYY)
+        // 6. Tahun saja (YYYY) — simpan tahun tanpa memalsukan tanggal terbit YYYY-01-01
         if (preg_match('/^((?:19|20)\d{2})$/', $text, $m)) {
             return [
-                'date' => "{$m[1]}-01-01",
+                'date' => null,
                 'precision' => 'year',
                 'year' => $m[1],
             ];

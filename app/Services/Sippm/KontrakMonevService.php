@@ -17,6 +17,7 @@ use Carbon\Carbon;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class KontrakMonevService
@@ -643,7 +644,11 @@ class KontrakMonevService
                     $sumberId = "{$periodeId}-".date('YmdHis').'-'.substr(uniqid('', true), -6);
                 }
 
-                $judulPengajuan = "Bundle Hibah Internal SIPPM - {$namaPeriode}{$tahunAnggaran} ({$jumlahProposal} Proposal)";
+                $judulPengajuan = Str::limit(
+                    "Bundle Hibah Internal SIPPM - {$namaPeriode}{$tahunAnggaran} ({$jumlahProposal} Proposal)",
+                    255,
+                    ''
+                );
                 $deskripsi = "Pengajuan pencairan dana Hibah Internal SIPPM untuk periode {$namaPeriode}{$tahunAnggaran} sebanyak {$jumlahProposal} proposal."
                     .(! empty($catatanBundle) ? " Catatan: {$catatanBundle}" : '');
 
@@ -655,7 +660,7 @@ class KontrakMonevService
                     'nominal_diajukan' => $totalNominal,
                     'nominal_disetujui' => $totalNominal,
                     'jenis_pengajuan' => PengajuanPencairanKas::JENIS_KEGIATAN,
-                    'kategori_pengajuan' => 'kegiatan',
+                    'kategori_pengajuan' => PengajuanPencairanKas::KATEGORI_NON_BARANG,
                     'sumber_type' => PengajuanPencairanKas::SUMBER_HIBAH_SIPPM,
                     'sumber_id' => $sumberId,
                     'status' => 'disetujui',
@@ -676,7 +681,7 @@ class KontrakMonevService
 
                     PengajuanItem::create([
                         'pengajuan_id' => $sikeuPengajuan->id,
-                        'nama_barang' => "[Termin {$entry['termin_ke']}] {$kodeProp} - {$proposal->judul} ({$ketuaNama})",
+                        'nama_barang' => Str::limit("[Termin {$entry['termin_ke']}] {$kodeProp} - {$proposal->judul} ({$ketuaNama})", 255, ''),
                         'qty' => 1,
                         'satuan' => 'Proposal',
                         'harga_satuan' => $entry['nominal'],

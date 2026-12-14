@@ -57,32 +57,10 @@ class UsulanJafungService
 
             $usulan = UsulanJafung::create($data);
 
-            // Sinkronkan JAD ke biodata pegawai dan tabel RiwayatJabatan jika status disetujui
+            // Sinkronkan JAD ke RiwayatJabatan dan tentukan JAD aktif berdasarkan tanggal_mulai_berlaku terbaru
             if ($usulan->status_usulan === 'disetujui' && $usulan->jafung_tujuan_id && $usulan->pegawai_id) {
-                Pegawai::where('id', $usulan->pegawai_id)->update([
-                    'jabatan_fungsional_id' => $usulan->jafung_tujuan_id,
-                ]);
-
-                $tmt = $usulan->tanggal_mulai_berlaku ?: ($usulan->created_at ? $usulan->created_at->format('Y-m-d') : now()->toDateString());
-                RiwayatJabatan::updateOrCreate(
-                    [
-                        'pegawai_id' => $usulan->pegawai_id,
-                        'jabatan_fungsional_id' => $usulan->jafung_tujuan_id,
-                    ],
-                    [
-                        'mulai_jabatan' => $tmt,
-                        'selesai_jabatan' => $usulan->tanggal_selesai_berlaku,
-                        'sk_nomor' => $usulan->nomor_sk,
-                        'sk_tanggal' => $tmt,
-                        'file_sk' => $usulan->file_sk_hasil,
-                        'is_active' => true,
-                    ]
-                );
-
-                RiwayatJabatan::where('pegawai_id', $usulan->pegawai_id)
-                    ->whereNotNull('jabatan_fungsional_id')
-                    ->where('jabatan_fungsional_id', '!=', $usulan->jafung_tujuan_id)
-                    ->update(['is_active' => false]);
+                $this->upsertRiwayatFromUsulan($usulan);
+                $this->syncActiveJadForPegawai((int) $usulan->pegawai_id);
             }
 
             $usulan->load([
@@ -127,41 +105,30 @@ class UsulanJafungService
                 $data['file_sk_hasil'] = $path;
             }
 
+            $oldPegawaiId = (int) $usulan->pegawai_id;
             $oldJafungTujuanId = $usulan->jafung_tujuan_id;
             $usulan->update($data);
 
-            if (($data['status_usulan'] ?? $usulan->status_usulan) === 'disetujui' && $usulan->jafung_tujuan_id && $usulan->pegawai_id) {
-                Pegawai::where('id', $usulan->pegawai_id)->update([
-                    'jabatan_fungsional_id' => $usulan->jafung_tujuan_id,
-                ]);
-
-                // Jika jafung_tujuan berubah, hapus / update riwayat lama
-                if ($oldJafungTujuanId && $oldJafungTujuanId != $usulan->jafung_tujuan_id) {
-                    RiwayatJabatan::where('pegawai_id', $usulan->pegawai_id)
+            $effectiveStatus = $data['status_usulan'] ?? $usulan->status_usulan;
+            if ($effectiveStatus === 'disetujui' && $usulan->jafung_tujuan_id && $usulan->pegawai_id) {
+                if ($oldJafungTujuanId && ($oldJafungTujuanId != $usulan->jafung_tujuan_id || $oldPegawaiId != $usulan->pegawai_id)) {
+                    RiwayatJabatan::where('pegawai_id', $oldPegawaiId)
                         ->where('jabatan_fungsional_id', $oldJafungTujuanId)
                         ->delete();
                 }
 
-                $tmt = $usulan->tanggal_mulai_berlaku ?: ($usulan->created_at ? $usulan->created_at->format('Y-m-d') : now()->toDateString());
-                RiwayatJabatan::updateOrCreate(
-                    [
-                        'pegawai_id' => $usulan->pegawai_id,
-                        'jabatan_fungsional_id' => $usulan->jafung_tujuan_id,
-                    ],
-                    [
-                        'mulai_jabatan' => $tmt,
-                        'selesai_jabatan' => $usulan->tanggal_selesai_berlaku,
-                        'sk_nomor' => $usulan->nomor_sk,
-                        'sk_tanggal' => $tmt,
-                        'file_sk' => $usulan->file_sk_hasil,
-                        'is_active' => true,
-                    ]
-                );
+                $this->upsertRiwayatFromUsulan($usulan);
+            } elseif ($oldJafungTujuanId) {
+                RiwayatJabatan::where('pegawai_id', $oldPegawaiId)
+                    ->where('jabatan_fungsional_id', $oldJafungTujuanId)
+                    ->delete();
+            }
 
-                RiwayatJabatan::where('pegawai_id', $usulan->pegawai_id)
-                    ->whereNotNull('jabatan_fungsional_id')
-                    ->where('jabatan_fungsional_id', '!=', $usulan->jafung_tujuan_id)
-                    ->update(['is_active' => false]);
+            if ($oldPegawaiId > 0 && $oldPegawaiId !== (int) $usulan->pegawai_id) {
+                $this->syncActiveJadForPegawai($oldPegawaiId);
+            }
+            if ($usulan->pegawai_id) {
+                $this->syncActiveJadForPegawai((int) $usulan->pegawai_id);
             }
 
             $usulan->load([
@@ -190,30 +157,76 @@ class UsulanJafungService
 
             $deleted = (bool) $usulan->delete();
 
-            // Hapus sinkronisasi riwayat jabatan terkait
+            // Hapus sinkronisasi riwayat jabatan terkait lalu hitung ulang JAD aktif berdasarkan TMT terbaru
             if ($pegawaiId && $jafungId) {
                 RiwayatJabatan::where('pegawai_id', $pegawaiId)
                     ->where('jabatan_fungsional_id', $jafungId)
                     ->delete();
 
-                // Kembalikan jabatan fungsional aktif ke JAD terakhir yang tersisa jika ada
-                $latestJad = UsulanJafung::where('pegawai_id', $pegawaiId)
-                    ->where('status_usulan', 'disetujui')
-                    ->latest('tanggal_mulai_berlaku')
-                    ->first();
-
-                Pegawai::where('id', $pegawaiId)->update([
-                    'jabatan_fungsional_id' => $latestJad?->jafung_tujuan_id,
-                ]);
-
-                if ($latestJad) {
-                    RiwayatJabatan::where('pegawai_id', $pegawaiId)
-                        ->where('jabatan_fungsional_id', $latestJad->jafung_tujuan_id)
-                        ->update(['is_active' => true]);
-                }
+                $this->syncActiveJadForPegawai((int) $pegawaiId);
             }
 
             return $deleted;
         });
+    }
+
+    /**
+     * Menyelaraskan JAD aktif pegawai berdasarkan SK JAD disetujui dengan tanggal_mulai_berlaku (TMT) paling baru.
+     */
+    public function syncActiveJadForPegawai(int $pegawaiId): ?UsulanJafung
+    {
+        $latestJad = UsulanJafung::query()
+            ->where('simpeg_usulan_jafung.pegawai_id', $pegawaiId)
+            ->where('simpeg_usulan_jafung.status_usulan', 'disetujui')
+            ->leftJoin(
+                'simpeg_jabatan_fungsional_akademik as jf',
+                'jf.id',
+                '=',
+                'simpeg_usulan_jafung.jafung_tujuan_id'
+            )
+            ->select('simpeg_usulan_jafung.*')
+            ->orderByRaw('CASE WHEN simpeg_usulan_jafung.tanggal_mulai_berlaku IS NULL THEN 1 ELSE 0 END ASC')
+            ->orderByDesc('simpeg_usulan_jafung.tanggal_mulai_berlaku')
+            ->orderByDesc('jf.urutan')
+            ->orderByDesc('jf.angka_kredit_min')
+            ->orderByDesc('simpeg_usulan_jafung.id')
+            ->first();
+
+        Pegawai::where('id', $pegawaiId)->update([
+            'jabatan_fungsional_id' => $latestJad?->jafung_tujuan_id,
+        ]);
+
+        RiwayatJabatan::where('pegawai_id', $pegawaiId)
+            ->whereNotNull('jabatan_fungsional_id')
+            ->update(['is_active' => false]);
+
+        if ($latestJad && $latestJad->jafung_tujuan_id) {
+            RiwayatJabatan::where('pegawai_id', $pegawaiId)
+                ->where('jabatan_fungsional_id', $latestJad->jafung_tujuan_id)
+                ->update(['is_active' => true]);
+        }
+
+        return $latestJad;
+    }
+
+    private function upsertRiwayatFromUsulan(UsulanJafung $usulan): void
+    {
+        $tmt = $usulan->tanggal_mulai_berlaku
+            ? $usulan->tanggal_mulai_berlaku->format('Y-m-d')
+            : ($usulan->created_at ? $usulan->created_at->format('Y-m-d') : now()->toDateString());
+
+        RiwayatJabatan::updateOrCreate(
+            [
+                'pegawai_id' => $usulan->pegawai_id,
+                'jabatan_fungsional_id' => $usulan->jafung_tujuan_id,
+            ],
+            [
+                'mulai_jabatan' => $tmt,
+                'selesai_jabatan' => $usulan->tanggal_selesai_berlaku,
+                'sk_nomor' => $usulan->nomor_sk,
+                'sk_tanggal' => $tmt,
+                'file_sk' => $usulan->file_sk_hasil,
+            ]
+        );
     }
 }

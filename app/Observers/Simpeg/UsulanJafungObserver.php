@@ -31,9 +31,7 @@ class UsulanJafungObserver
             );
 
             if ($model->status_usulan === 'disetujui' && $model->jafung_tujuan_id && $model->pegawai_id) {
-                \App\Models\Simpeg\Pegawai::where('id', $model->pegawai_id)->update([
-                    'jabatan_fungsional_id' => $model->jafung_tujuan_id,
-                ]);
+                app(\App\Services\Simpeg\UsulanJafungService::class)->syncActiveJadForPegawai((int) $model->pegawai_id);
             }
         } catch (\Throwable $e) {
             Log::error('Audit log failed on UsulanJafung created: ' . $e->getMessage());
@@ -71,10 +69,8 @@ class UsulanJafungObserver
                         default => 'update',
                     };
 
-                    if ($model->status_usulan === 'disetujui' && $model->jafung_tujuan_id) {
-                        \App\Models\Simpeg\Pegawai::where('id', $model->pegawai_id)->update([
-                            'jabatan_fungsional_id' => $model->jafung_tujuan_id,
-                        ]);
+                    if ($model->status_usulan === 'disetujui' && $model->jafung_tujuan_id && $model->pegawai_id) {
+                        app(\App\Services\Simpeg\UsulanJafungService::class)->syncActiveJadForPegawai((int) $model->pegawai_id);
                     }
                 }
 

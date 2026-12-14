@@ -898,4 +898,183 @@ HTML;
             PublikasiIlmiah::where('sister_id', 'pub-no-sister-date-with-doi')->firstOrFail()->tgl_terbit?->format('Y-m-d')
         );
     }
+
+    public function test_undated_and_year_only_sister_publications_never_fabricate_current_year_or_jan_first(): void
+    {
+        $currentYear = date('Y');
+        $fakeCurrentYearLabel = "Tahun {$currentYear}";
+
+        // Legacy rows dari sync lama yang terlanjur memakai fallback tahun berjalan & tanggal palsu 01 Jan
+        PublikasiIlmiah::create([
+            'pegawai_id' => $this->dosenSister->id,
+            'sister_id' => 'pub-legacy-fake-2026-with-journal-year',
+            'judul_artikel' => 'Artikel Lama Tanpa Tanggal Dengan Tahun di Jurnal',
+            'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
+            'nama_jurnal_prosiding' => 'Universitas Islam Indonesia, 2019',
+            'indexing' => 'sinta_2',
+            'volume_issue_tahun' => $fakeCurrentYearLabel,
+            'tgl_terbit' => null,
+            'is_verified_lppm' => false,
+            'status_verifikasi' => 'pending',
+            'sumber_sinkronisasi' => 'sister',
+        ]);
+
+        PublikasiIlmiah::create([
+            'pegawai_id' => $this->dosenSister->id,
+            'sister_id' => 'pub-legacy-year-only-jan1',
+            'judul_artikel' => 'Artikel Tahun Saja Yang Sebelumnya Terisi 01 Jan',
+            'jenis_publikasi' => 'jurnal_non_akreditasi',
+            'nama_jurnal_prosiding' => 'Jurnal Arsitektur Sistem',
+            'indexing' => 'lainnya',
+            'volume_issue_tahun' => 'Tahun 2022',
+            'tgl_terbit' => '2022-01-01',
+            'is_verified_lppm' => false,
+            'status_verifikasi' => 'pending',
+            'sumber_sinkronisasi' => 'sister',
+        ]);
+
+        // Row legacy lain yang hanya akan dibersihkan lewat artisan command sippm:resolve-publikasi-index
+        $cliWithJournalYear = PublikasiIlmiah::create([
+            'pegawai_id' => $this->dosenSister->id,
+            'sister_id' => 'pub-cli-journal-year',
+            'judul_artikel' => 'Artikel CLI Ekstrak Tahun Jurnal',
+            'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
+            'nama_jurnal_prosiding' => 'Sainstech 1 (3), 1-8, 2015',
+            'indexing' => 'sinta_4',
+            'volume_issue_tahun' => "Vol. 1 No. 3 ({$currentYear})",
+            'tgl_terbit' => null,
+            'is_verified_lppm' => false,
+            'status_verifikasi' => 'pending',
+            'sumber_sinkronisasi' => 'sister',
+        ]);
+
+        $cliTrulyUnknown = PublikasiIlmiah::create([
+            'pegawai_id' => $this->dosenSister->id,
+            'sister_id' => 'pub-cli-unknown-year',
+            'judul_artikel' => 'Artikel CLI Tanpa Tahun Sama Sekali',
+            'jenis_publikasi' => 'jurnal_non_akreditasi',
+            'nama_jurnal_prosiding' => 'Buletin Kampus ISSN 2025-1234',
+            'doi' => '10.2025/kampus-tanpa-tahun',
+            'indexing' => 'lainnya',
+            'volume_issue_tahun' => $fakeCurrentYearLabel,
+            'tgl_terbit' => null,
+            'is_verified_lppm' => false,
+            'status_verifikasi' => 'pending',
+            'sumber_sinkronisasi' => 'sister',
+        ]);
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+
+            if (str_ends_with($url, '/authorize')) {
+                return Http::response([
+                    'token' => 'tok-undated',
+                    'role' => 'Admin PT',
+                ], 200);
+            }
+
+            if (str_contains($url, '/publikasi?id_sdm=')) {
+                return Http::response([
+                    [
+                        'id' => 'pub-legacy-fake-2026-with-journal-year',
+                        'judul' => 'Artikel Lama Tanpa Tanggal Dengan Tahun di Jurnal',
+                        'nama_jurnal' => 'Universitas Islam Indonesia, 2019',
+                        'jenis_publikasi' => 'Jurnal Nasional Terakreditasi',
+                    ],
+                    [
+                        'id' => 'pub-legacy-year-only-jan1',
+                        'judul' => 'Artikel Tahun Saja Yang Sebelumnya Terisi 01 Jan',
+                        'nama_jurnal' => 'Jurnal Arsitektur Sistem',
+                        'tahun' => '2022',
+                    ],
+                    [
+                        'id' => 'pub-new-year-only-external',
+                        'judul' => 'Artikel Year Only Dari Crossref',
+                        'nama_jurnal' => 'Jurnal Teknik Informatika',
+                        'doi' => '10.9999/jti.year.only',
+                    ],
+                    [
+                        'id' => 'pub-new-doi-suffix-year',
+                        'judul' => 'Artikel Tahun Dari DOI Suffix',
+                        'nama_jurnal' => 'Prosiding Kampus ISSN 2025-567X',
+                        'doi' => '10.1234/prosiding.2018.v2',
+                    ],
+                    [
+                        'id' => 'pub-new-unknown-no-year',
+                        'judul' => 'Artikel Tanpa Tanggal Dan Tahun Sama Sekali',
+                        'nama_jurnal' => 'Majalah Kampus',
+                        'volume' => '4',
+                    ],
+                ], 200);
+            }
+
+            if (str_contains($url, 'api.crossref.org/works/10.9999')) {
+                return Http::response([
+                    'message' => [
+                        'DOI' => '10.9999/jti.year.only',
+                        'type' => 'journal-article',
+                        'container-title' => ['Jurnal Teknik Informatika'],
+                        'published-print' => ['date-parts' => [[2021]]],
+                    ],
+                ], 200);
+            }
+
+            if (str_contains($url, 'api.crossref.org/works')) {
+                return Http::response(['message' => ['items' => []]], 200);
+            }
+
+            if (str_contains($url, 'api.openalex.org/sources')) {
+                return Http::response(['results' => []], 200);
+            }
+
+            return Http::response([], 404);
+        });
+
+        app()->forgetInstance(\App\Services\Sippm\JournalIndexResolverService::class);
+        app()->forgetInstance(\App\Services\Sippm\SisterLuaranSyncService::class);
+
+        $this->actingAs($this->admin, 'api')
+            ->postJson('/api/sippm/luaran/sister/sync', [
+                'type' => 'publikasi',
+                'mode' => 'single',
+                'pegawai_id' => $this->dosenSister->id,
+            ])
+            ->assertOk();
+
+        // 1. Legacy "Tahun 2026" terbersihkan menjadi "Tahun 2019" dari nama jurnal dan tgl_terbit tetap null
+        $p1 = PublikasiIlmiah::where('sister_id', 'pub-legacy-fake-2026-with-journal-year')->firstOrFail();
+        $this->assertSame('Tahun 2019', $p1->volume_issue_tahun);
+        $this->assertNull($p1->tgl_terbit);
+
+        // 2. Year-only SISTER menyimpan Tahun 2022 di volume_issue_tahun & menghapus tgl_terbit palsu 2022-01-01
+        $p2 = PublikasiIlmiah::where('sister_id', 'pub-legacy-year-only-jan1')->firstOrFail();
+        $this->assertSame('Tahun 2022', $p2->volume_issue_tahun);
+        $this->assertNull($p2->tgl_terbit);
+
+        // 3. Crossref year-only [2021] menyimpan Tahun 2021 tanpa memalsukan 2021-01-01
+        $p3 = PublikasiIlmiah::where('sister_id', 'pub-new-year-only-external')->firstOrFail();
+        $this->assertSame('Tahun 2021', $p3->volume_issue_tahun);
+        $this->assertNull($p3->tgl_terbit);
+
+        // 4. DOI suffix 2018 diekstrak; ISSN 2025-567X diabaikan
+        $p4 = PublikasiIlmiah::where('sister_id', 'pub-new-doi-suffix-year')->firstOrFail();
+        $this->assertSame('Tahun 2018', $p4->volume_issue_tahun);
+        $this->assertNull($p4->tgl_terbit);
+
+        // 5. Benar-benar tanpa tahun -> Vol. 4 (tanpa fallback tahun berjalan) & tgl_terbit null
+        $p5 = PublikasiIlmiah::where('sister_id', 'pub-new-unknown-no-year')->firstOrFail();
+        $this->assertSame('Vol. 4', $p5->volume_issue_tahun);
+        $this->assertNull($p5->tgl_terbit);
+
+        // 6. Jalankan artisan cleanup untuk membersihkan row legacy tanpa re-sync penuh SISTER
+        $this->artisan('sippm:resolve-publikasi-index')->assertExitCode(0);
+
+        $cliWithJournalYear->refresh();
+        $this->assertSame('Vol. 1 No. 3 (2015)', $cliWithJournalYear->volume_issue_tahun);
+        $this->assertNull($cliWithJournalYear->tgl_terbit);
+
+        $cliTrulyUnknown->refresh();
+        $this->assertSame('Tahun Tidak Diketahui', $cliTrulyUnknown->volume_issue_tahun);
+        $this->assertNull($cliTrulyUnknown->tgl_terbit);
+    }
 }
