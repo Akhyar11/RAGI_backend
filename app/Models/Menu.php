@@ -19,6 +19,7 @@ class Menu extends Model
         'url',
         'icon',
         'module',
+        'section',
         'permission_id',
         'order_index',
         'is_active',

@@ -35,6 +35,9 @@ Thumbs.db
 !.agent/skills/api_settings_workflow/SKILL.md
 !.agent/skills/pddikti-sync-standard/
 !.agent/skills/pddikti-sync-standard/SKILL.md
+!.agent/skills/menu_grouping_standard/
+.agent/skills/menu_grouping_standard/*
+!.agent/skills/menu_grouping_standard/SKILL.md
 database/seeders/Dummy/
 database/seeders/Dev/
 database/seeders/*Dev*

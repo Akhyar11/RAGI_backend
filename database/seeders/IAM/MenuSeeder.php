@@ -35,6 +35,7 @@ $menus = \App\Support\MenuCatalog::definitions();
                 'url' => $menuData['url'],
                 'icon' => $menuData['icon'],
                 'module' => $menuData['module'],
+                'section' => $menuData['section'] ?? null,
                 'permission_id' => $permissionId,
                 'order_index' => $menuData['order_index'],
                 // `is_active` opsional pada definisi menu. Default true, tapi

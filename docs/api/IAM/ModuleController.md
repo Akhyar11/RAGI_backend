@@ -354,3 +354,13 @@ Controller ini menangani manajemen *Master Modul* sistem (`core_modules`), penye
     "message": "Gagal mengambil data tema modul."
 }
 ```
+
+---
+
+## Field `section` pada menu
+
+Menu tingkat atas membawa `section` (string atau null): judul kelompok di sidebar yang tidak bisa diklik (SIAKAD: Mahasiswa, Dosen, OBE, Akademik, Lainnya). Disusun oleh `SiakadMenuSeeder`.
+
+```json
+{ "id": 67, "name": "Pengajaran", "url": "#dashboard_siakad", "section": "Dosen", "children": [] }
+```

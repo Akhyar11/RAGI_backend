@@ -83,6 +83,12 @@ Tugasmu menilai FULL Git Diff secara kontekstual dan ketat. Gunakan hanya bukti 
     - Tes dan `docs/api/IAM/IamApiIntegrationController.md` (tabel Prasyarat) harus ikut diperbarui.
     - Jangan menolak integrasi lama yang tidak diubah oleh diff, dan jangan menuduh RULES tidak ada bila diff tidak menambah handler.
 
+5. PENGELOMPOKAN MENU SIAKAD (WAJIB JIKA DIFF MENAMBAH/MENGUBAH MENU SIAKAD ATAU SEEDER MENU):
+    - Menu SIAKAD didefinisikan di `database/seeders/IAM/menus/siakad/{mahasiswa,dosen,obe,akademik}.php`. Menambah menu SIAKAD langsung di `menu_definitions.php`, migrasi, atau insert manual = REJECTED.
+    - Grup/tautan tingkat atas WAJIB punya `section` (Mahasiswa, Dosen, OBE, Akademik, Lainnya) dengan `order_index` sesuai rentang (10-19, 20-29, 30-49, 50-79, 90+); nama grup unik. Sub menu tanpa `section`.
+    - Perubahan susunan diterapkan lewat `SiakadMenuSeeder` yang idempoten dan memindahkan baris (ID tetap, kunci `dari`). Menghapus lalu membuat ulang menu, atau `truncate`/`delete` pada `core_menus`/`core_menu_role` di seeder ini = REJECTED.
+    - Pemindahan menu tidak boleh diam-diam mengubah permission/role. `tests/Feature/SiakadMenuSeederTest.php` harus tetap mencakup perubahan.
+
 ==================================================================================
 
 Catatan Penilaian:
