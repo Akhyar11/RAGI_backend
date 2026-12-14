@@ -19,8 +19,8 @@ class UpdatePresensiLogRequest extends FormRequest
             'jam_keluar' => 'nullable|string|max:8',
             'reset_clock_in' => 'nullable|boolean',
             'reset_clock_out' => 'nullable|boolean',
-            'status' => 'nullable|in:hadir,terlambat,menunggu_approval,ditolak,izin,sakit,dinas,alfa',
-            'status_kehadiran' => 'nullable|in:hadir,terlambat,menunggu_approval,ditolak,izin,sakit,dinas,alfa',
+            'status' => 'nullable|in:hadir,terlambat,tidak_absen_masuk,menunggu_approval,ditolak,izin,sakit,dinas,alfa',
+            'status_kehadiran' => 'nullable|in:hadir,terlambat,tidak_absen_masuk,menunggu_approval,ditolak,izin,sakit,dinas,alfa',
             'catatan' => 'nullable|string|max:1000',
             'notes' => 'nullable|string|max:1000',
         ];
@@ -30,8 +30,8 @@ class UpdatePresensiLogRequest extends FormRequest
     {
         return [
             'tanggal.date_format' => 'Format tanggal harus YYYY-MM-DD.',
-            'status.in' => 'Status harus salah satu dari: hadir, terlambat, menunggu_approval, ditolak, izin, sakit, dinas, alfa.',
-            'status_kehadiran.in' => 'Status kehadiran harus salah satu dari: hadir, terlambat, menunggu_approval, ditolak, izin, sakit, dinas, alfa.',
+            'status.in' => 'Status harus salah satu dari: hadir, terlambat, tidak_absen_masuk, menunggu_approval, ditolak, izin, sakit, dinas, alfa.',
+            'status_kehadiran.in' => 'Status kehadiran harus salah satu dari: hadir, terlambat, tidak_absen_masuk, menunggu_approval, ditolak, izin, sakit, dinas, alfa.',
         ];
     }
 }

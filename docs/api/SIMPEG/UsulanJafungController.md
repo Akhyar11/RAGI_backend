@@ -1,8 +1,8 @@
 # UsulanJafungController
 
-> **Modul**: SIMPEG / **Base URL**: /api/simpeg/usulan-jafung / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat/Diperbarui**: 2026-10-29
+> **Modul**: SIMPEG / **Base URL**: /api/simpeg/usulan-jafung / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat/Diperbarui**: 2026-12-14
 
-Modul ini mengelola pencatatan data dan berkas SK penetapan Jabatan Fungsional Akademik Dosen (JAD & KUM), angka kredit, berkas fisik SK hasil penetapan, catatan/nomor SK, serta penghapusan data.
+Modul ini mengelola pencatatan data dan berkas SK penetapan Jabatan Fungsional Akademik Dosen (JAD & KUM), angka kredit, berkas fisik SK hasil penetapan, catatan/nomor SK, serta penghapusan data. Pengguna dengan akses pengelola/admin (`isAdmin`, `admin_simpeg`, `operator_sdm`, atau permission `simpeg.usulan_jafung.verify` / `simpeg.usulan_jafung.manage` / `simpeg.usulan_jafung.update` / `simpeg.pegawai.manage`) dapat mengelola dan menginputkan JAD untuk dosen lain sesuai `pegawai_id` target; dosen non-admin tetap dibatasi pada data miliknya sendiri.
 
 ---
 

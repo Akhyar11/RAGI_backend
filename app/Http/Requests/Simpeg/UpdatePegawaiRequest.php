@@ -40,9 +40,23 @@ class UpdatePegawaiRequest extends FormRequest
         $user = $this->user();
         $isManager = $user && ($user->isAdmin() || $user->hasPermission('simpeg.pegawai.update') || $user->hasPermission('simpeg.pegawai.manage'));
 
-        // Jika bukan manajer / admin SDM, batasi hanya untuk data kontak, bank, dan profil mandiri
+        // Jika bukan manajer / admin SDM, batasi pada data mandiri (termasuk nama kapital, gelar, & tanggal masuk)
         if (!$isManager) {
             return [
+                'nama_lengkap' => [
+                    'sometimes',
+                    'required',
+                    'string',
+                    'max:255',
+                    function (string $attribute, mixed $value, \Closure $fail): void {
+                        if (is_string($value) && $value !== mb_strtoupper($value, 'UTF-8')) {
+                            $fail('Nama lengkap harus menggunakan huruf KAPITAL semua.');
+                        }
+                    },
+                ],
+                'gelar_depan' => 'nullable|string|max:50',
+                'gelar_belakang' => 'nullable|string|max:50',
+                'tanggal_masuk' => 'nullable|date',
                 'telepon' => 'nullable|string|max:30',
                 'alamat' => 'nullable|string',
                 'nama_bank' => 'nullable|string|max:50',

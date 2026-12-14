@@ -131,7 +131,8 @@ class PresensiController extends Controller
         if ($request->filled('tanggal')) {
             $query->whereDate('tanggal', $request->tanggal);
         } elseif ($request->filled('start_date') && $request->filled('end_date')) {
-            $query->whereBetween('tanggal', [$request->start_date, $request->end_date]);
+            $query->whereDate('tanggal', '>=', $request->start_date)
+                  ->whereDate('tanggal', '<=', $request->end_date);
         } elseif ($request->filled('month') && $request->filled('year')) {
             $query->whereMonth('tanggal', $request->month)
                   ->whereYear('tanggal', $request->year);
@@ -146,7 +147,27 @@ class PresensiController extends Controller
         }
 
         if ($request->filled('status')) {
-            $query->where('status_kehadiran', $request->status);
+            $statusParam = strtolower((string) $request->status);
+            if ($statusParam === 'tidak_absen_masuk') {
+                $query->where(function ($q): void {
+                    $q->where('status_kehadiran', 'tidak_absen_masuk')
+                        ->orWhere(function ($sub): void {
+                            $sub->whereIn('status_kehadiran', ['hadir'])
+                                ->whereNull('clock_in')
+                                ->whereNull('jam_masuk')
+                                ->where(function ($outQ): void {
+                                    $outQ->whereNotNull('clock_out')->orWhereNotNull('jam_keluar');
+                                });
+                        });
+                });
+            } elseif ($statusParam === 'hadir') {
+                $query->where('status_kehadiran', 'hadir')
+                    ->where(function ($q): void {
+                        $q->whereNotNull('clock_in')->orWhereNotNull('jam_masuk');
+                    });
+            } else {
+                $query->where('status_kehadiran', $statusParam);
+            }
         }
 
         $orderBy = $request->input('sort_by', $request->input('orderBy', 'tanggal'));
@@ -433,11 +454,15 @@ class PresensiController extends Controller
 
                             $isCorrected = ($rec->source === 'koreksi_admin') || str_contains((string)$effectiveCatatan, '[Koreksi Admin]');
 
+                            $resolvedCellStatus = $inExcusedByIzin
+                                ? 'hadir'
+                                : ((!$jamMasuk && $jamKeluar && $st === 'hadir') ? 'tidak_absen_masuk' : $st);
+
                             $attendanceMap[$dateStr] = [
                                 'id' => $rec->id,
                                 'date' => $dateStr,
                                 'is_holiday' => $isHoliday,
-                                'status_kehadiran' => $inExcusedByIzin ? 'hadir' : $st,
+                                'status_kehadiran' => $resolvedCellStatus,
                                 'in_status' => $inStatus,
                                 'in_time' => $jamMasuk,
                                 'in_minutes_late' => $minutesLate,
@@ -1189,12 +1214,20 @@ class PresensiController extends Controller
                     ]);
                 }
             } elseif ($clockInEmpty && !$clockOutEmpty) {
-                // Pulang tanpa masuk tetap sah, tapi keterlambatan masuk sudah tidak relevan.
+                // Pulang tanpa absen masuk -> status tidak_absen_masuk (bukan hadir tepat waktu).
                 $currentStatus = strtolower((string) ($attendance->status ?? $attendance->status_kehadiran ?? 'hadir'));
-                if ($currentStatus === 'terlambat') {
-                    $attendance->status = 'hadir';
+                if (in_array($currentStatus, ['hadir', 'terlambat', 'approved'], true)) {
+                    $attendance->status = 'tidak_absen_masuk';
+                    $attendance->status_kehadiran = 'tidak_absen_masuk';
                 }
                 $attendance->late_minutes = 0;
+            }
+        } else {
+            $clockInEmpty = empty($attendance->clock_in) && empty($attendance->jam_masuk);
+            $clockOutEmpty = empty($attendance->clock_out) && empty($attendance->jam_keluar);
+            if (!$clockInEmpty && !$clockOutEmpty && $attendance->status_kehadiran === 'tidak_absen_masuk') {
+                $attendance->status = 'hadir';
+                $attendance->status_kehadiran = 'hadir';
             }
         }
 

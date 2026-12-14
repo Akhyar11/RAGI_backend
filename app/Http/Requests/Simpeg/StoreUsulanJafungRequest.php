@@ -9,8 +9,17 @@ class StoreUsulanJafungRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->hasPermission('simpeg.usulan_jafung.create') ||
-               $this->user()?->hasPermission('simpeg.usulan_jafung.request');
+        $user = $this->user();
+        if (!$user) {
+            return false;
+        }
+
+        return $user->isAdmin()
+            || $user->hasPermission('simpeg.usulan_jafung.create')
+            || $user->hasPermission('simpeg.usulan_jafung.request')
+            || $user->hasPermission('simpeg.usulan_jafung.manage')
+            || $user->hasPermission('simpeg.usulan_jafung.verify')
+            || $user->hasPermission('simpeg.pegawai.manage');
     }
 
     public function rules(): array

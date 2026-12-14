@@ -727,7 +727,7 @@ Edit / reset sebagian log presensi realtime (misal salah tekan scan pulang: rese
 | `jam_keluar` | string HH:MM / HH:MM:SS | Koreksi jam pulang (WIB) |
 | `reset_clock_in` | boolean | `true` = kosongkan scan masuk saja. Bila tidak ada scan tersisa & tanpa status eksplisit, baris log otomatis dihapus agar status kembali kosong |
 | `reset_clock_out` | boolean | `true` = kosongkan scan pulang saja. Bila tidak ada scan tersisa & tanpa status eksplisit, baris log otomatis dihapus agar status kembali kosong |
-| `status` / `status_kehadiran` | enum | `hadir,terlambat,menunggu_approval,ditolak,izin,sakit,dinas,alfa` |
+| `status` / `status_kehadiran` | enum | `hadir,terlambat,tidak_absen_masuk,menunggu_approval,ditolak,izin,sakit,dinas,alfa` |
 | `catatan` / `notes` | string | Catatan koreksi |
 
 **Response Sukses (200 OK):**

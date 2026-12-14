@@ -9,15 +9,24 @@ class UpdateUsulanJafungRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->hasPermission('simpeg.usulan_jafung.update') ||
-               $this->user()?->hasPermission('simpeg.usulan_jafung.verify') ||
-               $this->user()?->hasPermission('simpeg.usulan_jafung.request');
+        $user = $this->user();
+        if (!$user) {
+            return false;
+        }
+
+        return $user->isAdmin()
+            || $user->hasPermission('simpeg.usulan_jafung.update')
+            || $user->hasPermission('simpeg.usulan_jafung.verify')
+            || $user->hasPermission('simpeg.usulan_jafung.manage')
+            || $user->hasPermission('simpeg.usulan_jafung.request')
+            || $user->hasPermission('simpeg.pegawai.manage');
     }
 
     public function rules(): array
     {
-        $usulanId = $this->route('usulan_jafung')?->id ?? $this->route('usulan_jafung');
-        $pegawaiId = $this->pegawai_id ?? $this->route('usulan_jafung')?->pegawai_id;
+        $routeParam = $this->route('id') ?? $this->route('usulan_jafung');
+        $usulanId = is_object($routeParam) ? $routeParam->id : $routeParam;
+        $pegawaiId = $this->pegawai_id ?? \App\Models\Simpeg\UsulanJafung::find($usulanId)?->pegawai_id;
 
         return [
             'pegawai_id' => 'sometimes|required|exists:simpeg_pegawai,id',

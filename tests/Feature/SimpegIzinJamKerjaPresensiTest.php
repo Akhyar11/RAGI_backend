@@ -471,4 +471,43 @@ class SimpegIzinJamKerjaPresensiTest extends TestCase
             'source' => 'cuti_system',
         ]);
     }
+
+    public function test_clock_out_tanpa_clock_in_menghasilkan_status_tidak_absen_masuk(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-14 16:05:00'));
+
+        try {
+            $attendance = app(AttendanceService::class)->processClockOut($this->pegawai, [
+                'latitude' => -7.550000,
+                'longitude' => 110.820000,
+                'accuracy' => 10,
+                'face_score' => 0.95,
+                'source' => 'mobile_gps',
+            ]);
+        } finally {
+            Carbon::setTestNow();
+        }
+
+        $this->assertNull($attendance->clock_in);
+        $this->assertNotNull($attendance->clock_out);
+        $this->assertSame('tidak_absen_masuk', $attendance->status);
+        $this->assertSame('tidak_absen_masuk', $attendance->status_kehadiran);
+
+        $filteredMissing = $this->actingAs($this->admin, 'api')
+            ->getJson('/api/simpeg/presensi?status=tidak_absen_masuk&start_date=2026-12-14&end_date=2026-12-14');
+        $filteredMissing->assertStatus(200);
+        $this->assertCount(1, $filteredMissing->json('data'));
+        $this->assertSame('tidak_absen_masuk', $filteredMissing->json('data.0.status_kehadiran'));
+
+        $filteredHadir = $this->actingAs($this->admin, 'api')
+            ->getJson('/api/simpeg/presensi?status=hadir&start_date=2026-12-14&end_date=2026-12-14');
+        $filteredHadir->assertStatus(200);
+        $this->assertCount(0, $filteredHadir->json('data'));
+
+        $recapRes = $this->actingAs($this->admin, 'api')
+            ->getJson("/api/simpeg/presensi/recap?start_date=2026-12-14&end_date=2026-12-14&pegawai_id={$this->pegawai->id}");
+        $recapRes->assertStatus(200);
+        $this->assertSame('tidak_absen_masuk', $recapRes->json('data.rows.0.status_badge'));
+        $this->assertSame('tidak_absen_masuk', $recapRes->json('data.rows.0.status_kehadiran'));
+    }
 }

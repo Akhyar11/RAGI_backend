@@ -512,7 +512,7 @@ Accept: application/json
 
 ## PUT /api/simpeg/pegawai/{id}
 
-> Memperbarui data pegawai di SIMPEG beserta perubahan gelar, tanggal masuk, penugasan shift kerja, dan sinkronisasi role SSO.
+> Memperbarui data pegawai di SIMPEG beserta perubahan gelar, tanggal masuk, penugasan shift kerja, dan sinkronisasi role SSO. Pegawai non-admin pada pembaruan mandiri dapat mengubah nama lengkap (wajib huruf KAPITAL semua), gelar depan/belakang, tanggal masuk, kontak, rekening bank, dan biodata pribadi dasar.
 
 ### Headers
 ```http

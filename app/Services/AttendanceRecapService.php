@@ -45,7 +45,8 @@ class AttendanceRecapService
         $period = CarbonPeriod::create($startDate, $endDate);
 
         $attendances = Attendance::where('pegawai_id', $employee->id)
-            ->whereBetween('tanggal', [$startDate->toDateString(), $endDate->toDateString()])
+            ->whereDate('tanggal', '>=', $startDate->toDateString())
+            ->whereDate('tanggal', '<=', $endDate->toDateString())
             ->get()
             ->keyBy(fn ($item) => Carbon::parse($item->tanggal)->toDateString());
 
@@ -88,10 +89,21 @@ class AttendanceRecapService
                     $scanPulang = $attendance->clock_out->copy()->setTimezone('Asia/Jakarta')->format('H:i:s');
                 }
 
+                $isMissingClockIn = empty($attendance->clock_in)
+                    && empty($attendance->jam_masuk)
+                    && (!empty($attendance->clock_out) || !empty($attendance->jam_keluar));
+
                 if ($attendance->late_minutes && $attendance->late_minutes > 0) {
                     $terlambat = $attendance->late_formatted;
                     $totalTerlambat++;
                     $statusBadge = 'terlambat';
+                } elseif (
+                    $attendance->status === 'tidak_absen_masuk'
+                    || $attendance->status_kehadiran === 'tidak_absen_masuk'
+                    || ($isMissingClockIn && in_array($attendance->status, ['hadir', 'approved'], true))
+                ) {
+                    $statusBadge = 'tidak_absen_masuk';
+                    $keterangan = $attendance->notes ?: 'Tidak Absen Masuk';
                 } elseif (
                     in_array($attendance->status, ['hadir', 'approved'], true)
                     || $attendance->status_kehadiran === 'hadir'

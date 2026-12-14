@@ -602,8 +602,8 @@ class AttendanceService
             $attendance = $existingToday ?? new Attendance();
             $attendance->pegawai_id = $employee->id;
             $attendance->tanggal = $today;
-            $attendance->status = 'hadir';
-            $attendance->status_kehadiran = 'hadir';
+            $attendance->status = 'tidak_absen_masuk';
+            $attendance->status_kehadiran = 'tidak_absen_masuk';
             $attendance->source = $data['source'] ?? 'mobile_gps';
             $attendance->clock_in = null;
             $attendance->jam_masuk = null;
@@ -860,8 +860,8 @@ class AttendanceService
             $clockOutData['notes'] = !empty($clockOutData['notes'])
                 ? $missingNote . ' | ' . $clockOutData['notes']
                 : $missingNote;
-            $clockOutData['status'] = 'hadir';
-            $clockOutData['status_kehadiran'] = 'hadir';
+            $clockOutData['status'] = 'tidak_absen_masuk';
+            $clockOutData['status_kehadiran'] = 'tidak_absen_masuk';
             $clockOutData['late_minutes'] = 0;
             $clockOutData['clock_in'] = null;
             $clockOutData['jam_masuk'] = null;

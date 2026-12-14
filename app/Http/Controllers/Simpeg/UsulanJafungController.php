@@ -17,11 +17,31 @@ class UsulanJafungController extends Controller
         protected UsulanJafungService $usulanJafungService
     ) {}
 
+    /**
+     * Tentukan apakah user memiliki hak akses pengelola/admin JAD seluruh pegawai.
+     */
+    private function canManageAll($user): bool
+    {
+        return $user->isSuperAdmin()
+            || $user->isAdmin()
+            || $user->hasRole('superadmin')
+            || $user->hasRole('admin')
+            || $user->hasRole('admin_simpeg')
+            || $user->hasRole('operator_sdm')
+            || $user->hasPermission('simpeg.usulan_jafung.verify')
+            || $user->hasPermission('simpeg.usulan_jafung.manage')
+            || $user->hasPermission('simpeg.usulan_jafung.update')
+            || $user->hasPermission('simpeg.pegawai.manage');
+    }
+
     public function index(Request $request): JsonResponse
     {
-        if (!$request->user()->hasPermission('simpeg.usulan_jafung.read') &&
-            !$request->user()->hasPermission('simpeg.usulan_jafung.request') &&
-            !$request->user()->hasPermission('simpeg.usulan_jafung.verify')) {
+        $user = $request->user();
+        $canManageAll = $this->canManageAll($user);
+
+        if (!$canManageAll &&
+            !$user->hasPermission('simpeg.usulan_jafung.read') &&
+            !$user->hasPermission('simpeg.usulan_jafung.request')) {
             throw new AuthorizationException('Akses Ditolak: Peran Anda tidak memiliki hak akses Usulan Jafung.');
         }
 
@@ -32,13 +52,8 @@ class UsulanJafungController extends Controller
             'jafungTujuan'
         ]);
 
-        $user = $request->user();
-        $isVerifier = $user->hasPermission('simpeg.usulan_jafung.verify') ||
-                      $user->hasRole('superadmin') ||
-                      $user->hasRole('admin');
-
         // Filter based on role / user scope
-        if (!$isVerifier) {
+        if (!$canManageAll) {
             $pegId = $user->pegawai?->id;
             if ($pegId) {
                 $query->where('pegawai_id', $pegId);
@@ -83,7 +98,7 @@ class UsulanJafungController extends Controller
         $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
         $query->orderBy($sortBy, $sortOrder);
 
-        $perPage = min(100, $request->integer('per_page', 15));
+        $perPage = min(100, max(1, (int) $request->input('per_page', $request->input('limit', 15))));
         $paginated = $query->paginate($perPage);
 
         return response()->json([
@@ -109,9 +124,7 @@ class UsulanJafungController extends Controller
     public function show(Request $request, $id): JsonResponse
     {
         $user = $request->user();
-        $isVerifier = $user->hasPermission('simpeg.usulan_jafung.verify') ||
-                      $user->hasRole('superadmin') ||
-                      $user->hasRole('admin');
+        $canManageAll = $this->canManageAll($user);
 
         $usulan = UsulanJafung::with([
             'pegawai.unitKerja',
@@ -120,7 +133,7 @@ class UsulanJafungController extends Controller
             'jafungTujuan'
         ])->findOrFail($id);
 
-        if (!$isVerifier) {
+        if (!$canManageAll) {
             $pegId = $user->pegawai?->id;
             if (!$pegId || $usulan->pegawai_id !== $pegId) {
                 throw new AuthorizationException('Akses Ditolak: Anda hanya berhak melihat data penetapan JAD milik sendiri.');
@@ -137,12 +150,10 @@ class UsulanJafungController extends Controller
     public function store(StoreUsulanJafungRequest $request): JsonResponse
     {
         $user = $request->user();
-        $isVerifier = $user->hasPermission('simpeg.usulan_jafung.verify') ||
-                      $user->hasRole('superadmin') ||
-                      $user->hasRole('admin');
+        $canManageAll = $this->canManageAll($user);
 
         $validated = $request->validated();
-        if (!$isVerifier) {
+        if (!$canManageAll) {
             $pegId = $user->pegawai?->id;
             if (!$pegId) {
                 return response()->json([
@@ -165,20 +176,23 @@ class UsulanJafungController extends Controller
     public function update(UpdateUsulanJafungRequest $request, $id): JsonResponse
     {
         $user = $request->user();
-        $isVerifier = $user->hasPermission('simpeg.usulan_jafung.verify') ||
-                      $user->hasRole('superadmin') ||
-                      $user->hasRole('admin');
+        $canManageAll = $this->canManageAll($user);
 
         $usulan = UsulanJafung::findOrFail($id);
 
-        if (!$isVerifier) {
+        if (!$canManageAll) {
             $pegId = $user->pegawai?->id;
             if (!$pegId || $usulan->pegawai_id !== $pegId) {
                 throw new AuthorizationException('Akses Ditolak: Anda tidak dapat mengubah data ini.');
             }
         }
 
-        $updated = $this->usulanJafungService->update($usulan, $request->validated());
+        $validated = $request->validated();
+        if (!$canManageAll) {
+            unset($validated['pegawai_id']);
+        }
+
+        $updated = $this->usulanJafungService->update($usulan, $validated);
 
         return response()->json([
             'status' => 'success',
@@ -190,17 +204,15 @@ class UsulanJafungController extends Controller
     public function destroy(Request $request, $id): JsonResponse
     {
         $user = $request->user();
-        $isVerifier = $user->hasPermission('simpeg.usulan_jafung.verify') ||
-                      $user->hasRole('superadmin') ||
-                      $user->hasRole('admin');
+        $canManageAll = $this->canManageAll($user);
 
-        if (!$user->hasPermission('simpeg.usulan_jafung.delete') && !$isVerifier) {
+        if (!$user->hasPermission('simpeg.usulan_jafung.delete') && !$canManageAll) {
             throw new AuthorizationException('Anda tidak memiliki izin menghapus data penetapan JAD.');
         }
 
         $usulan = UsulanJafung::findOrFail($id);
 
-        if (!$isVerifier) {
+        if (!$canManageAll) {
             $pegId = $user->pegawai?->id;
             if (!$pegId || $usulan->pegawai_id !== $pegId) {
                 throw new AuthorizationException('Akses Ditolak: Anda tidak dapat menghapus data ini.');

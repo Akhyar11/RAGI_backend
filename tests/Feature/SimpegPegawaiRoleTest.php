@@ -324,4 +324,53 @@ class SimpegPegawaiRoleTest extends TestCase
 
         $this->assertSame($userCount, User::count());
     }
+
+    public function test_non_admin_pegawai_can_self_update_uppercase_name_gelar_and_tanggal_masuk(): void
+    {
+        $selfUser = User::factory()->create([
+            'name' => 'BUDI SANTOSO',
+            'username' => '199001012020011001',
+            'email' => 'budi.mandiri@campus.ac.id',
+        ]);
+
+        $pegawai = Pegawai::create([
+            'user_id' => $selfUser->id,
+            'nama_lengkap' => 'BUDI SANTOSO',
+            'nip' => '199001012020011001',
+            'jenis_kelamin' => 'L',
+            'status_kepegawaian' => 'tetap_yayasan',
+            'status' => 'aktif',
+            'jenis_pegawai' => 'tendik',
+            'tanggal_masuk' => '2020-01-15',
+        ]);
+
+        $invalidRes = $this->actingAs($selfUser, 'api')
+            ->putJson("/api/simpeg/pegawai/{$pegawai->id}", [
+                'nama_lengkap' => 'Budi Santoso',
+                'gelar_depan' => 'Dr.',
+                'gelar_belakang' => 'S.Kom., M.T.',
+                'tanggal_masuk' => '2021-03-01',
+            ]);
+
+        $invalidRes->assertStatus(422)
+            ->assertJsonValidationErrors(['nama_lengkap']);
+
+        $validRes = $this->actingAs($selfUser, 'api')
+            ->putJson("/api/simpeg/pegawai/{$pegawai->id}", [
+                'nama_lengkap' => 'BUDI SANTOSO PUTRA',
+                'gelar_depan' => 'Dr.',
+                'gelar_belakang' => 'S.Kom., M.T.',
+                'tanggal_masuk' => '2021-03-01',
+            ]);
+
+        $validRes->assertStatus(200)
+            ->assertJsonPath('status', 'success');
+
+        $pegawai->refresh();
+        $this->assertSame('BUDI SANTOSO PUTRA', $pegawai->nama_lengkap);
+        $this->assertSame('Dr.', $pegawai->gelar_depan);
+        $this->assertSame('S.Kom., M.T.', $pegawai->gelar_belakang);
+        $this->assertSame('2021-03-01', $pegawai->tanggal_masuk?->format('Y-m-d'));
+        $this->assertSame('BUDI SANTOSO PUTRA', $selfUser->fresh()->name);
+    }
 }
