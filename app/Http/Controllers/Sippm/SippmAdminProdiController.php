@@ -5,18 +5,21 @@ namespace App\Http\Controllers\Sippm;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Sippm\StoreSippmAdminProdiRequest;
 use App\Http\Requests\Sippm\UpdateSippmAdminProdiRequest;
-use App\Models\Role;
-use App\Models\Siakad\Dosen;
 use App\Models\Sippm\SippmAdminProdi;
-use App\Models\User;
 use App\Services\AuditLogService;
-use App\Services\IAM\RestrictedRoleService;
+use App\Services\IAM\EligiblePersonnelQueryService;
+use App\Services\IAM\ModuleRoleSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
 class SippmAdminProdiController extends Controller
 {
+    public function __construct(
+        private EligiblePersonnelQueryService $eligiblePersonnel,
+        private ModuleRoleSyncService $roleSync
+    ) {
+    }
     public function index(Request $request): JsonResponse
     {
         abort_unless(
@@ -109,68 +112,16 @@ class SippmAdminProdiController extends Controller
             'Anda tidak memiliki hak akses.'
         );
 
-        $excludedRoleIds = app(RestrictedRoleService::class)->getExcludedRoleIdsForAssignment();
-        $query = User::query()
-            ->where('core_users.is_active', true)
-            ->when($excludedRoleIds !== [], function ($q) use ($excludedRoleIds): void {
-                $q->whereDoesntHave('roles', function ($rq) use ($excludedRoleIds): void {
-                    $rq->whereIn('core_roles.id', $excludedRoleIds);
-                });
-            });
-
-        if ($request->filled('search')) {
-            $search = trim((string) $request->query('search'));
-            $query->where(function ($sq) use ($search): void {
-                $sq->where('core_users.name', 'like', "%{$search}%")
-                    ->orWhere('core_users.username', 'like', "%{$search}%")
-                    ->orWhere('core_users.email', 'like', "%{$search}%")
-                    ->orWhereHas('pegawai', function ($pq) use ($search): void {
-                        $pq->where('nama_lengkap', 'like', "%{$search}%")
-                            ->orWhere('nip', 'like', "%{$search}%")
-                            ->orWhere('nidn', 'like', "%{$search}%");
-                    });
-            });
-        }
-
-        $perPage = min(100, max(1, $request->integer('per_page', $request->integer('limit', 30))));
-        $paginator = $query->with('pegawai:id,user_id,nama_lengkap,nip,nidn')
-            ->orderBy('core_users.name', 'asc')
-            ->paginate($perPage);
-
-        $dosenByUser = Dosen::query()
-            ->with('programStudi:id,nama,kode_prodi')
-            ->whereIn('user_id', $paginator->getCollection()->pluck('id'))
-            ->where('is_active', true)
-            ->get()
-            ->keyBy('user_id');
-
-        $options = $paginator->getCollection()->map(function (User $person) use ($dosenByUser): array {
-            $dosen = $dosenByUser->get($person->id);
-            $pegawai = $person->pegawai;
-            $identifier = $dosen?->nidn ?: $dosen?->nip ?: $pegawai?->nidn ?: $pegawai?->nip ?: $person->username;
-
-            return [
-                'id' => $person->id,
-                'name' => $pegawai?->nama_lengkap ?: $person->name ?: $person->username,
-                'username' => $person->username,
-                'email' => $person->email,
-                'identifier' => $identifier,
-                'homebase' => $dosen?->programStudi?->nama,
-            ];
-        });
+        $result = $this->eligiblePersonnel->paginate(
+            $request->query('search'),
+            $request->integer('per_page', $request->integer('limit', 30))
+        );
 
         return response()->json([
             'status' => 'success',
             'message' => 'Daftar akun kandidat Admin SIPPM Prodi berhasil dimuat.',
-            'data' => $options,
-            'meta' => [
-                'current_page' => $paginator->currentPage(),
-                'per_page' => $paginator->perPage(),
-                'total' => $paginator->total(),
-                'last_page' => $paginator->lastPage(),
-                'from' => $paginator->firstItem(),
-                'to' => $paginator->lastItem(),
-            ],
+            'data' => $result['data'],
+            'meta' => $result['meta'],
         ]);
     }
 
@@ -191,12 +142,8 @@ class SippmAdminProdiController extends Controller
             ]
         );
 
-        // Pastikan user target memiliki role admin_sippm_prodi agar menu & izin Evaluasi Reviewer otomatis aktif.
-        $targetUser = User::find($validated['user_id']);
-        $role = Role::where('slug', 'admin_sippm_prodi')->first();
-        if ($targetUser && $role) {
-            $targetUser->roles()->syncWithoutDetaching([$role->id]);
-        }
+        // Sinkronkan role SSO admin_sippm_prodi sesuai status aktif penugasan (tanpa menghapus role lain seperti dosen).
+        $this->roleSync->syncSippmAdminProdiRole((int) $mapping->user_id);
 
         try {
             AuditLogService::record(
@@ -223,6 +170,7 @@ class SippmAdminProdiController extends Controller
     {
         $mapping = SippmAdminProdi::findOrFail($id);
         $oldValues = $mapping->getOriginal();
+        $oldUserId = (int) $mapping->user_id;
         $validated = $request->validated();
 
         $mapping->update([
@@ -232,6 +180,11 @@ class SippmAdminProdiController extends Controller
             'is_active' => $validated['is_active'] ?? $mapping->is_active,
             'assigned_by' => $request->user()?->id,
         ]);
+
+        if ($oldUserId !== (int) $mapping->user_id) {
+            $this->roleSync->syncSippmAdminProdiRole($oldUserId);
+        }
+        $this->roleSync->syncSippmAdminProdiRole((int) $mapping->user_id);
 
         try {
             AuditLogService::record(
@@ -264,7 +217,10 @@ class SippmAdminProdiController extends Controller
 
         $mapping = SippmAdminProdi::findOrFail($id);
         $oldValues = $mapping->getOriginal();
+        $targetUserId = (int) $mapping->user_id;
         $mapping->delete();
+
+        $this->roleSync->syncSippmAdminProdiRole($targetUserId);
 
         try {
             AuditLogService::record(

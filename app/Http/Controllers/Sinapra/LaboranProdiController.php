@@ -6,11 +6,19 @@ use App\Http\Controllers\Controller;
 use App\Models\LaboranProdi;
 use App\Http\Requests\Sinapra\AssignLaboranProdiRequest;
 use App\Services\AuditLogService;
+use App\Services\IAM\EligiblePersonnelQueryService;
+use App\Services\IAM\ModuleRoleSyncService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 
 class LaboranProdiController extends Controller
 {
+    public function __construct(
+        private EligiblePersonnelQueryService $eligiblePersonnel,
+        private ModuleRoleSyncService $roleSync
+    ) {
+    }
+
     /**
      * Menampilkan daftar penugasan laboran per Program Studi.
      */
@@ -18,8 +26,12 @@ class LaboranProdiController extends Controller
     {
         $this->authorize('viewAny', \App\Models\Ruangan::class);
 
-        $perPage = min(100, $request->integer('per_page', 15));
-        $query = LaboranProdi::with(['user.pegawai', 'programStudi.fakultas']);
+        $perPage = min(100, max(1, $request->integer('per_page', $request->integer('limit', 15))));
+        $query = LaboranProdi::with([
+            'user.pegawai:id,user_id,nama_lengkap,nip,nidn',
+            'user.roles:id,name,slug',
+            'programStudi.fakultas',
+        ]);
 
         if ($request->filled('program_studi_id')) {
             $query->where('program_studi_id', $request->program_studi_id);
@@ -43,10 +55,22 @@ class LaboranProdiController extends Controller
             });
         }
 
-        $allowedSort = ['created_at', 'id'];
-        $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
-        $query->orderBy($sortBy, $sortOrder);
+        $allowedSort = ['created_at', 'id', 'user', 'program_studi'];
+        $sortBy = in_array($request->sort_by, $allowedSort, true) ? $request->sort_by : 'created_at';
+        $rawDir = $request->sort_order ?? $request->sort_dir ?? 'desc';
+        $sortOrder = $rawDir === 'asc' ? 'asc' : 'desc';
+
+        if ($sortBy === 'user') {
+            $query->join('core_users', 'sinapra_laboran_prodi.user_id', '=', 'core_users.id')
+                ->orderBy('core_users.name', $sortOrder)
+                ->select('sinapra_laboran_prodi.*');
+        } elseif ($sortBy === 'program_studi') {
+            $query->join('siakad_program_studi', 'sinapra_laboran_prodi.program_studi_id', '=', 'siakad_program_studi.id')
+                ->orderBy('siakad_program_studi.nama', $sortOrder)
+                ->select('sinapra_laboran_prodi.*');
+        } else {
+            $query->orderBy($sortBy, $sortOrder);
+        }
 
         $data = $query->paginate($perPage);
 
@@ -73,7 +97,30 @@ class LaboranProdiController extends Controller
     }
 
     /**
-     * Menugaskan laboran ke Program Studi.
+     * Daftar akun personel aktif kandidat penugasan Laboran/Admin Prodi SINAPRA.
+     */
+    public function eligibleUsers(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user->isSuperAdmin() && ! $user->hasPermission('sinapra.laboran.manage') && ! $user->hasPermission('sinapra.ruangan.read')) {
+            abort(403, 'Anda tidak memiliki hak akses.');
+        }
+
+        $result = $this->eligiblePersonnel->paginate(
+            $request->query('search'),
+            $request->integer('per_page', $request->integer('limit', 30))
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Daftar akun kandidat personel SINAPRA berhasil dimuat.',
+            'data' => $result['data'],
+            'meta' => $result['meta'],
+        ]);
+    }
+
+    /**
+     * Menugaskan laboran ke Program Studi sekaligus menyinkronkan role SSO terkait.
      */
     public function store(AssignLaboranProdiRequest $request): JsonResponse
     {
@@ -94,6 +141,12 @@ class LaboranProdiController extends Controller
             ]
         );
 
+        // Sinkronkan role SSO prodi (sinapra_prodi_roles) atau fallback admin_laboratorium tanpa menghapus role lain (mis. dosen).
+        $this->roleSync->syncSinapraRolesOnProdiAssign(
+            (int) $validated['user_id'],
+            (int) $validated['program_studi_id']
+        );
+
         try {
             AuditLogService::record(
                 module: 'SIAKAD',
@@ -110,7 +163,11 @@ class LaboranProdiController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Laboran berhasil ditugaskan ke program studi',
-            'data' => $assignment->load(['user.pegawai', 'programStudi']),
+            'data' => $assignment->load([
+                'user.pegawai:id,user_id,nama_lengkap,nip,nidn',
+                'user.roles:id,name,slug',
+                'programStudi.fakultas',
+            ]),
         ], 201);
     }
 
@@ -125,7 +182,11 @@ class LaboranProdiController extends Controller
         }
 
         $oldValues = $laboranProdi->toArray();
+        $targetUserId = (int) $laboranProdi->user_id;
+        $removedProdiId = (int) $laboranProdi->program_studi_id;
         $laboranProdi->delete();
+
+        $this->roleSync->cleanupSinapraRolesAfterProdiUnassign($targetUserId, $removedProdiId);
 
         try {
             AuditLogService::record(

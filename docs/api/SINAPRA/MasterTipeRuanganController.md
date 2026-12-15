@@ -33,8 +33,8 @@ Deskripsi: Mengambil daftar master tipe ruangan yang terdaftar dalam sistem.
 - `search` (string, optional) - Filter pencarian kode atau nama tipe ruangan.
 - `is_active` (boolean/integer: `0`, `1`, optional) - Filter status aktif tipe ruangan.
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `updated_at`, `kode`, `nama`, `urutan`.
-- `sort_order` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 - `all` (boolean, optional) - Ambil seluruh data tanpa paginasi (untuk dropdown).
 

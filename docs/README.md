@@ -266,7 +266,8 @@
 | MasterSippmController | Master Skema Penelitian, Periode Hibah, & Analitik Dashboard SIPPM (`/dashboard-analytics`) | [docs/api/Sippm/MasterSippmController.md](api/Sippm/MasterSippmController.md) |
 | RubrikIndikatorController | Master Rubrik & Indikator Penilaian Proposal (Kaprodi & Admin LPPM) | [docs/api/Sippm/RubrikIndikatorController.md](api/Sippm/RubrikIndikatorController.md) |
 | MasterReferensiSippmController | Master Tipe/Jenis Mitra, Kategori/Jenis Luaran, Sumber Dana, & Template Dokumen | [docs/api/Sippm/MasterReferensiSippmController.md](api/Sippm/MasterReferensiSippmController.md) |
-| SippmAdminProdiController | Pemetaan akun Admin SIPPM per Program Studi (CRUD & eligible-users) untuk scoping Evaluasi Reviewer | [docs/api/Sippm/SippmAdminProdiController.md](api/Sippm/SippmAdminProdiController.md) |
+| SippmAdminProdiController | Pemetaan akun Admin SIPPM per Program Studi (CRUD & eligible-users + sinkronisasi SSO) untuk scoping Evaluasi Reviewer | [docs/api/Sippm/SippmAdminProdiController.md](api/Sippm/SippmAdminProdiController.md) |
+| SippmReviewerController | Manajemen akun pemegang role SSO `reviewer_sippm` pada Master Data SIPPM (sinkron tanpa menghapus role lain) | [docs/api/Sippm/SippmReviewerController.md](api/Sippm/SippmReviewerController.md) |
 | SippmPeriodeAkademikController | Master Periode Akademik Khusus IKU 5 (rentang tanggal anti-overlap untuk filter luaran & hibah) | [docs/api/Sippm/SippmPeriodeAkademikController.md](api/Sippm/SippmPeriodeAkademikController.md) |
 | ProposalKegiatanController | Pengajuan proposal riset & PkM, scoping dosen/admin, integrasi SIAKAD & SIMPEG, dan logbook | [docs/api/Sippm/ProposalKegiatanController.md](api/Sippm/ProposalKegiatanController.md) |
 | ReviewerKegiatanController | Penugasan reviewer, antrean evaluasi ter-scope Prodi, dan penilaian desk evaluation | [docs/api/Sippm/ReviewerKegiatanController.md](api/Sippm/ReviewerKegiatanController.md) |

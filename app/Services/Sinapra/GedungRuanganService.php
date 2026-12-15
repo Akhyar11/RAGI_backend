@@ -248,6 +248,8 @@ class GedungRuanganService
                 ]
             );
 
+            app(\App\Services\IAM\ModuleRoleSyncService::class)->syncSinapraRolesOnRuanganAssign($userId, $ruangan);
+
             try {
                 AuditLogService::record(
                     module: 'SIAKAD',

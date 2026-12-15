@@ -32,12 +32,25 @@ class ReviewerService
     ];
 
     /**
+     * Cek apakah user memiliki wewenang Reviewer SIPPM lintas prodi (tanpa terikat mapping sippm_admin_prodi).
+     */
+    public function isUnscopedReviewer(User $user): bool
+    {
+        $scopedProdiIds = $user->getSippmScopedProdiIds();
+        if ($scopedProdiIds === null) {
+            return true;
+        }
+
+        return $user->hasRole('reviewer_sippm') && $scopedProdiIds->isEmpty();
+    }
+
+    /**
      * Ambil daftar proposal untuk halaman Evaluasi Reviewer (ter-scope per Program Studi bagi Admin SIPPM Prodi/Kaprodi).
      */
     public function getReviewerProposals(User $user, array $filters = []): array
     {
         $scopedProdiIds = $user->getSippmScopedProdiIds();
-        $isProdiScoped = $scopedProdiIds !== null;
+        $isProdiScoped = $scopedProdiIds !== null && ! $this->isUnscopedReviewer($user);
 
         $scopedProdis = collect();
         if ($isProdiScoped && $scopedProdiIds->isNotEmpty()) {
@@ -147,7 +160,7 @@ class ReviewerService
     public function evaluateProposal(User $user, ProposalKegiatan $proposal, array $data): array
     {
         $scopedProdiIds = $user->getSippmScopedProdiIds();
-        if ($scopedProdiIds !== null) {
+        if ($scopedProdiIds !== null && ! $this->isUnscopedReviewer($user)) {
             if (! $proposal->program_studi_id || ! $scopedProdiIds->contains((int) $proposal->program_studi_id)) {
                 abort(403, 'Anda tidak memiliki izin mengevaluasi proposal di luar Program Studi binaan Anda.');
             }

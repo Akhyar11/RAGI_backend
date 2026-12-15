@@ -4,7 +4,7 @@
 > **Base URL**: `/api/sinapra`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-08-19  
-> **Diperbarui**: 2026-09-30  
+> **Diperbarui**: 2026-12-15  
 
 ## Daftar Endpoint
 
@@ -36,6 +36,49 @@
 
 ---
 
+## GET /api/sinapra/kategori-aset
+
+Deskripsi: Mengambil daftar master kategori aset beserta relasi induk, sub-kategori, dan jumlah aset.
+
+### Query Parameters
+- `search` (string, optional) - Pencarian kode atau nama kategori aset.
+- `parent_id` (integer, optional) - Filter ID kategori induk.
+- `masa_manfaat_tahun` (integer, optional) - Filter masa manfaat dalam tahun.
+- `tarif_penyusutan_persen` (number, optional) - Filter tarif penyusutan per tahun (%).
+- `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `kode`, `nama`, `masa_manfaat_tahun`, `tarif_penyusutan_persen`.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `page` (integer, default: 1) - Halaman data yang diambil.
+
+### Response Sukses (200 OK)
+```json
+{
+    "status": "success",
+    "message": "Daftar kategori aset berhasil diambil",
+    "data": [
+        {
+            "id": 2,
+            "parent_id": null,
+            "kode": "LAB",
+            "nama": "Peralatan Laboratorium",
+            "masa_manfaat_tahun": 5,
+            "tarif_penyusutan_persen": 20,
+            "aset_count": 12
+        }
+    ],
+    "meta": {
+        "current_page": 1,
+        "per_page": 15,
+        "total": 1,
+        "last_page": 1,
+        "from": 1,
+        "to": 1
+    }
+}
+```
+
+---
+
 ## GET /api/sinapra/aset
 
 Deskripsi: Mengambil daftar inventaris barang/aset dengan filter kategori, ruangan, status, ketersediaan pinjam, aset laboratorium, serta otomatis scoped ke lab binaan jika user adalah Admin Laboratorium.
@@ -51,8 +94,8 @@ Deskripsi: Mengambil daftar inventaris barang/aset dengan filter kategori, ruang
 - `penanggung_jawab_pegawai_id` (integer, optional) - Filter aset berdasarkan PIC pegawai SIMPEG penanggung jawab.
 - `program_studi_id` (integer|string, optional) - Filter aset berdasarkan Program Studi SIAKAD (`null` atau `umum` untuk aset umum kampus).
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `kode_aset`, `nama`, `harga_perolehan`, `nilai_buku`, `tanggal_perolehan`.
-- `sort_order` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 
 ### Response Sukses (200 OK)

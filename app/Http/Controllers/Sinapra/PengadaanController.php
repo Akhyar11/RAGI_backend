@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Sinapra;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Sinapra\Concerns\ResolvesSinapraListParams;
 use App\Models\PengajuanPengadaan;
 use App\Services\Sinapra\PengadaanService;
 use App\Http\Requests\Sinapra\PengajuanPengadaanRequest;
@@ -11,13 +12,15 @@ use Illuminate\Http\JsonResponse;
 
 class PengadaanController extends Controller
 {
+    use ResolvesSinapraListParams;
+
     public function __construct(private PengadaanService $service) {}
 
     public function index(Request $request): JsonResponse
     {
         $this->authorize('viewAny', PengajuanPengadaan::class);
 
-        $perPage = min(100, $request->integer('per_page', 15));
+        $perPage = $this->resolvePerPage($request);
         $query = PengajuanPengadaan::with(['unitKerja', 'pengaju', 'approver', 'pencairanKas'])->withCount('details');
 
         if ($request->filled('status')) {
@@ -38,7 +41,7 @@ class PengadaanController extends Controller
 
         $allowedSort = ['created_at', 'tanggal_pengajuan', 'estimasi_anggaran', 'status'];
         $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
         $data = $query->paginate($perPage);
@@ -47,14 +50,7 @@ class PengadaanController extends Controller
             'status' => 'success',
             'message' => 'Daftar pengajuan pengadaan berhasil diambil',
             'data' => $data->items(),
-            'meta' => [
-                'current_page' => $data->currentPage(),
-                'per_page' => $data->perPage(),
-                'total' => $data->total(),
-                'last_page' => $data->lastPage(),
-                'from' => $data->firstItem(),
-                'to' => $data->lastItem(),
-            ],
+            'meta' => $this->formatPaginationMeta($data),
             'filters' => [
                 'search' => $request->search,
                 'status' => $request->status,

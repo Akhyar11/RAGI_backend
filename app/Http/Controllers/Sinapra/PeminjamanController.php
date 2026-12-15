@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Sinapra;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Sinapra\Concerns\ResolvesSinapraListParams;
 use App\Models\PeminjamanRuangan;
 use App\Models\PeminjamanAset;
 use App\Services\Sinapra\PeminjamanService;
@@ -16,6 +17,8 @@ use Illuminate\Http\JsonResponse;
 
 class PeminjamanController extends Controller
 {
+    use ResolvesSinapraListParams;
+
     public function __construct(private PeminjamanService $service) {}
 
     // ── PEMINJAMAN RUANGAN ENDPOINTS ──────────────────────────────────────
@@ -24,7 +27,7 @@ class PeminjamanController extends Controller
     {
         $this->authorize('viewAny', PeminjamanRuangan::class);
 
-        $perPage = min(100, $request->integer('per_page', 15));
+        $perPage = $this->resolvePerPage($request);
         $query = PeminjamanRuangan::with(['ruangan.gedung', 'user.pegawai', 'user.mahasiswa', 'approver', 'laboranApprover']);
 
         if ($request->filled('status')) {
@@ -55,7 +58,7 @@ class PeminjamanController extends Controller
 
         $allowedSort = ['created_at', 'tanggal', 'status'];
         $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
         $data = $query->paginate($perPage);
@@ -64,14 +67,7 @@ class PeminjamanController extends Controller
             'status' => 'success',
             'message' => 'Daftar peminjaman ruangan berhasil diambil',
             'data' => $data->items(),
-            'meta' => [
-                'current_page' => $data->currentPage(),
-                'per_page' => $data->perPage(),
-                'total' => $data->total(),
-                'last_page' => $data->lastPage(),
-                'from' => $data->firstItem(),
-                'to' => $data->lastItem(),
-            ],
+            'meta' => $this->formatPaginationMeta($data),
             'filters' => [
                 'search' => $request->search,
                 'status' => $request->status,
@@ -165,7 +161,7 @@ class PeminjamanController extends Controller
     {
         $this->authorize('viewAny', PeminjamanAset::class);
 
-        $perPage = min(100, $request->integer('per_page', 15));
+        $perPage = $this->resolvePerPage($request);
         $query = PeminjamanAset::with(['aset.kategori', 'aset.ruangan', 'user.pegawai', 'user.mahasiswa', 'approver', 'laboranApprover']);
 
         if ($request->filled('status')) {
@@ -191,7 +187,7 @@ class PeminjamanController extends Controller
 
         $allowedSort = ['created_at', 'tanggal_pinjam', 'tanggal_kembali_rencana', 'status'];
         $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
         $data = $query->paginate($perPage);
@@ -200,14 +196,7 @@ class PeminjamanController extends Controller
             'status' => 'success',
             'message' => 'Daftar peminjaman aset berhasil diambil',
             'data' => $data->items(),
-            'meta' => [
-                'current_page' => $data->currentPage(),
-                'per_page' => $data->perPage(),
-                'total' => $data->total(),
-                'last_page' => $data->lastPage(),
-                'from' => $data->firstItem(),
-                'to' => $data->lastItem(),
-            ],
+            'meta' => $this->formatPaginationMeta($data),
             'filters' => [
                 'search' => $request->search,
                 'status' => $request->status,

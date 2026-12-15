@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Sinapra;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Sinapra\Concerns\ResolvesSinapraListParams;
 use App\Models\Gedung;
 use App\Models\Ruangan;
 use App\Models\User;
@@ -15,6 +16,8 @@ use Illuminate\Http\JsonResponse;
 
 class GedungRuanganController extends Controller
 {
+    use ResolvesSinapraListParams;
+
     public function __construct(private GedungRuanganService $service) {}
 
     // ── GEDUNG ENDPOINTS ───────────────────────────────────────────────────
@@ -23,7 +26,7 @@ class GedungRuanganController extends Controller
     {
         $this->authorize('viewAny', Gedung::class);
 
-        $perPage = min(100, $request->integer('per_page', 15));
+        $perPage = $this->resolvePerPage($request);
         $query = Gedung::withCount('ruangan');
 
         if ($request->filled('search')) {
@@ -46,7 +49,7 @@ class GedungRuanganController extends Controller
 
         $allowedSort = ['created_at', 'updated_at', 'kode', 'nama', 'jumlah_lantai'];
         $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
         $data = $query->paginate($perPage);
@@ -55,14 +58,7 @@ class GedungRuanganController extends Controller
             'status' => 'success',
             'message' => 'Daftar gedung berhasil diambil',
             'data' => $data->items(),
-            'meta' => [
-                'current_page' => $data->currentPage(),
-                'per_page' => $data->perPage(),
-                'total' => $data->total(),
-                'last_page' => $data->lastPage(),
-                'from' => $data->firstItem(),
-                'to' => $data->lastItem(),
-            ],
+            'meta' => $this->formatPaginationMeta($data),
             'filters' => [
                 'search' => $request->search,
                 'status' => $request->status,
@@ -128,7 +124,7 @@ class GedungRuanganController extends Controller
     {
         $this->authorize('viewAny', Ruangan::class);
 
-        $perPage = min(100, $request->integer('per_page', 15));
+        $perPage = $this->resolvePerPage($request);
         $query = Ruangan::with(['gedung', 'laboran', 'tipeRuangan', 'programStudi:id,kode_prodi,nama,jenjang']);
 
         $user = $request->user();
@@ -178,7 +174,7 @@ class GedungRuanganController extends Controller
 
         $allowedSort = ['created_at', 'kode', 'nama', 'kapasitas', 'lantai'];
         $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
         $data = $query->paginate($perPage);
@@ -187,14 +183,7 @@ class GedungRuanganController extends Controller
             'status' => 'success',
             'message' => 'Daftar ruangan berhasil diambil',
             'data' => $data->items(),
-            'meta' => [
-                'current_page' => $data->currentPage(),
-                'per_page' => $data->perPage(),
-                'total' => $data->total(),
-                'last_page' => $data->lastPage(),
-                'from' => $data->firstItem(),
-                'to' => $data->lastItem(),
-            ],
+            'meta' => $this->formatPaginationMeta($data),
             'filters' => [
                 'search' => $request->search,
                 'gedung_id' => $request->gedung_id,
@@ -289,10 +278,10 @@ class GedungRuanganController extends Controller
 
         $allowedSort = ['created_at', 'name'];
         $sortBy = in_array($request->sort_by, $allowedSort, true) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $sortOrder = $this->resolveSortDirection($request);
 
         $laboran = $this->service->getLaboranByRuangan($ruangan, [
-            'per_page' => min(100, $request->integer('per_page', 15)),
+            'per_page' => $this->resolvePerPage($request),
             'search' => $request->search,
             'sort_by' => $sortBy,
             'sort_order' => $sortOrder,

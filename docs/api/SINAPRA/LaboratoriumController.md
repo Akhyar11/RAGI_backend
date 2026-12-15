@@ -114,8 +114,8 @@ Deskripsi: Mengambil daftar bahan habis pakai (BHP) laboratorium. Otomatis difil
 - `satuan_id` (integer, optional) - Filter ID master satuan.
 - `kategori` (string, optional) - Filter kategori BHP (string legacy/kode).
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `nama_bhp`, `kode_bhp`, `stok_saat_ini`, `stok_minimum`.
-- `sort_order` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 
 ### Response Sukses (200 OK)
@@ -269,8 +269,8 @@ Deskripsi: Mengambil daftar permohonan surat bebas tanggungan lab. Mahasiswa han
 - `search` (string, optional) - Pencarian nomor surat atau nama/NIM/email pemohon.
 - `status` (enum: `diajukan`, `disetujui`, `ditolak`, optional) - Filter status.
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `tanggal_pengajuan`, `status`.
-- `sort_order` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 
 ### Response Sukses (200 OK)
@@ -427,8 +427,8 @@ Deskripsi: Mengambil daftar instrumen presisi laboratorium beserta status laik d
 - `status_kelayakan` (enum: `laik`, `tidak_laik`, `butuh_perbaikan`, optional) - Filter status fisik kelayakan.
 - `mendekati_kadaluarsa` (boolean, optional) - Filter alat yang masa berlaku kalibrasinya habis dalam 30 hari ke depan.
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `tanggal_kalibrasi`, `tanggal_kadaluarsa`, `status_kelayakan`.
-- `sort_order` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 
 ### Response Sukses (200 OK)

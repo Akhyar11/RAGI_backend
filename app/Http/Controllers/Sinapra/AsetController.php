@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Sinapra;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Sinapra\Concerns\ResolvesSinapraListParams;
 use App\Models\KategoriAset;
 use App\Models\Aset;
 use App\Services\Sinapra\AsetService;
@@ -13,6 +14,8 @@ use Illuminate\Http\JsonResponse;
 
 class AsetController extends Controller
 {
+    use ResolvesSinapraListParams;
+
     public function __construct(private AsetService $service) {}
 
     // ── KATEGORI ASET ENDPOINTS ───────────────────────────────────────────
@@ -21,7 +24,7 @@ class AsetController extends Controller
     {
         $this->authorize('viewAny', KategoriAset::class);
 
-        $perPage = min(100, $request->integer('per_page', 15));
+        $perPage = $this->resolvePerPage($request);
         $query = KategoriAset::with(['induk', 'subKategori'])->withCount('aset');
 
         if ($request->filled('search')) {
@@ -32,9 +35,21 @@ class AsetController extends Controller
             });
         }
 
-        $allowedSort = ['created_at', 'kode', 'nama', 'masa_manfaat_tahun'];
+        if ($request->filled('parent_id')) {
+            $query->where('parent_id', $request->integer('parent_id'));
+        }
+
+        if ($request->filled('masa_manfaat_tahun')) {
+            $query->where('masa_manfaat_tahun', $request->integer('masa_manfaat_tahun'));
+        }
+
+        if ($request->filled('tarif_penyusutan_persen')) {
+            $query->where('tarif_penyusutan_persen', $request->input('tarif_penyusutan_persen'));
+        }
+
+        $allowedSort = ['created_at', 'kode', 'nama', 'masa_manfaat_tahun', 'tarif_penyusutan_persen'];
         $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
         $data = $query->paginate($perPage);
@@ -43,14 +58,7 @@ class AsetController extends Controller
             'status' => 'success',
             'message' => 'Daftar kategori aset berhasil diambil',
             'data' => $data->items(),
-            'meta' => [
-                'current_page' => $data->currentPage(),
-                'per_page' => $data->perPage(),
-                'total' => $data->total(),
-                'last_page' => $data->lastPage(),
-                'from' => $data->firstItem(),
-                'to' => $data->lastItem(),
-            ],
+            'meta' => $this->formatPaginationMeta($data),
             'filters' => [
                 'search' => $request->search,
                 'sort_by' => $sortBy,
@@ -115,7 +123,7 @@ class AsetController extends Controller
     {
         $this->authorize('viewAny', Aset::class);
 
-        $perPage = min(100, $request->integer('per_page', 15));
+        $perPage = $this->resolvePerPage($request);
         $query = Aset::with(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang']);
 
         if ($request->filled('kategori_id')) {
@@ -172,7 +180,7 @@ class AsetController extends Controller
 
         $allowedSort = ['created_at', 'kode_aset', 'nama', 'harga_perolehan', 'nilai_buku', 'tanggal_perolehan'];
         $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
         $data = $query->paginate($perPage);
@@ -181,14 +189,7 @@ class AsetController extends Controller
             'status' => 'success',
             'message' => 'Daftar aset berhasil diambil',
             'data' => $data->items(),
-            'meta' => [
-                'current_page' => $data->currentPage(),
-                'per_page' => $data->perPage(),
-                'total' => $data->total(),
-                'last_page' => $data->lastPage(),
-                'from' => $data->firstItem(),
-                'to' => $data->lastItem(),
-            ],
+            'meta' => $this->formatPaginationMeta($data),
             'filters' => [
                 'search' => $request->search,
                 'kategori_id' => $request->kategori_id,

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Sinapra;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Sinapra\Concerns\ResolvesSinapraListParams;
 use App\Http\Requests\Sinapra\MasterKategoriBhpRequest;
 use App\Services\Sinapra\MasterKategoriBhpService;
 use Illuminate\Http\JsonResponse;
@@ -11,13 +12,17 @@ use Illuminate\Pagination\LengthAwarePaginator;
 
 class MasterKategoriBhpController extends Controller
 {
+    use ResolvesSinapraListParams;
+
     public function __construct(
         protected MasterKategoriBhpService $service
     ) {}
 
     public function index(Request $request): JsonResponse
     {
-        $params = $request->only(['search', 'is_active', 'sort_by', 'sort_order', 'per_page', 'page', 'all']);
+        $params = $request->only(['search', 'is_active', 'sort_by', 'page', 'all']);
+        $params['per_page'] = $this->resolvePerPage($request);
+        $params['sort_order'] = $this->resolveSortDirection($request, 'asc');
         $result = $this->service->getAll($params);
 
         if ($result instanceof LengthAwarePaginator) {

@@ -156,4 +156,44 @@ class SinapraMasterDataTest extends TestCase
                  ->assertJsonPath('data.tipe_ruangan_id', $tipe->id)
                  ->assertJsonPath('data.tipe_ruangan.nama', 'Lab Jaringan Komputer');
     }
+
+    public function test_ruangan_pagination_and_sorting_support_large_imports(): void
+    {
+        Passport::actingAs($this->adminUser);
+
+        for ($i = 1; $i <= 22; $i++) {
+            Ruangan::create([
+                'gedung_id' => $this->gedung->id,
+                'kode' => sprintf('RM-PAG-%03d', $i),
+                'nama' => sprintf('Ruang Uji %03d', $i),
+                'lantai' => 1,
+                'tipe' => 'kelas',
+                'kapasitas' => 30,
+                'status' => 'aktif',
+            ]);
+        }
+
+        // Page 1 dengan limit=15 dan sort_dir=asc (sesuai parameter Frontend SINAPRA)
+        $page1 = $this->getJson('/api/sinapra/ruangan?page=1&per_page=15&sort_by=nama&sort_dir=asc');
+        $page1->assertOk()
+              ->assertJsonCount(15, 'data')
+              ->assertJsonPath('meta.current_page', 1)
+              ->assertJsonPath('meta.per_page', 15)
+              ->assertJsonPath('meta.last_page', 2)
+              ->assertJsonPath('meta.total', 22)
+              ->assertJsonPath('meta.from', 1)
+              ->assertJsonPath('meta.to', 15)
+              ->assertJsonPath('filters.sort_order', 'asc');
+
+        // Page 2 mengembalikan sisa 7 data dengan meta yang akurat
+        $page2 = $this->getJson('/api/sinapra/ruangan?page=2&limit=15&sort_by=nama&sort_dir=asc');
+        $page2->assertOk()
+              ->assertJsonCount(7, 'data')
+              ->assertJsonPath('meta.current_page', 2)
+              ->assertJsonPath('meta.per_page', 15)
+              ->assertJsonPath('meta.total', 22)
+              ->assertJsonPath('meta.from', 16)
+              ->assertJsonPath('meta.to', 22)
+              ->assertJsonPath('data.0.kode', 'RM-PAG-016');
+    }
 }

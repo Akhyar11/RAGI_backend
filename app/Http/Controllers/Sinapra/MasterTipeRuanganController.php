@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Sinapra;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Sinapra\Concerns\ResolvesSinapraListParams;
 use App\Http\Requests\Sinapra\MasterTipeRuanganRequest;
 use App\Models\Sinapra\MasterTipeRuangan;
 use App\Services\Sinapra\MasterTipeRuanganService;
@@ -11,6 +12,8 @@ use Illuminate\Http\Request;
 
 class MasterTipeRuanganController extends Controller
 {
+    use ResolvesSinapraListParams;
+
     protected MasterTipeRuanganService $service;
 
     public function __construct(MasterTipeRuanganService $service)
@@ -20,7 +23,9 @@ class MasterTipeRuanganController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $filters = $request->only(['search', 'is_active', 'sort_by', 'sort_order', 'per_page', 'all']);
+        $filters = $request->only(['search', 'is_active', 'sort_by', 'all']);
+        $filters['per_page'] = $this->resolvePerPage($request);
+        $filters['sort_order'] = $this->resolveSortDirection($request, 'asc');
         $result = $this->service->getList($filters);
 
         if ($request->boolean('all')) {

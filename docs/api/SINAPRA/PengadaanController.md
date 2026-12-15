@@ -34,8 +34,8 @@ Deskripsi: Mengambil daftar pengajuan pengadaan barang dari seluruh unit kerja/l
 - `status` (enum: `draft`, `diajukan`, `disetujui`, `ditolak`, `proses_pengadaan`, `selesai`, optional) - Filter status usulan.
 - `unit_kerja_id` (integer, optional) - Filter unit kerja pemohon.
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `tanggal_pengajuan`, `estimasi_anggaran`, `status`.
-- `sort_order` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 
 ### Response Sukses (200 OK)

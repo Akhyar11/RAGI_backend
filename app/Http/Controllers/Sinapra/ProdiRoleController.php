@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Sinapra;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Sinapra\Concerns\ResolvesSinapraListParams;
 use App\Models\Siakad\ProgramStudi;
 use App\Models\Role;
 use App\Http\Requests\Sinapra\PlottingProdiRoleRequest;
@@ -13,6 +14,8 @@ use Illuminate\Support\Facades\DB;
 
 class ProdiRoleController extends Controller
 {
+    use ResolvesSinapraListParams;
+
     /**
      * Menampilkan daftar Program Studi (SIAKAD) beserta mapping Role Laboran SINAPRA.
      * Data prodi selalu membaca langsung dari tabel siakad_program_studi secara dinamis.
@@ -21,7 +24,7 @@ class ProdiRoleController extends Controller
     {
         $this->authorize('viewAny', \App\Models\Ruangan::class);
 
-        $perPage = min(100, $request->integer('per_page', 15));
+        $perPage = $this->resolvePerPage($request);
         $query = ProgramStudi::with([
             'fakultas:id,kode,nama',
             'sinapraRoles:id,name,slug,description',
@@ -53,7 +56,7 @@ class ProdiRoleController extends Controller
 
         $allowedSort = ['kode_prodi', 'nama', 'jenjang', 'created_at', 'id'];
         $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'nama';
-        $sortOrder = $request->sort_order === 'desc' ? 'desc' : 'asc';
+        $sortOrder = $this->resolveSortDirection($request, 'asc');
         $query->orderBy($sortBy, $sortOrder);
 
         $data = $query->paginate($perPage);
@@ -62,14 +65,7 @@ class ProdiRoleController extends Controller
             'status' => 'success',
             'message' => 'Daftar plotting program studi ke role laboran berhasil diambil',
             'data' => $data->items(),
-            'meta' => [
-                'current_page' => $data->currentPage(),
-                'per_page' => $data->perPage(),
-                'total' => $data->total(),
-                'last_page' => $data->lastPage(),
-                'from' => $data->firstItem(),
-                'to' => $data->lastItem(),
-            ],
+            'meta' => $this->formatPaginationMeta($data),
             'filters' => [
                 'search' => $request->search,
                 'jenjang' => $request->jenjang,
@@ -106,7 +102,10 @@ class ProdiRoleController extends Controller
      */
     public function update(PlottingProdiRoleRequest $request, int $prodiId): JsonResponse
     {
-        $this->authorize('update', \App\Models\Ruangan::class);
+        $actor = $request->user();
+        if (! $actor->isSuperAdmin() && ! $actor->hasPermission('sinapra.laboran.manage') && ! $actor->hasPermission('sinapra.ruangan.update')) {
+            abort(403, 'Anda tidak memiliki hak akses untuk mengatur plotting role program studi.');
+        }
 
         $prodi = ProgramStudi::with('sinapraRoles')->findOrFail($prodiId);
 
@@ -130,6 +129,17 @@ class ProdiRoleController extends Controller
             }
 
             $prodi->sinapraRoles()->sync($syncData);
+
+            // Pastikan seluruh personel yang sudah ditugaskan pada Prodi ini otomatis menerima role SSO barunya.
+            if ($roleIds !== [] && \Illuminate\Support\Facades\Schema::hasTable('sinapra_laboran_prodi')) {
+                $assignedUserIds = \App\Models\LaboranProdi::where('program_studi_id', $prodi->id)
+                    ->pluck('user_id')
+                    ->all();
+                $roleSync = app(\App\Services\IAM\ModuleRoleSyncService::class);
+                foreach ($assignedUserIds as $uid) {
+                    $roleSync->attachRoleIds((int) $uid, $roleIds);
+                }
+            }
 
             try {
                 AuditLogService::record(

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Sinapra;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Sinapra\Concerns\ResolvesSinapraListParams;
 use App\Models\MaintenanceLog;
 use App\Services\Sinapra\MaintenanceService;
 use App\Http\Requests\Sinapra\MaintenanceLogRequest;
@@ -11,13 +12,15 @@ use Illuminate\Http\JsonResponse;
 
 class MaintenanceController extends Controller
 {
+    use ResolvesSinapraListParams;
+
     public function __construct(private MaintenanceService $service) {}
 
     public function index(Request $request): JsonResponse
     {
         $this->authorize('viewAny', MaintenanceLog::class);
 
-        $perPage = min(100, $request->integer('per_page', 15));
+        $perPage = $this->resolvePerPage($request);
         $query = MaintenanceLog::with(['aset', 'ruangan', 'teknisi']);
 
         if ($request->filled('status')) {
@@ -73,7 +76,7 @@ class MaintenanceController extends Controller
 
         $allowedSort = ['created_at', 'tanggal_lapor', 'prioritas', 'status', 'biaya'];
         $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
         $data = $query->paginate($perPage);
@@ -82,14 +85,7 @@ class MaintenanceController extends Controller
             'status' => 'success',
             'message' => 'Daftar maintenance log berhasil diambil',
             'data' => $data->items(),
-            'meta' => [
-                'current_page' => $data->currentPage(),
-                'per_page' => $data->perPage(),
-                'total' => $data->total(),
-                'last_page' => $data->lastPage(),
-                'from' => $data->firstItem(),
-                'to' => $data->lastItem(),
-            ],
+            'meta' => $this->formatPaginationMeta($data),
             'filters' => [
                 'search' => $request->search,
                 'status' => $request->status,

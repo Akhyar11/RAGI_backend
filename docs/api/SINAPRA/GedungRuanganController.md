@@ -42,8 +42,8 @@ Deskripsi: Mengambil daftar gedung yang terdaftar dalam sistem.
 - `search` (string, optional) - Filter pencarian kode, nama, atau alamat.
 - `status` (enum: `aktif`, `renovasi`, `nonaktif`, `tidak_aktif`, optional) - Filter status gedung (mendukung `nonaktif` maupun `tidak_aktif`).
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `updated_at`, `kode`, `nama`, `jumlah_lantai`.
-- `sort_order` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 
 ### Response Sukses (200 OK)
@@ -112,8 +112,8 @@ Deskripsi: Mengambil daftar ruangan kampus dengan relasi tipe ruangan, gedung, d
 - `tipe` (string, optional) - Filter kode tipe ruangan (mencakup data legacy atau relasi kode master tipe ruangan).
 - `status` (enum: `aktif`, `maintenance`, `nonaktif`, `tidak_aktif`, optional) - Filter status operasional ruangan (mendukung `nonaktif` maupun `tidak_aktif`).
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `updated_at`, `kode`, `nama`, `kapasitas`, `lantai`.
-- `sort_order` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 
 ### Response Sukses (200 OK)
@@ -539,8 +539,8 @@ Deskripsi: Mengambil daftar staf laboran yang ditugaskan mengelola ruangan labor
 ### Query Parameters
 - `search` (string, optional) - Pencarian nama, username, atau email laboran.
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `name`.
-- `sort_order` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 
 ### Response Sukses (200 OK)

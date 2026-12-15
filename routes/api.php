@@ -627,6 +627,11 @@ Route::middleware('auth:api')->prefix('sippm')->group(function () {
         Route::put('admin-prodi/{id}', [App\Http\Controllers\Sippm\SippmAdminProdiController::class, 'update']);
         Route::delete('admin-prodi/{id}', [App\Http\Controllers\Sippm\SippmAdminProdiController::class, 'destroy']);
 
+        Route::get('reviewers', [App\Http\Controllers\Sippm\SippmReviewerController::class, 'index']);
+        Route::get('reviewers/eligible-users', [App\Http\Controllers\Sippm\SippmReviewerController::class, 'eligibleUsers']);
+        Route::post('reviewers', [App\Http\Controllers\Sippm\SippmReviewerController::class, 'store']);
+        Route::delete('reviewers/{userId}', [App\Http\Controllers\Sippm\SippmReviewerController::class, 'destroy'])->whereNumber('userId');
+
         Route::get('{resource}', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'index'])
             ->where('resource', 'tipe-mitra|jenis-mitra|kategori-luaran|jenis-luaran|sumber-dana|template-dokumen');
         Route::delete('{resource}/{id}', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'destroy'])
@@ -1186,6 +1191,7 @@ Route::middleware('auth:api')->prefix('sinapra')->group(function () {
 
     // Laboran per Program Studi
     Route::get('laboran-prodi', [App\Http\Controllers\Sinapra\LaboranProdiController::class, 'index']);
+    Route::get('laboran-prodi/eligible-users', [App\Http\Controllers\Sinapra\LaboranProdiController::class, 'eligibleUsers']);
     Route::post('laboran-prodi', [App\Http\Controllers\Sinapra\LaboranProdiController::class, 'store']);
     Route::delete('laboran-prodi/{laboranProdi}', [App\Http\Controllers\Sinapra\LaboranProdiController::class, 'destroy']);
 

@@ -61,6 +61,10 @@ class ProposalService
             return true;
         }
 
+        if ($user->hasRole('reviewer_sippm') && $proposal->status !== 'draft') {
+            return true;
+        }
+
         if ($this->isProdiReviewerAdmin($user)) {
             $scopedProdis = $user->getSippmScopedProdiIds();
             if ($scopedProdis !== null && $proposal->program_studi_id && $scopedProdis->contains((int) $proposal->program_studi_id)) {
@@ -74,6 +78,10 @@ class ProposalService
         }
 
         if ((int) $proposal->ketua_pegawai_id === $pegawaiId) {
+            return true;
+        }
+
+        if ($proposal->reviewer()->where('reviewer_pegawai_id', $pegawaiId)->exists()) {
             return true;
         }
 
@@ -102,26 +110,34 @@ class ProposalService
 
         // Scope data:
         // - Global Admin LPPM: melihat semua proposal.
+        // - Reviewer SIPPM (institusi): melihat semua proposal non-draft + proposal miliknya.
         // - Admin SIPPM Prodi / Kaprodi: melihat proposal prodi binaannya + proposal di mana namanya tercantum.
         // - Dosen biasa: hanya melihat proposal di mana namanya tercantum (ketua atau anggota).
         if (! $this->isLppmAdmin($user)) {
             $pegawaiId = $this->resolveUserPegawaiId($user);
+            $isInstitutionReviewer = $user->hasRole('reviewer_sippm');
             $scopedProdis = $this->isProdiReviewerAdmin($user) ? ($user->getSippmScopedProdiIds() ?? collect()) : collect();
 
-            if (! $pegawaiId && $scopedProdis->isEmpty()) {
+            if (! $pegawaiId && $scopedProdis->isEmpty() && ! $isInstitutionReviewer) {
                 $query->whereRaw('1 = 0');
             } else {
-                $query->where(function ($q) use ($pegawaiId, $scopedProdis) {
+                $query->where(function ($q) use ($pegawaiId, $scopedProdis, $isInstitutionReviewer) {
                     $applied = false;
+                    if ($isInstitutionReviewer) {
+                        $q->where('status', '!=', 'draft');
+                        $applied = true;
+                    }
                     if ($scopedProdis->isNotEmpty()) {
-                        $q->whereIn('program_studi_id', $scopedProdis->all());
+                        $method = $applied ? 'orWhereIn' : 'whereIn';
+                        $q->{$method}('program_studi_id', $scopedProdis->all());
                         $applied = true;
                     }
                     if ($pegawaiId) {
                         $method = $applied ? 'orWhere' : 'where';
                         $q->{$method}(function ($pq) use ($pegawaiId) {
                             $pq->where('ketua_pegawai_id', $pegawaiId)
-                               ->orWhereHas('anggota', fn ($aq) => $aq->where('pegawai_id', $pegawaiId));
+                               ->orWhereHas('anggota', fn ($aq) => $aq->where('pegawai_id', $pegawaiId))
+                               ->orWhereHas('reviewer', fn ($rq) => $rq->where('reviewer_pegawai_id', $pegawaiId));
                         });
                     }
                 });
@@ -484,6 +500,7 @@ class ProposalService
 
     /**
      * Assign reviewer to proposal (LPPM Admin).
+     * Otomatis menyinkronkan role SSO `reviewer_sippm` ke akun user pegawai (tanpa menghapus role lain).
      */
     public function assignReviewer(ProposalKegiatan $proposal, int $reviewerPegawaiId): ReviewerKegiatan
     {
@@ -496,6 +513,15 @@ class ProposalService
             ]);
 
             $proposal->update(['status' => 'plot_reviewer']);
+
+            $pegawaiUserId = Pegawai::whereKey($reviewerPegawaiId)->value('user_id');
+            if ($pegawaiUserId) {
+                $reviewerUser = User::find($pegawaiUserId);
+                $reviewerRole = \App\Models\Role::where('slug', 'reviewer_sippm')->first();
+                if ($reviewerUser && $reviewerRole) {
+                    $reviewerUser->roles()->syncWithoutDetaching([$reviewerRole->id]);
+                }
+            }
 
             return $reviewer->load(['proposal', 'reviewerPegawai']);
         });

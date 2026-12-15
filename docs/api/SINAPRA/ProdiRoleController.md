@@ -39,7 +39,9 @@ Controller ini mengelola **pemetaan (plotting) Program Studi ke Role Laboran Pen
 | `status_plotting` | string | ❌ | — | Opsi: `terplot` (memiliki minimal 1 role) atau `belum_terplot` (belum memiliki role) |
 | `sort_by` | string | ❌ | `nama` | Kolom pengurutan (`nama`, `kode_prodi`, `jenjang`, `created_at`) |
 | `sort_order` | string | ❌ | `asc` | Arah urutan: `asc` atau `desc` |
+| `sort_dir` | string | ❌ | `asc` | Alias `sort_order` (`asc` atau `desc`) |
 | `per_page` | integer | ❌ | `15` | Jumlah data per halaman (maks. 100) |
+| `limit` | integer | ❌ | `15` | Alias `per_page` (maks. 100) |
 | `page` | integer | ❌ | `1` | Nomor halaman data |
 
 ### Response Sukses (200 OK)

@@ -36,8 +36,8 @@ Deskripsi: Mengambil daftar tiket perawatan/perbaikan barang inventaris atau rua
 - `aset_id` (integer, optional) - Filter ID aset.
 - `ruangan_id` (integer, optional) - Filter ID ruangan.
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `tanggal_lapor`, `prioritas`, `status`, `biaya`.
-- `sort_order` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 
 ### Response Sukses (200 OK)

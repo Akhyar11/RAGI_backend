@@ -614,6 +614,26 @@ class PermissionSeeder extends Seeder
             }
         }
 
+        // 6c. Reviewer SIPPM (Desk evaluation & verifikasi kelayakan proposal)
+        $reviewerSippmRole = Role::where('slug', 'reviewer_sippm')->first();
+        if ($reviewerSippmRole) {
+            $reviewerSippmSlugs = [
+                'sippm.dashboard.read',
+                'sippm.proposal.read',
+                'sippm.reviewer.read',
+                'sippm.reviewer.evaluate',
+                'sippm.periode.read',
+                'sippm.skema.read',
+                'sippm.rubrik.read',
+                'sippm.pengumuman.read',
+                'sippm.luaran.read',
+            ];
+            $perms = Permission::whereIn('slug', $reviewerSippmSlugs)->get();
+            foreach ($perms as $p) {
+                RolePermission::firstOrCreate(['role_id' => $reviewerSippmRole->id, 'permission_id' => $p->id]);
+            }
+        }
+
         // 7. Admin SARPRAS
         if ($adminSarprasRole) {
             $sinapraPerms = Permission::where('module', 'sinapra')->get();

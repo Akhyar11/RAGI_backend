@@ -34,8 +34,8 @@ Deskripsi: Mengambil daftar vendor, rekanan pengadaan, institusi kalibrasi, dan 
 - `jenis_rekanan` (enum: `penyedia_barang`, `jasa_maintenance`, `laboratorium_kalibrasi`, `kontraktor`, `umum`, optional) - Filter kategori jenis rekanan.
 - `is_active` (boolean/integer: `0`, `1`, optional) - Filter status aktif vendor.
 - `sort_by` (string, default: `urutan`) - Whitelist: `created_at`, `kode`, `nama`, `jenis_rekanan`, `urutan`.
-- `sort_order` (enum: `asc`, `desc`, default: `asc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `asc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 - `all` (boolean, optional) - Ambil seluruh data tanpa paginasi (untuk dropdown).
 

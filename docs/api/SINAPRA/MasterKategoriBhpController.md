@@ -33,8 +33,8 @@ Deskripsi: Mengambil daftar master kategori bahan habis pakai (BHP) laboratorium
 - `search` (string, optional) - Filter pencarian kode atau nama kategori BHP.
 - `is_active` (boolean/integer: `0`, `1`, optional) - Filter status aktif kategori.
 - `sort_by` (string, default: `urutan`) - Whitelist: `created_at`, `kode`, `nama`, `urutan`.
-- `sort_order` (enum: `asc`, `desc`, default: `asc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `asc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 - `all` (boolean, optional) - Ambil seluruh data tanpa paginasi (untuk dropdown).
 

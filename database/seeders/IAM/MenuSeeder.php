@@ -508,5 +508,24 @@ $menus = \App\Support\MenuCatalog::definitions();
                 $prodiRole->menus()->syncWithoutDetaching($sippmProdiMenuIds);
             }
         }
+
+        // Reviewer SIPPM: akses Dashboard, Daftar Proposal, Evaluasi Reviewer, Pengumuman, & Luaran
+        $reviewerSippmRole = \App\Models\Role::where('slug', 'reviewer_sippm')->first();
+        $reviewerSippmMenuIds = Menu::where('module', 'sippm')
+            ->whereIn('url', [
+                '/sippm',
+                '#proposal_sippm',
+                '/sippm/proposal',
+                '/sippm/reviewer',
+                '/sippm/pengumuman',
+                '#luaran_sippm',
+                '/sippm/luaran/publikasi',
+                '/sippm/luaran/hki',
+            ])
+            ->pluck('id')
+            ->toArray();
+        if ($reviewerSippmRole && !empty($reviewerSippmMenuIds)) {
+            $reviewerSippmRole->menus()->syncWithoutDetaching($reviewerSippmMenuIds);
+        }
     }
 }

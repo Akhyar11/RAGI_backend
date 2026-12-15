@@ -66,7 +66,7 @@ class ReviewerKegiatanController extends Controller
         $proposal = ProposalKegiatan::findOrFail($proposalId);
 
         $scopedProdiIds = $request->user()?->getSippmScopedProdiIds();
-        if ($scopedProdiIds !== null) {
+        if ($scopedProdiIds !== null && ! $this->reviewerService->isUnscopedReviewer($request->user())) {
             if (! $proposal->program_studi_id || ! $scopedProdiIds->contains((int) $proposal->program_studi_id)) {
                 abort(403, 'Anda tidak memiliki izin mengevaluasi proposal di luar Program Studi binaan Anda.');
             }

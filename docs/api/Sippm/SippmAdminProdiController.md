@@ -4,7 +4,9 @@
 > **Base URL**: `/api/sippm/master/admin-prodi`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-12-04  
-> **Diperbarui**: 2026-12-07
+> **Diperbarui**: 2026-12-15
+
+> Catatan Sinkronisasi SSO: Operasi `POST`, `PUT`, dan `DELETE` otomatis menyinkronkan role SSO `admin_sippm_prodi` berdasarkan status aktif penugasan user di tabel `sippm_admin_prodi` tanpa menghapus role lain milik user (mis. `dosen`).
 
 ## Daftar Endpoint
 

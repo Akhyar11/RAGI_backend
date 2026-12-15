@@ -182,6 +182,46 @@ class SinapraLaboranProdiIntegrationTest extends TestCase
     }
 
     /**
+     * Test menugaskan dosen ke prodi SINAPRA otomatis menyinkronkan role SSO tanpa menghapus role dosen.
+     */
+    public function test_assigning_dosen_to_prodi_syncs_plotted_sinapra_sso_role_preserving_dosen(): void
+    {
+        $dosenRole = Role::firstOrCreate(
+            ['slug' => 'dosen'],
+            ['name' => 'Dosen Pengajar', 'is_active' => true]
+        );
+        $plottedRole = Role::firstOrCreate(
+            ['slug' => 'laboran_ti_custom'],
+            ['name' => 'Laboran TI Custom', 'is_active' => true]
+        );
+        $this->prodiTI->sinapraRoles()->sync([$plottedRole->id]);
+
+        $dosenUser = User::factory()->create();
+        $dosenUser->roles()->sync([$dosenRole->id]);
+
+        Passport::actingAs($this->adminSarpras);
+
+        $storeRes = $this->postJson('/api/sinapra/laboran-prodi', [
+            'user_id' => $dosenUser->id,
+            'program_studi_id' => $this->prodiTI->id,
+            'is_primary' => true,
+        ]);
+
+        $storeRes->assertStatus(201);
+        $freshAfterAssign = $dosenUser->fresh();
+        $this->assertTrue($freshAfterAssign->hasRole('dosen'));
+        $this->assertTrue($freshAfterAssign->hasRole('laboran_ti_custom'));
+
+        $assignmentId = $storeRes->json('data.id');
+        $delRes = $this->deleteJson("/api/sinapra/laboran-prodi/{$assignmentId}");
+        $delRes->assertStatus(200);
+
+        $freshAfterUnassign = $dosenUser->fresh();
+        $this->assertTrue($freshAfterUnassign->hasRole('dosen'));
+        $this->assertFalse($freshAfterUnassign->hasRole('laboran_ti_custom'));
+    }
+
+    /**
      * Test isolasi akses: Laboran Prodi TI hanya dapat melihat ruangan & aset Prodi TI.
      */
     public function test_laboran_prodi_scoped_access_to_assets_and_rooms(): void

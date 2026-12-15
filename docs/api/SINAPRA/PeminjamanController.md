@@ -43,8 +43,8 @@ Deskripsi: Mengambil daftar permohonan peminjaman ruangan dengan filter dan pagi
 - `ruangan_id` (integer, optional) - ID Ruangan.
 - `tanggal` (date YYYY-MM-DD, optional) - Filter tanggal peminjaman.
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `tanggal`, `status`.
-- `sort_order` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 
 ### Response Sukses (200 OK)
@@ -323,8 +323,8 @@ Deskripsi: Mengambil daftar permohonan peminjaman aset/barang dengan pagination 
 - `status` (string, optional) - Filter status.
 - `aset_id` (integer, optional) - Filter ID aset.
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `tanggal_pinjam`, `tanggal_kembali_rencana`, `status`.
-- `sort_order` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
-- `per_page` (integer, default: 15, max: 100) - Jumlah data per halaman.
+- `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
+- `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
 
 ### Response Sukses (200 OK)

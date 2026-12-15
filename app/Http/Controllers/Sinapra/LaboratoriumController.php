@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Sinapra;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Sinapra\Concerns\ResolvesSinapraListParams;
 use App\Http\Requests\Sinapra\AlatKalibrasiRequest;
 use App\Http\Requests\Sinapra\ApproveBebasTanggunganRequest;
 use App\Http\Requests\Sinapra\BebasTanggunganRequest;
@@ -18,6 +19,8 @@ use Illuminate\Support\Facades\Gate;
 
 class LaboratoriumController extends Controller
 {
+    use ResolvesSinapraListParams;
+
     public function __construct(
         protected LaboratoriumService $laboratoriumService
     ) {}
@@ -49,7 +52,7 @@ class LaboratoriumController extends Controller
     {
         Gate::authorize('viewAny', LabBhp::class);
 
-        $perPage = min(100, $request->integer('per_page', 15));
+        $perPage = $this->resolvePerPage($request);
         $query = $this->laboratoriumService->getScopedBhpQuery($request->user())
             ->with(['ruangan.gedung', 'kategoriBhp', 'satuanData']);
 
@@ -84,7 +87,7 @@ class LaboratoriumController extends Controller
 
         $allowedSort = ['created_at', 'nama_bhp', 'kode_bhp', 'stok_saat_ini', 'stok_minimum'];
         $sortBy = in_array($request->sort_by, $allowedSort, true) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
         $data = $query->paginate($perPage);
@@ -93,14 +96,7 @@ class LaboratoriumController extends Controller
             'status' => 'success',
             'message' => 'Daftar BHP laboratorium berhasil diambil',
             'data' => $data->items(),
-            'meta' => [
-                'current_page' => $data->currentPage(),
-                'per_page' => $data->perPage(),
-                'total' => $data->total(),
-                'last_page' => $data->lastPage(),
-                'from' => $data->firstItem(),
-                'to' => $data->lastItem(),
-            ],
+            'meta' => $this->formatPaginationMeta($data),
             'filters' => [
                 'search' => $request->search,
                 'ruangan_id' => $request->ruangan_id,
@@ -191,7 +187,7 @@ class LaboratoriumController extends Controller
     {
         Gate::authorize('viewAny', BebasTanggungan::class);
 
-        $perPage = min(100, $request->integer('per_page', 15));
+        $perPage = $this->resolvePerPage($request);
         $query = BebasTanggungan::query()->with(['mahasiswa', 'approver']);
 
         // Jika user adalah mahasiswa biasa, batasi hanya melihat permohonannya sendiri
@@ -217,7 +213,7 @@ class LaboratoriumController extends Controller
 
         $allowedSort = ['created_at', 'tanggal_pengajuan', 'status'];
         $sortBy = in_array($request->sort_by, $allowedSort, true) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
         $data = $query->paginate($perPage);
@@ -226,14 +222,7 @@ class LaboratoriumController extends Controller
             'status' => 'success',
             'message' => 'Daftar permohonan bebas tanggungan lab berhasil diambil',
             'data' => $data->items(),
-            'meta' => [
-                'current_page' => $data->currentPage(),
-                'per_page' => $data->perPage(),
-                'total' => $data->total(),
-                'last_page' => $data->lastPage(),
-                'from' => $data->firstItem(),
-                'to' => $data->lastItem(),
-            ],
+            'meta' => $this->formatPaginationMeta($data),
             'filters' => [
                 'search' => $request->search,
                 'status' => $request->status,
@@ -299,7 +288,7 @@ class LaboratoriumController extends Controller
     {
         Gate::authorize('viewAny', AlatKalibrasi::class);
 
-        $perPage = min(100, $request->integer('per_page', 15));
+        $perPage = $this->resolvePerPage($request);
         $query = $this->laboratoriumService->getScopedKalibrasiQuery($request->user())
             ->with(['aset.ruangan.gedung', 'vendor']);
 
@@ -333,7 +322,7 @@ class LaboratoriumController extends Controller
 
         $allowedSort = ['created_at', 'tanggal_kalibrasi', 'tanggal_kadaluarsa', 'status_kelayakan'];
         $sortBy = in_array($request->sort_by, $allowedSort, true) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
         $data = $query->paginate($perPage);
@@ -342,14 +331,7 @@ class LaboratoriumController extends Controller
             'status' => 'success',
             'message' => 'Daftar kalibrasi alat presisi berhasil diambil',
             'data' => $data->items(),
-            'meta' => [
-                'current_page' => $data->currentPage(),
-                'per_page' => $data->perPage(),
-                'total' => $data->total(),
-                'last_page' => $data->lastPage(),
-                'from' => $data->firstItem(),
-                'to' => $data->lastItem(),
-            ],
+            'meta' => $this->formatPaginationMeta($data),
             'filters' => [
                 'search' => $request->search,
                 'vendor_id' => $request->vendor_id,

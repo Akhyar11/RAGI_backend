@@ -13,8 +13,9 @@ Dokumentasi endpoint penugasan Laboran ke Program Studi (SIAKAD) untuk isolasi a
 | Method | Endpoint | Fungsi | Auth / Permission |
 |---|---|---|---|
 | GET | `/api/sinapra/laboran-prodi` | Daftar penugasan laboran per Program Studi | ✅ `sinapra.ruangan.read` |
-| POST | `/api/sinapra/laboran-prodi` | Tugaskan laboran ke Program Studi | ✅ `sinapra.laboran.manage` |
-| DELETE | `/api/sinapra/laboran-prodi/{laboranProdi}` | Hapus penugasan laboran dari Program Studi | ✅ `sinapra.laboran.manage` |
+| GET | `/api/sinapra/laboran-prodi/eligible-users` | Daftar kandidat akun personel aktif | ✅ `sinapra.laboran.manage` / `sinapra.ruangan.read` |
+| POST | `/api/sinapra/laboran-prodi` | Tugaskan laboran ke Program Studi & sinkronkan role SSO | ✅ `sinapra.laboran.manage` |
+| DELETE | `/api/sinapra/laboran-prodi/{laboranProdi}` | Hapus penugasan laboran & bersihkan role SSO bila tak terpakai | ✅ `sinapra.laboran.manage` |
 
 ---
 
@@ -36,9 +37,11 @@ Deskripsi: Mengambil daftar penugasan laboran per program studi dengan dukungan 
 | `search` | string | ❌ | — | Pencarian nama/email laboran atau nama/kode prodi |
 | `program_studi_id` | integer | ❌ | — | Filter ID program studi SIAKAD |
 | `user_id` | integer | ❌ | — | Filter ID user laboran |
-| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan (`created_at`, `id`) |
+| `sort_by` | string | ❌ | `created_at` | Kolom pengurutan (`created_at`, `id`, `user`, `program_studi`) |
 | `sort_order` | string | ❌ | `desc` | Arah urutan: `asc` / `desc` |
+| `sort_dir` | string | ❌ | `desc` | Alias `sort_order` (`asc` / `desc`) |
 | `per_page` | integer | ❌ | `15` | Jumlah data per halaman (maks. 100) |
+| `limit` | integer | ❌ | `15` | Alias `per_page` (maks. 100) |
 | `page` | integer | ❌ | `1` | Halaman yang diminta |
 
 ### Response Sukses (200 OK)
@@ -107,6 +110,70 @@ Deskripsi: Mengambil daftar penugasan laboran per program studi dengan dukungan 
 {
     "status": "error",
     "message": "This action is unauthorized."
+}
+```
+
+---
+
+## GET /api/sinapra/laboran-prodi/eligible-users
+
+Deskripsi: Mengambil daftar akun personel aktif kandidat penugasan Laboran/Admin Prodi SINAPRA dengan dukungan pencarian dan paginasi.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `search` | string | ❌ | — | Pencarian nama, username, email, NIP, atau NIDN |
+| `per_page` | integer | ❌ | `30` | Jumlah data per halaman (maks. 100) |
+| `limit` | integer | ❌ | `30` | Alias `per_page` (maks. 100) |
+| `page` | integer | ❌ | `1` | Halaman yang diminta |
+
+### Response Sukses (200 OK)
+```json
+{
+    "status": "success",
+    "message": "Daftar akun kandidat personel SINAPRA berhasil dimuat.",
+    "data": [
+        {
+            "id": 8,
+            "name": "Budi Santoso, S.Kom.",
+            "username": "budi.santoso",
+            "email": "budi@kampus.ac.id",
+            "identifier": "199001012015011002",
+            "homebase": "D4 Teknologi Rekayasa Perangkat Lunak"
+        }
+    ],
+    "meta": {
+        "current_page": 1,
+        "per_page": 30,
+        "total": 1,
+        "last_page": 1,
+        "from": 1,
+        "to": 1
+    }
+}
+```
+
+### Response Error (401 Unauthorized)
+```json
+{
+    "status": "error",
+    "message": "Token tidak valid atau sesi telah berakhir."
+}
+```
+
+### Response Error (403 Forbidden)
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki hak akses."
 }
 ```
 
