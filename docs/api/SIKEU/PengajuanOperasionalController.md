@@ -4,10 +4,14 @@
 > **Base URL**: `/api/v1/sikeu/pengajuan-operasional`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-09-25  
-> **Diperbarui**: 2026-12-09 (scoping `GET index`: non-admin tanpa izin `sikeu.pengajuan.approve`/`sikeu.kas.manage` hanya melihat pengajuan dengan `pemohon_id = user.id`)  
+> **Diperbarui**: 2026-12-14 (daftar dan detail pegawai dibatasi ke pengajuan sendiri; akses lintas pemohon mensyaratkan `sikeu.pengajuan.finance.read`)
 >
 > **Otorisasi RBAC**:
-> - `GET index` / `show`: `sikeu.pengajuan.read`, `sikeu.pengajuan.create`, `sikeu.pengajuan.approve`, atau `sikeu.kas.manage` (atau Super Admin / Admin). Pengguna tanpa izin `sikeu.pengajuan.approve` / `sikeu.kas.manage` otomatis di-scope ke `pemohon_id = user.id`.
+> - `GET index` / `show`: `sikeu.pengajuan.read`, `sikeu.pengajuan.create`, `sikeu.pengajuan.approve`, `sikeu.kas.manage`, atau `sikeu.pengajuan.finance.read` (atau Super Admin / role `admin`). Hanya pemegang `sikeu.pengajuan.finance.read`, Super Admin, dan role `admin` yang dapat melihat semua pemohon; pengguna lain hanya melihat pengajuan sendiri.
+> - Detail pengajuan milik pengguna lain mengembalikan `404`.
+> - Permission `sikeu.pengajuan.approve` atau `sikeu.kas.manage` saja tidak memberikan akses lintas pemohon.
+> - Dosen, Tendik, dan Admin LPPM menerima `sikeu.pengajuan.read` / `sikeu.pengajuan.create` untuk mengelola pengajuan sendiri.
+> - Permission `sikeu.pengajuan.finance.read` diberikan kepada Operator SIKEU, Kabag Keuangan, dan Admin Keuangan Akuntansi.
 > - `POST store`: `sikeu.pengajuan.create` (atau Super Admin / Admin).
 > - `POST approve` / `pencairan` / `setujui-panjar-simpeg` / `tutup-lpj-simpeg` / `lpj/{id}/verifikasi`: `sikeu.pengajuan.approve` atau `sikeu.kas.manage` (atau Super Admin / Admin).
 > - `POST lpj`: pemilik pengajuan (`pemohon_id`) atau permission `sikeu.pengajuan.create` / `sikeu.pengajuan.approve` / `sikeu.kas.manage`.

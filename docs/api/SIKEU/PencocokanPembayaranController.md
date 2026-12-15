@@ -1,0 +1,173 @@
+# PencocokanPembayaranController
+
+> **Modul**: SIKEU  
+> **Base URL**: `/api/v1/sikeu/payment-matches`  
+> **Autentikasi**: Bearer Token (Passport) ✅  
+> **Dibuat**: 2026-12-14  
+> **Diperbarui**: 2026-12-14
+
+Antrean verifikasi usulan pencocokan transaksi migrasi. Akses hanya diberikan melalui permission `sikeu.pembayaran.reconcile` (role Admin Keuangan Pembayaran Mahasiswa).
+
+## Matriks Akses
+
+| Kapabilitas | Mahasiswa | Admin Keuangan Pembayaran | Role lain |
+|---|---|---|---|
+| Melihat transaksi migrasi | Hanya transaksi pada profil sendiri | Antrean semua usulan | ❌ |
+| Mengirim usulan | Untuk pembayaran dan tagihan milik sendiri | ❌ | ❌ |
+| Menyetujui / menolak | ❌ | Ya, termasuk batch | ❌ |
+| Mengubah identitas/profil mahasiswa | ❌ | ❌ | ❌ |
+
+Super Admin mengikuti bypass permission sistem yang sudah ada untuk oversight, tanpa dibuatkan role atau profil akademik.
+
+## Daftar Endpoint
+
+| Method | Endpoint | Fungsi | Auth |
+|---|---|---|---|
+| GET | `/api/v1/sikeu/payment-matches` | Daftar/pencarian/filter usulan dengan pagination | ✅ `sikeu.pembayaran.reconcile` |
+| POST | `/api/v1/sikeu/payment-matches/batch-approve` | Menyetujui pilihan usulan secara batch | ✅ `sikeu.pembayaran.reconcile` |
+| POST | `/api/v1/sikeu/payment-matches/batch-reject` | Menolak pilihan usulan secara batch | ✅ `sikeu.pembayaran.reconcile` |
+
+## Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {access_token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+| `Content-Type` | `application/json` | ✅ untuk POST |
+
+## GET `/api/v1/sikeu/payment-matches`
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `search` | string | ❌ | — | Cari kode transaksi, NIM, nama, atau nomor tagihan |
+| `status` | string | ❌ | — | `pending`, `approved`, atau `rejected` |
+| `sort_by` | string | ❌ | `created_at` | Kolom whitelist: `created_at`, `status`, `diputuskan_pada` |
+| `sort_order` | string | ❌ | `desc` | `asc` atau `desc` |
+| `per_page` | integer | ❌ | `15` | Jumlah per halaman, maksimum `100` |
+| `page` | integer | ❌ | `1` | Halaman yang diminta |
+
+### Response Sukses
+
+```json
+{
+    "status": "success",
+    "message": "Daftar usulan pencocokan pembayaran berhasil dimuat.",
+    "data": [
+        {
+            "id": 4,
+            "pembayaran_id": 31,
+            "mahasiswa_id": 12,
+            "from_tagihan_id": 81,
+            "to_tagihan_id": 92,
+            "to_detail_tagihan_id": 146,
+            "alasan": "Pembayaran ini untuk UKT semester 1, bukan tagihan sementara migrasi.",
+            "status": "pending",
+            "pembayaran": {
+                "id": 31,
+                "kode_transaksi": "LEG-2024-0031",
+                "jumlah_bayar": "1500000.00",
+                "waktu_bayar": "2024-08-12T10:00:00.000000Z",
+                "status": "success"
+            },
+            "mahasiswa": {
+                "id": 12,
+                "nim": "20240012",
+                "nama_lengkap": "Nama Mahasiswa"
+            },
+            "tagihan_asal": {
+                "id": 81,
+                "nomor_tagihan": "INV-MIG-0081"
+            },
+            "tagihan_tujuan": {
+                "id": 92,
+                "nomor_tagihan": "INV-2024-0092"
+            },
+            "detail_tagihan_tujuan": {
+                "id": 146,
+                "master_biaya": {
+                    "id": 6,
+                    "nama": "UKT Semester 1"
+                }
+            }
+        }
+    ],
+    "meta": {
+        "current_page": 1,
+        "per_page": 15,
+        "total": 1,
+        "last_page": 1,
+        "from": 1,
+        "to": 1
+    },
+    "filters": {
+        "search": null,
+        "status": "pending",
+        "sort_by": "created_at",
+        "sort_order": "desc"
+    }
+}
+```
+
+## POST `/api/v1/sikeu/payment-matches/batch-approve`
+
+Setiap ID diproses dalam transaksi terpisah. Validasi kepemilikan, sumber migrasi, periode akuntansi, saldo tagihan, serta komponen diulang saat keputusan diterapkan. Kegagalan pada satu ID tidak membatalkan ID lain.
+
+### Request Body
+
+```json
+{
+    "request_ids": [4, 5],
+    "catatan_keputusan": "Data sesuai bukti pembayaran migrasi."
+}
+```
+
+`request_ids` wajib unik dan berisi 1–100 ID.
+
+### Response Sukses / Parsial
+
+```json
+{
+    "status": "success",
+    "message": "Proses persetujuan batch selesai.",
+    "data": {
+        "results": [
+            {
+                "request_id": 4,
+                "status": "success",
+                "decision": "approved"
+            },
+            {
+                "request_id": 5,
+                "status": "error",
+                "message": "Pembayaran berada pada periode akuntansi yang sudah ditutup."
+            }
+        ],
+        "succeeded": 1,
+        "failed": 1
+    }
+}
+```
+
+## POST `/api/v1/sikeu/payment-matches/batch-reject`
+
+Menolak pengajuan pending pilihan. Catatan penolakan wajib diisi minimal 5 karakter.
+
+### Request Body
+
+```json
+{
+    "request_ids": [4, 5],
+    "catatan_keputusan": "Nomor tagihan tujuan tidak sesuai bukti."
+}
+```
+
+Response menggunakan struktur hasil batch yang sama, dengan `decision: "rejected"` untuk item yang berhasil.
+
+## Dampak Persetujuan dan Audit
+
+- Persetujuan memindahkan pembayaran asli ke tagihan tujuan dan menambah alokasi komponen tujuan. Jika importer sebelumnya sudah mengalokasikan pembayaran pada tagihan sumber, alokasi itu dikurangi dan status tagihan sumber dihitung ulang; jika importer hanya mencatat transaksi tanpa mengubah total/alokasi tagihan, total sumber dibiarkan tidak berubah.
+- Kas dan jurnal pembayaran tidak dibuat ulang karena tidak ada dana baru yang diterima; riwayat transaksi dan kode pembayaran asli tetap dipertahankan.
+- Data pengajuan, keputusan, pembayaran, tagihan, dan rincian komponen dicatat ke `audit_logs`.
+- Usulan yang ditolak atau gagal validasi tidak mengubah alokasi pembayaran.

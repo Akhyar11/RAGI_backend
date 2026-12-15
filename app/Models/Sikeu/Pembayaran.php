@@ -39,6 +39,11 @@ class Pembayaran extends Model
         return $this->belongsTo(TagihanMahasiswa::class, 'tagihan_id');
     }
 
+    public function matchingRequests()
+    {
+        return $this->hasMany(PencocokanPembayaran::class, 'pembayaran_id');
+    }
+
     public function virtualAccount()
     {
         return $this->belongsTo(VirtualAccount::class, 'virtual_account_id');

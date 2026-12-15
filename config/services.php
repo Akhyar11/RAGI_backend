@@ -81,6 +81,19 @@ return [
         ))),
     ],
 
+    'expo' => [
+        'push_endpoint' => env('EXPO_PUSH_ENDPOINT', 'https://exp.host/--/api/v2/push/send'),
+    ],
+
+    'fcm' => [
+        'project_id' => env('FCM_PROJECT_ID'),
+        'credentials_path' => env('FCM_CREDENTIALS_PATH', env('GOOGLE_APPLICATION_CREDENTIALS')),
+    ],
+
+    'student_portal' => [
+        'url' => env('STUDENT_PORTAL_URL', 'https://sso.poltekindonusa.ac.id'),
+    ],
+
     'sikeu' => [
         'callback_token' => env('SIKEU_CALLBACK_TOKEN'),
         'btns_api_token' => env('API_TOKEN_BTNS', env('H2H_BTNS_API_TOKEN')),

@@ -121,6 +121,7 @@ class AppServiceProvider extends ServiceProvider
         \App\Models\Siakad\KoreksiNilaiMahasiswa::observe(\App\Observers\Siakad\KoreksiNilaiMahasiswaObserver::class);
 
         // SIKEU Observers
+        \App\Models\Sikeu\PencocokanPembayaran::observe(\App\Observers\Sikeu\PencocokanPembayaranObserver::class);
         \App\Models\Sikeu\PengajuanPencairanKas::observe(\App\Observers\Sikeu\PengajuanPencairanKasObserver::class);
         \App\Models\Sikeu\AkunPajak::observe(\App\Observers\Sikeu\AkunPajakObserver::class);
         \App\Models\Sikeu\PengeluaranKampus::observe(\App\Observers\Sikeu\PengeluaranKampusObserver::class);

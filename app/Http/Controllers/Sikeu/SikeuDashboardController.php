@@ -35,12 +35,8 @@ class SikeuDashboardController extends Controller
 
             $user = $request->user();
             $isAdminKeuangan = $user && (
-                $user->hasRole('operator_sikeu')
-                || $user->hasRole('kabag_keuangan')
-                || $user->hasRole('admin_keuangan_akuntansi')
-                || $user->hasPermission('sikeu.dashboard.read')
-                || $user->hasPermission('sikeu.akuntansi.read')
-                || $user->hasPermission('sikeu.laporan.read')
+                $user->isSuperAdmin()
+                || $user->hasPermission('sikeu.dashboard.finance.read')
             );
             $isPetugasKasKecil = $user && (
                 $user->hasRole('petugas_kas_kecil')
@@ -48,7 +44,7 @@ class SikeuDashboardController extends Controller
                 || $user->hasPermission('sikeu.kaskecil.read')
             ) && !$user->isSuperAdmin() && !$user->isAdmin() && !$isAdminKeuangan;
 
-            if (!$isPetugasKasKecil && !$isAdminKeuangan && (!$user || (!$user->isSuperAdmin() && !$user->isAdmin()))) {
+            if (!$isPetugasKasKecil && !$isAdminKeuangan) {
                 return response()->json([
                     'status' => 'error',
                     'message' => 'Anda tidak memiliki hak akses untuk melihat ringkasan dashboard keuangan.',

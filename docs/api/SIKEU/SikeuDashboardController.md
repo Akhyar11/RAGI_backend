@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1/sikeu`  
 > **Autentikasi**: Bearer Token (Sanctum / JWT)  
 > **Dibuat**: 2026-08-18  
-> **Diperbarui**: 2026-12-09 (penegakan RBAC: mengembalikan `403 Forbidden` bagi user tanpa izin `sikeu.dashboard.read`, `sikeu.akuntansi.read`, `sikeu.laporan.read`, `sikeu.kaskecil.read`, atau role Admin)
+> **Diperbarui**: 2026-12-14 (nominal ringkasan finansial hanya untuk Super Admin, role `admin`, atau pemegang `sikeu.dashboard.finance.read`; Petugas Kas Kecil tetap dibatasi ke unitnya sendiri)
 
 ## Daftar Endpoint
 
@@ -19,6 +19,14 @@
 |---|---|---|---|
 | `start_date` | string (YYYY-MM-DD) | `2026-09-01` | Batas awal tanggal pelaporan transaksi |
 | `end_date` | string (YYYY-MM-DD) | `2026-09-30` | Batas akhir tanggal pelaporan transaksi |
+
+### Otorisasi
+
+- Ringkasan finansial lengkap (termasuk nominal, saldo, jurnal, dan saldo gateway) hanya dapat diakses oleh Super Admin, role `admin`, atau pengguna dengan permission `sikeu.dashboard.finance.read`.
+- `sikeu.dashboard.read`, `sikeu.akuntansi.read`, atau `sikeu.laporan.read` saja tidak memberikan akses ke ringkasan nominal.
+- Permission `sikeu.dashboard.finance.read` diberikan kepada Operator SIKEU, Kabag Keuangan, Admin Keuangan Akuntansi, dan Admin Keuangan Pembayaran Mahasiswa.
+- Petugas dengan `sikeu.kaskecil.read` tanpa permission dashboard finansial hanya menerima ringkasan unit kas kecil yang menjadi tanggung jawabnya.
+- Pengguna pegawai biasa ditolak dengan HTTP `403`.
 
 ### Response Schema: `GET /api/v1/sikeu/dashboard-summary?start_date=2026-09-01&end_date=2026-09-30`
 ```json

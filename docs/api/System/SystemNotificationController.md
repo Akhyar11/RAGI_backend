@@ -1,7 +1,7 @@
 # SystemNotificationController
 
 > **Modul**: System / Inbox pribadi
-> **Base URL**: `/api/notifications`
+> **Base URL**: `/api/notifications` (alias mobile: `/api/v1/mobile/{mahasiswa|staff}/notifications`)
 > **Autentikasi**: Bearer Token (Passport, `auth:api`)
 > **Dibuat**: 2026-11-10
 > **Diperbarui**: 2026-11-11
@@ -16,6 +16,10 @@ Inbox personal untuk notifikasi lintas modul. Penerima hanya dapat melihat serta
 | GET | `/api/notifications/unread-count` | Jumlah belum dibaca | ✅ Pengguna login |
 | POST | `/api/notifications/{id}/read` | Tandai satu notifikasi | ✅ Pemilik |
 | POST | `/api/notifications/read-all` | Tandai semua milik sendiri | ✅ Pengguna login |
+| GET | `/api/v1/mobile/{mahasiswa\|staff}/notifications` | Alias daftar inbox untuk Flutter | ✅ Pengguna login |
+| GET | `/api/v1/mobile/{mahasiswa\|staff}/notifications/unread-count` | Alias jumlah belum dibaca untuk Flutter | ✅ Pengguna login |
+| POST | `/api/v1/mobile/{mahasiswa\|staff}/notifications/{id}/read` | Alias tandai satu notifikasi untuk Flutter | ✅ Pemilik |
+| POST | `/api/v1/mobile/{mahasiswa\|staff}/notifications/read-all` | Alias tandai semua untuk Flutter | ✅ Pengguna login |
 
 ## Headers (seluruh endpoint)
 

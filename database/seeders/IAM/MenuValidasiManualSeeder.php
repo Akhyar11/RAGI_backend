@@ -36,10 +36,24 @@ class MenuValidasiManualSeeder extends Seeder
             ]
         );
 
+        $reconcilePermission = Permission::where('slug', 'sikeu.pembayaran.reconcile')->first();
+        $pencocokanMenu = Menu::updateOrCreate(
+            ['url' => '/sikeu/pembayaran-mahasiswa/pencocokan'],
+            [
+                'parent_id' => $parent->id,
+                'name' => 'Pencocokan Pembayaran Migrasi',
+                'icon' => 'FaExchangeAlt',
+                'module' => 'sikeu',
+                'permission_id' => $reconcilePermission?->id,
+                'order_index' => 8,
+                'is_active' => true,
+            ]
+        );
+
         foreach (['superadmin', 'admin', 'operator_sikeu', 'kabag_keuangan', 'admin_keuangan_pembayaran'] as $slug) {
             $role = Role::where('slug', $slug)->first();
             if ($role) {
-                $role->menus()->syncWithoutDetaching([$menu->id]);
+                $role->menus()->syncWithoutDetaching([$menu->id, $pencocokanMenu->id]);
             }
         }
     }

@@ -170,9 +170,11 @@ class PermissionSeeder extends Seeder
 
             // ── MODUL SIKEU ───────────────────────────────────────
             ['name' => 'Lihat Dashboard SIKEU', 'slug' => 'sikeu.dashboard.read', 'module' => 'sikeu', 'action' => 'read', 'description' => 'Melihat dashboard utama keuangan'],
+            ['name' => 'Lihat Nominal Dashboard Keuangan', 'slug' => 'sikeu.dashboard.finance.read', 'module' => 'sikeu', 'action' => 'read', 'description' => 'Melihat metrik dan nominal finansial pada dashboard SIKEU'],
             ['name' => 'Lihat Tagihan', 'slug' => 'sikeu.tagihan.read', 'module' => 'sikeu', 'action' => 'read', 'description' => 'Melihat daftar & rincian tagihan mahasiswa'],
             ['name' => 'Generate Tagihan', 'slug' => 'sikeu.tagihan.create', 'module' => 'sikeu', 'action' => 'create', 'description' => 'Menerbitkan tagihan baru'],
             ['name' => 'Bayar Tagihan Mahasiswa', 'slug' => 'sikeu.pembayaran.create', 'module' => 'sikeu', 'action' => 'create', 'description' => 'Melakukan pembayaran / checkout tagihan mahasiswa'],
+            ['name' => 'Verifikasi Pencocokan Pembayaran Migrasi', 'slug' => 'sikeu.pembayaran.reconcile', 'module' => 'sikeu', 'action' => 'update', 'description' => 'Meninjau dan memutuskan usulan pencocokan transaksi pembayaran migrasi'],
             ['name' => 'Lihat Dispensasi', 'slug' => 'sikeu.dispensasi.read', 'module' => 'sikeu', 'action' => 'read', 'description' => 'Melihat permohonan dispensasi pembayaran'],
             ['name' => 'Pengajuan Dispensasi', 'slug' => 'sikeu.dispensasi.create', 'module' => 'sikeu', 'action' => 'create', 'description' => 'Mengajukan dispensasi penundaan/cicilan'],
             ['name' => 'Approve Dispensasi', 'slug' => 'sikeu.dispensasi.approve', 'module' => 'sikeu', 'action' => 'update', 'description' => 'Menyetujui pengajuan dispensasi'],
@@ -181,6 +183,7 @@ class PermissionSeeder extends Seeder
             ['name' => 'Kelola Unit Kas', 'slug' => 'sikeu.kas.manage', 'module' => 'sikeu', 'action' => 'update', 'description' => 'Mengelola kas unit & petty cash'],
             ['name' => 'Kelola Akuntansi & Jurnal', 'slug' => 'sikeu.akuntansi.manage', 'module' => 'sikeu', 'action' => 'update', 'description' => 'Mengelola COA, Jurnal Umum, & Buku Besar'],
             ['name' => 'Lihat Pengajuan Operasional', 'slug' => 'sikeu.pengajuan.read', 'module' => 'sikeu', 'action' => 'read', 'description' => 'Melihat daftar & rincian pengajuan operasional'],
+            ['name' => 'Lihat Semua Pengajuan dan Nominal Operasional', 'slug' => 'sikeu.pengajuan.finance.read', 'module' => 'sikeu', 'action' => 'read', 'description' => 'Melihat seluruh pengajuan operasional beserta nominal keuangan'],
             ['name' => 'Buat Pengajuan Operasional', 'slug' => 'sikeu.pengajuan.create', 'module' => 'sikeu', 'action' => 'create', 'description' => 'Membuat pengajuan barang / non-barang baru'],
             ['name' => 'Approve Pengajuan Operasional', 'slug' => 'sikeu.pengajuan.approve', 'module' => 'sikeu', 'action' => 'update', 'description' => 'Menyetujui tahap sarpras / keuangan / direktur'],
             ['name' => 'Reject Pengajuan Operasional', 'slug' => 'sikeu.pengajuan.reject', 'module' => 'sikeu', 'action' => 'update', 'description' => 'Menolak pengajuan operasional'],
@@ -700,11 +703,14 @@ class PermissionSeeder extends Seeder
         if ($adminKeuAkuntansiRole) {
             $akuntansiSlugs = [
                 'sikeu.dashboard.read',
+                'sikeu.dashboard.finance.read',
                 'sikeu.akuntansi.read',
                 'sikeu.akuntansi.manage',
                 'sikeu.laporan.read',
                 'sikeu.unitkas.read',
                 'sikeu.kas.manage',
+                'sikeu.pengajuan.read',
+                'sikeu.pengajuan.finance.read',
                 'sikeu.pengeluaran.read',
                 'sikeu.pemasukan.read',
                 'sikeu.pajak.read',
@@ -721,9 +727,11 @@ class PermissionSeeder extends Seeder
         if ($adminKeuPembayaranRole) {
             $pembayaranSlugs = [
                 'sikeu.dashboard.read',
+                'sikeu.dashboard.finance.read',
                 'sikeu.tagihan.read',
                 'sikeu.tagihan.create',
                 'sikeu.pembayaran.create',
+                'sikeu.pembayaran.reconcile',
                 'sikeu.dispensasi.read',
                 'sikeu.dispensasi.create',
                 'sikeu.master.manage',

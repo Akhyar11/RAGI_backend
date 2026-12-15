@@ -206,7 +206,11 @@ class ExternalTagihanController extends Controller
             return $d->keterangan ?: ($d->masterBiaya->nama ?? 'Komponen Biaya');
         })->filter()->implode(', ') ?: ($t?->catatan_approval ?? 'Tagihan Mahasiswa');
 
-        $isValid = ($pembayaran->status === 'success');
+        $isValid = in_array(
+            strtolower((string) $pembayaran->status),
+            ['success', 'valid', 'lunas', 'verified'],
+            true,
+        );
         $channelUpper = strtoupper((string) $pembayaran->channel_bayar);
         $channelName = match ($pembayaran->channel_bayar) {
             'LOKET_TUNAI' => 'Tunai di Loket Kasir Kampus',

@@ -1429,6 +1429,14 @@ Route::prefix('v1')->group(function () {
             Route::post('/push-token', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'registerPushToken']);
             Route::delete('/push-token', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'unregisterPushToken']);
 
+            // Inbox notifikasi sistem, termasuk notifikasi pembayaran SIKEU.
+            Route::prefix('notifications')->group(function () {
+                Route::get('/', [App\Http\Controllers\API\SystemNotificationController::class, 'index']);
+                Route::get('/unread-count', [App\Http\Controllers\API\SystemNotificationController::class, 'unreadCount']);
+                Route::post('/read-all', [App\Http\Controllers\API\SystemNotificationController::class, 'markAllRead']);
+                Route::post('/{id}/read', [App\Http\Controllers\API\SystemNotificationController::class, 'markRead'])->whereNumber('id');
+            });
+
             // SIAKAD Mobile (Profil & KTM Digital, Jadwal, KRS, KHS, & Transkrip)
             Route::get('/siakad/profil', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'siakadProfil']);
             Route::get('/siakad/jadwal', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'siakadJadwal']);
@@ -1450,7 +1458,17 @@ Route::prefix('v1')->group(function () {
             Route::post('/sikeu/tagihan/{id}/terbitkan-h2h', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuTerbitkanH2h'])->whereNumber('id');
             Route::post('/sikeu/tagihan/{id}/checkout', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuCheckoutGateway'])->whereNumber('id');
             Route::post('/sikeu/checkout-batch', [App\Http\Controllers\API\Mobile\MobileMahasiswaController::class, 'sikeuCheckoutGatewayBatch']);
+            Route::get('/sikeu/payment-matches', [App\Http\Controllers\API\Mobile\MobileSikeuPencocokanPembayaranController::class, 'index']);
+            Route::post('/sikeu/payment-matches', [App\Http\Controllers\API\Mobile\MobileSikeuPencocokanPembayaranController::class, 'store']);
         });
+
+        Route::middleware('can:sikeu.pembayaran.reconcile')
+            ->prefix('sikeu/payment-matches')
+            ->group(function () {
+                Route::get('/', [App\Http\Controllers\API\Sikeu\PencocokanPembayaranController::class, 'index']);
+                Route::post('/batch-approve', [App\Http\Controllers\API\Sikeu\PencocokanPembayaranController::class, 'batchApprove']);
+                Route::post('/batch-reject', [App\Http\Controllers\API\Sikeu\PencocokanPembayaranController::class, 'batchReject']);
+            });
 
         // Aplikasi Mobile Dosen & Tendik Terpadu (myInU - Staff)
         Route::prefix('mobile/staff')->group(function () {
@@ -1566,6 +1584,14 @@ Route::prefix('v1')->group(function () {
             Route::post('/notifikasi/{id}/read', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'markRead'])->whereNumber('id');
             Route::post('/push-token', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'registerPushToken']);
             Route::delete('/push-token', [App\Http\Controllers\API\Mobile\MobileNotifikasiController::class, 'unregisterPushToken']);
+
+            // Inbox notifikasi sistem untuk aplikasi mobile staf/dosen.
+            Route::prefix('notifications')->group(function () {
+                Route::get('/', [App\Http\Controllers\API\SystemNotificationController::class, 'index']);
+                Route::get('/unread-count', [App\Http\Controllers\API\SystemNotificationController::class, 'unreadCount']);
+                Route::post('/read-all', [App\Http\Controllers\API\SystemNotificationController::class, 'markAllRead']);
+                Route::post('/{id}/read', [App\Http\Controllers\API\SystemNotificationController::class, 'markRead'])->whereNumber('id');
+            });
         });
     });
 

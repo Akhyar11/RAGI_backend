@@ -37,15 +37,13 @@ class PengajuanOperasionalController extends Controller
      */
     public function index(Request $request)
     {
-        if ($denied = $this->authorizeAnyPermission($request, ['sikeu.pengajuan.read', 'sikeu.pengajuan.create', 'sikeu.pengajuan.approve', 'sikeu.kas.manage'])) {
+        if ($denied = $this->authorizeAnyPermission($request, ['sikeu.pengajuan.read', 'sikeu.pengajuan.create', 'sikeu.pengajuan.approve', 'sikeu.kas.manage', 'sikeu.pengajuan.finance.read'])) {
             return $denied;
         }
         $user = $request->user();
         $canViewAllPengajuan = $user && (
             $user->isSuperAdmin()
-            || $user->isAdmin()
-            || $user->hasPermission('sikeu.pengajuan.approve')
-            || $user->hasPermission('sikeu.kas.manage')
+            || $user->hasPermission('sikeu.pengajuan.finance.read')
         );
 
         $query = PengajuanPencairanKas::with([
@@ -186,10 +184,18 @@ class PengajuanOperasionalController extends Controller
      */
     public function show(Request $request, $id)
     {
-        if ($denied = $this->authorizeAnyPermission($request, ['sikeu.pengajuan.read', 'sikeu.pengajuan.create', 'sikeu.pengajuan.approve', 'sikeu.kas.manage'])) {
+        if ($denied = $this->authorizeAnyPermission($request, ['sikeu.pengajuan.read', 'sikeu.pengajuan.create', 'sikeu.pengajuan.approve', 'sikeu.kas.manage', 'sikeu.pengajuan.finance.read'])) {
             return $denied;
         }
         $item = PengajuanPencairanKas::with(['items', 'items.gajiPegawai.pegawai', 'fakultas', 'ruangan', 'unitKas', 'historyApproval', 'lpj.details', 'parent', 'reimbursements.unitKas'])->findOrFail($id);
+        $user = $request->user();
+        $canViewAllPengajuan = $user && (
+            $user->isSuperAdmin()
+            || $user->hasPermission('sikeu.pengajuan.finance.read')
+        );
+        if (!$canViewAllPengajuan && (int) $item->pemohon_id !== (int) $user->id) {
+            abort(404);
+        }
 
         // Ref akuntansi: semua jurnal yang merujuk pengajuan ini maupun
         // anak reimbursement-nya (pencairan JRN-EXP + reimbursement JRN-RMB + realisasi + penggajian JRN-GAJI).

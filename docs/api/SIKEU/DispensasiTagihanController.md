@@ -4,7 +4,14 @@
 > **Base URL**: `/api/v1/sikeu`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-08-05  
-> **Diperbarui**: 2026-09-21
+> **Diperbarui**: 2026-12-14
+
+## Otorisasi
+
+- Mahasiswa dengan `sikeu.dispensasi.read` hanya dapat melihat, membuka detail, dan mencetak dispensasi miliknya sendiri.
+- Mahasiswa dengan `sikeu.dispensasi.create` hanya dapat mengajukan dispensasi untuk tagihan miliknya sendiri, termasuk bila memiliki role tambahan seperti Admin LPPM.
+- Pengelola memerlukan permission `sikeu.dispensasi.read` untuk daftar/detail dan `sikeu.dispensasi.approve` atau `sikeu.dispensasi.reject` untuk menghapus.
+- Role administratif modul tanpa permission dispensasi yang sesuai tidak otomatis mendapat akses; request tanpa izin menerima `403 Forbidden`.
 
 ## Daftar Endpoint
 
@@ -14,7 +21,7 @@
 | POST | `/api/v1/sikeu/dispensasi` | Pengajuan permohonan dispensasi baru | ✅ Bearer |
 | GET | `/api/v1/sikeu/dispensasi/{id}` | Detail permohonan dispensasi | ✅ Bearer |
 | GET | `/api/v1/sikeu/dispensasi/{id}/cetak-bukti` | Cetak Surat Bukti Dispensasi Resmi (+hash QR, mahasiswa: hanya milik sendiri) | ✅ Bearer |
-| DELETE | `/api/v1/sikeu/dispensasi/{id}` | Hapus dispensasi (ditolak bila sudah ada pembayaran cicilan) | ✅ Bearer |
+| DELETE | `/api/v1/sikeu/dispensasi/{id}` | Hapus dispensasi (khusus pengelola berizin; ditolak bila sudah ada pembayaran cicilan) | ✅ Bearer |
 | GET | `/api/v1/sikeu/dispensasi/validasi/{signature_hash}` | Verifikasi publik surat via QR Code | ❌ Publik |
 
 ---

@@ -17,6 +17,7 @@ use App\Models\Sikeu\DispensasiTagihan;
 use App\Models\Sikeu\MahasiswaBeasiswa;
 use App\Models\Sikeu\Pembayaran;
 use App\Models\Sikeu\TagihanMahasiswa;
+use App\Services\Sikeu\PaymentReceiptUrl;
 use App\Services\Siakad\ForumService;
 use App\Services\Siakad\LmsService;
 use App\Services\Siakad\QuizService;
@@ -774,6 +775,10 @@ class MobileMahasiswaService
                 'status' => $p->status,
                 'waktu_bayar' => $p->waktu_bayar ? (string) $p->waktu_bayar : null,
                 'catatan' => $p->catatan,
+                'receipt_url' => in_array(strtolower((string) $p->status), ['success', 'valid', 'lunas', 'verified'], true)
+                    && filled($p->kode_transaksi)
+                    ? PaymentReceiptUrl::forTransaction((string) $p->kode_transaksi)
+                    : null,
             ])
             ->values()
             ->all();

@@ -6,6 +6,7 @@ use App\Models\Sikeu\Pembayaran;
 use App\Services\AuditLogService;
 use App\Services\Notification\MobilePushService;
 use App\Services\Notifications\SystemNotificationService;
+use App\Services\Sikeu\PaymentReceiptUrl;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -58,6 +59,7 @@ class PembayaranObserver
                 $nominalStr = 'Rp ' . number_format((float) $pembayaran->jumlah_bayar, 0, ',', '.');
                 $nomorTagihan = $tagihan->nomor_tagihan ?? ('#' . $pembayaran->tagihan_id);
                 $kodeTransaksi = $pembayaran->kode_transaksi ?: ('PAY-' . $pembayaran->id);
+                $receiptUrl = PaymentReceiptUrl::forTransaction($kodeTransaksi);
                 $title = 'Pembayaran Berhasil Diterima';
                 $message = "Pembayaran sebesar {$nominalStr} untuk tagihan {$nomorTagihan} telah berhasil diverifikasi. Kode kuitansi: {$kodeTransaksi}.";
 
@@ -65,7 +67,7 @@ class PembayaranObserver
                     'type' => 'sikeu_pembayaran_sukses',
                     'title' => $title,
                     'message' => $message,
-                    'url' => '/sikeu/mahasiswa/tagihan',
+                    'url' => $receiptUrl,
                     'entity_type' => 'sikeu_pembayaran',
                     'entity_id' => $pembayaran->id,
                     'priority' => 'high',
@@ -80,8 +82,9 @@ class PembayaranObserver
                     'kode_transaksi' => $kodeTransaksi,
                     'nomor_tagihan' => $nomorTagihan,
                     'jumlah_bayar' => (float) $pembayaran->jumlah_bayar,
-                    'receipt_url' => '/validasi-pembayaran/' . urlencode($kodeTransaksi),
-                    'route' => '/sikeu/tagihan',
+                    'receipt_url' => $receiptUrl,
+                    'route' => '/keuangan?tab=history',
+                    'action' => 'receipt',
                 ]);
             } catch (\Throwable $e) {
                 Log::warning('Gagal mengirim notifikasi pembayaran mahasiswa: ' . $e->getMessage(), [
