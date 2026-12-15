@@ -424,7 +424,7 @@ Nominal yang lebih besar ditolak dengan pesan yang sama, misalnya:
 }
 ~~~
 
-Nominal harus sama persis dengan sisa tagihan. Bukti yang sudah `diterima` tidak dapat diterima lagi.
+Nominal harus sama persis dengan sisa tagihan. Tagihan yang diterbitkan lewat jalur ini tidak memuat Biaya Layanan Virtual Account (pembayaran dicatat manual, tidak lewat gateway). Bukti yang sudah `diterima` tidak dapat diterima lagi.
 
 ### Response 400
 

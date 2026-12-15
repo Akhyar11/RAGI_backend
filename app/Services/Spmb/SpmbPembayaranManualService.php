@@ -281,6 +281,7 @@ class SpmbPembayaranManualService
             'master_biaya_tipe' => \App\Models\Sikeu\MasterBiaya::TIPE_SPMB_ADM,
             'requires_approval' => false,
             'allow_local_va' => true,
+            'tanpa_biaya_gateway' => true,
             'keterangan' => 'Pendaftaran SPMB (input manual admin '.($admin->name ?: $admin->username).') - '.($pendaftaran->nama_lengkap ?? 'Calon Mahasiswa'),
             'details' => $details,
             'potongan' => $potongan,

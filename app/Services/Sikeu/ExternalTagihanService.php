@@ -89,7 +89,8 @@ class ExternalTagihanService
             }
 
             // Opsi: biaya payment gateway dibebankan ke pendaftar (ditambah ke tagihan).
-            $pgConfig = ! empty($data['force_local_va'])
+            // `tanpa_biaya_gateway`: pembayaran tidak lewat gateway (mis. transfer manual dicatat admin), tanpa biaya layanan VA.
+            $pgConfig = (! empty($data['force_local_va']) || ! empty($data['tanpa_biaya_gateway']))
                 ? null
                 : (! empty($data['payment_gateway_config_id'])
                     ? PaymentGatewayConfig::findOrFail($data['payment_gateway_config_id'])
