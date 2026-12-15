@@ -173,4 +173,29 @@ class SpmbBuktiTransferManualTest extends TestCase
         $this->assertSame('lunas', $pendaftaran->fresh()->status_pembayaran);
         $this->postJson("/api/spmb/pendaftaran/{$pendaftaran->id}/bukti-transfer/{$proof->id}/terima", ['nominal' => 300000])->assertStatus(400)->assertJsonPath('status', 'error');
     }
+
+    public function test_discount_code_can_be_added_on_edit_only_while_empty(): void
+    {
+        \App\Models\Role::firstOrCreate(['slug' => 'calon_mhs'], ['name' => 'Calon Mahasiswa', 'is_active' => true]);
+        \Laravel\Passport\Passport::actingAs($this->admin);
+        foreach (['HEMAT', 'LAIN'] as $kode) {
+            $this->postJson('/api/spmb/master/kode-diskon', [
+                'kode' => $kode, 'nama' => $kode, 'is_active' => true,
+                'items' => [['komponen_biaya_id' => $this->daftar->id, 'tipe_diskon' => 'persen', 'nilai' => 50, 'maksimum_potongan' => null]],
+            ])->assertStatus(201);
+        }
+        $this->postJson('/api/spmb/pendaftaran/manual', $this->manualPayload())->assertStatus(201);
+        $pendaftaran = PendaftaranCalonMhs::sole();
+        $this->assertNull($pendaftaran->kode_diskon);
+
+        $this->putJson("/api/spmb/pendaftaran/{$pendaftaran->id}", ['kode_diskon' => 'SALAH'])->assertStatus(422)->assertJsonValidationErrors('kode_diskon');
+        $this->putJson("/api/spmb/pendaftaran/{$pendaftaran->id}", ['kode_diskon' => ' hemat '])->assertOk();
+        $this->assertSame('HEMAT', $pendaftaran->fresh()->kode_diskon);
+        $this->assertSame('150000.00', $pendaftaran->kodeDiskonUsage()->sole()->nominal_diskon);
+
+        // Sudah terisi: tidak dapat diganti, kode yang sama tidak berpengaruh.
+        $this->putJson("/api/spmb/pendaftaran/{$pendaftaran->id}", ['kode_diskon' => 'LAIN'])->assertStatus(422)->assertJsonValidationErrors('kode_diskon');
+        $this->putJson("/api/spmb/pendaftaran/{$pendaftaran->id}", ['kode_diskon' => 'HEMAT'])->assertOk();
+        $this->assertSame('HEMAT', $pendaftaran->fresh()->kode_diskon);
+    }
 }

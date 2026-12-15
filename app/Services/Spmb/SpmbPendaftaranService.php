@@ -68,7 +68,8 @@ class SpmbPendaftaranService
         $referrerId = $data['referrer_user_id'] ?? null;
         $hasThirdParty = array_key_exists('pihak_ketiga_user_ids', $data);
         $thirdPartyIds = array_values($data['pihak_ketiga_user_ids'] ?? []);
-        unset($data['email'], $data['referrer_user_id'], $data['pihak_ketiga_user_ids']);
+        $kodeDiskon = strtoupper(trim((string) ($data['kode_diskon'] ?? '')));
+        unset($data['email'], $data['referrer_user_id'], $data['pihak_ketiga_user_ids'], $data['kode_diskon']);
 
         if (! empty($data['kewarganegaraan_id'])) {
             $data['kewarganegaraan'] = \App\Models\System\MasterReferensi::query()
@@ -83,10 +84,11 @@ class SpmbPendaftaranService
         $oldExtra = [
             'email' => $pendaftaran->user?->email,
             'referrer_user_id' => $pendaftaran->referrer_user_id,
+            'kode_diskon' => $pendaftaran->kode_diskon,
             'pihak_ketiga_user_ids' => $pendaftaran->pihakKetiga()->pluck('user_id')->map(fn ($v) => (int) $v)->all(),
         ];
 
-        $audit = DB::transaction(function () use ($pendaftaran, $data, $hasEmail, $email, $hasReferrer, $referrerId, $hasThirdParty, $thirdPartyIds, $oldValues, $oldExtra) {
+        $audit = DB::transaction(function () use ($pendaftaran, $data, $kodeDiskon, $hasEmail, $email, $hasReferrer, $referrerId, $hasThirdParty, $thirdPartyIds, $oldValues, $oldExtra) {
             $pendaftaran->fill($data);
             app(SpmbGelombangResolver::class)->assertCompatible(
                 $pendaftaran->gelombang_id ? GelombangPenerimaan::query()->find($pendaftaran->gelombang_id) : null,
@@ -126,6 +128,9 @@ class SpmbPendaftaranService
             }
             if ($hasThirdParty) {
                 $this->syncThirdParties($pendaftaran, $thirdPartyIds, $relationChanges);
+            }
+            if ($kodeDiskon !== '') {
+                $this->klaimKodeDiskon($pendaftaran, $kodeDiskon, $relationChanges);
             }
             foreach ($relationChanges as $key => $value) {
                 $new[$key] = $value;
@@ -440,6 +445,33 @@ class SpmbPendaftaranService
 
             return $pendaftaran;
         });
+    }
+
+    /**
+     * Kode diskon hanya dapat diisi bila pendaftaran belum punya kode; setelah terisi tidak dapat diganti.
+     *
+     * @param  array<string, mixed>  $relationChanges
+     */
+    private function klaimKodeDiskon(PendaftaranCalonMhs $pendaftaran, string $kode, array &$relationChanges): void
+    {
+        $existing = strtoupper(trim((string) $pendaftaran->kode_diskon));
+        if ($existing !== '' || $pendaftaran->kodeDiskonUsage()->exists()) {
+            if ($existing === $kode) {
+                return;
+            }
+
+            throw ValidationException::withMessages(['kode_diskon' => 'Kode diskon sudah diterapkan dan tidak dapat diganti.']);
+        }
+
+        $jalurId = $pendaftaran->resolveJalurMasukId();
+        if (! $jalurId || ! $pendaftaran->program_studi_id) {
+            throw ValidationException::withMessages(['kode_diskon' => 'Lengkapi jalur dan program studi pilihan 1 sebelum mengisi kode diskon.']);
+        }
+
+        $details = app(MasterBiayaService::class)->buildDetailTagihan($jalurId, (int) $pendaftaran->program_studi_id, true);
+        app(SpmbKodeDiskonService::class)->applyToRegistration($pendaftaran, $kode, $details);
+        $pendaftaran->update(['kode_diskon' => $kode]);
+        $relationChanges['kode_diskon'] = $kode;
     }
 
     /**

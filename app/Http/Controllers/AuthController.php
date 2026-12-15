@@ -246,6 +246,11 @@ class AuthController extends Controller
             }
         }
 
+        // 4. Dukung login calon mahasiswa baru menggunakan nomor HP yang diinput pada pendaftaran
+        if (!$user) {
+            $user = app(\App\Services\IAM\CalonMahasiswaPhoneLoginResolver::class)->resolve((string) $identifier);
+        }
+
         if (!$user || !Hash::check($request->password, $user->password)) {
             AuditLogService::record('IAM', 'login_failed', 'users', $user?->id, null, ['identifier' => $identifier]);
             throw ValidationException::withMessages([

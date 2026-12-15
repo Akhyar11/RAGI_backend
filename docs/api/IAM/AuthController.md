@@ -12,7 +12,7 @@
 |---|---|---|---|
 | POST | `/api/auth/register` | Mendaftarkan pengguna baru (Testing/Calon Mhs) | ❌ Publik |
 | POST | `/api/auth/verify-email` | Verifikasi token dari email | ❌ Publik |
-| POST | `/api/auth/login` | Autentikasi dengan email & password | ❌ Publik |
+| POST | `/api/auth/login` | Autentikasi dengan email/username/NIM/NIDN/NIP/nomor HP calon mahasiswa & password | ❌ Publik |
 | POST | `/api/auth/mfa/login-verify`| Verifikasi TOTP untuk login tahap 2 | ❌ Publik |
 | POST | `/api/auth/refresh` | Perbarui access token dengan refresh token | ❌ Publik |
 | GET | `/api/auth/me` | Mendapatkan data pengguna yang sedang login | ✅ Authenticated |
@@ -34,6 +34,10 @@
 |---|---|---|
 | `Accept` | `application/json` | ✅ |
 | `Content-Type` | `application/json` | ✅ |
+
+### Identitas login (`identifier`)
+
+Berisi salah satu: email, username, NIM, NIDN/NIP, atau **nomor HP calon mahasiswa baru** (diperbarui 2026-12-16). Nomor HP yang dicari adalah yang diinput pada pendaftaran SPMB; format `0812...`, `+62812...`, `62812...`, dan nomor dengan spasi atau tanda hubung dianggap sama. Karena nomor HP tidak unik, login dengan nomor HP hanya berhasil bila nomor itu dimiliki tepat satu akun; bila dipakai beberapa akun, gunakan email atau username. Kegagalan memakai pesan yang sama dengan kredensial salah (422).
 
 ### Request Body
 

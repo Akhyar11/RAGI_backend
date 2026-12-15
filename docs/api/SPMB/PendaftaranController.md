@@ -617,7 +617,7 @@ Guard konversi memeriksa seluruh tagihan daftar ulang calon. Selama ada satu tag
 
 ### Request Body (JSON, semua field opsional)
 
-Daftar lengkap field dan aturan ada di `docs/specs/api-contract.md` bagian "Edit Data Pendaftar (Admin)". Kelompok: pendaftaran (`jalur_masuk_id`, `gelombang_id`, prodi 1/2, info daftar; gelombang harus umum atau memetakan jalur tersebut, selain itu 422 pada `gelombang_id`), identitas dan akun (`email`, `nama_lengkap`, kewarganegaraan/paspor/NIK, data lahir, `status_sipil`, `no_hp`), domisili, pendidikan dan keluarga, serta relasi (`referrer_user_id`, `pihak_ketiga_user_ids`).
+Daftar lengkap field dan aturan ada di `docs/specs/api-contract.md` bagian "Edit Data Pendaftar (Admin)". Kelompok: pendaftaran (`jalur_masuk_id`, `gelombang_id`, prodi 1/2, info daftar; gelombang harus umum atau memetakan jalur tersebut, selain itu 422 pada `gelombang_id`), identitas dan akun (`email`, `nama_lengkap`, kewarganegaraan/paspor/NIK, data lahir, `status_sipil`, `no_hp`), domisili, pendidikan dan keluarga, serta relasi (`referrer_user_id`, `pihak_ketiga_user_ids`) dan `kode_diskon` (hanya bila masih kosong).
 
 ~~~json
 {
@@ -626,7 +626,8 @@ Daftar lengkap field dan aturan ada di `docs/specs/api-contract.md` bagian "Edit
   "gelombang_id": 1,
   "email": "riska.baru@example.com",
   "referrer_user_id": null,
-  "pihak_ketiga_user_ids": []
+  "pihak_ketiga_user_ids": [],
+  "kode_diskon": "HEMAT"
 }
 ~~~
 
@@ -635,6 +636,7 @@ Daftar lengkap field dan aturan ada di `docs/specs/api-contract.md` bagian "Edit
 - `email`, `nama_lengkap`, dan `no_hp` juga memperbarui akun `core_users` pendaftar.
 - `kewarganegaraan_id` mengisi label `kewarganegaraan` otomatis; untuk WNA paspor, negara penerbit, negara kewarganegaraan, dan kode negara wajib dan NIK harus kosong.
 - `referrer_user_id` mengganti/menghapus referral selama status masih `draft`/`submitted`; `pihak_ketiga_user_ids` menggantikan seluruh daftar pihak ketiga.
+- `kode_diskon` (diperbarui 2026-12-16) hanya dapat diisi bila pendaftaran belum punya kode dan belum ada tagihan pendaftaran; kode diklaim saat disimpan. Setelah terisi tidak dapat diganti: kode lain menghasilkan 422 `errors.kode_diskon` ("Kode diskon sudah diterapkan dan tidak dapat diganti."), kode yang sama diabaikan. Kode tidak valid juga 422 dan tidak ada data yang tersimpan.
 - Pendaftar berstatus `mahasiswa_baru` dikunci.
 
 ### Response 200
@@ -725,5 +727,33 @@ Daftar lengkap field dan aturan ada di `docs/specs/api-contract.md` bagian "Edit
   "errors": { "status": ["Data pendaftar yang sudah dikonversi menjadi mahasiswa tidak dapat diubah."] }
 }
 ~~~
+
+Kegagalan `kode_diskon` (semuanya 422, dan tidak ada perubahan lain yang tersimpan):
+
+~~~json
+{
+  "status": "error",
+  "message": "Kode diskon sudah diterapkan dan tidak dapat diganti.",
+  "errors": { "kode_diskon": ["Kode diskon sudah diterapkan dan tidak dapat diganti."] }
+}
+~~~
+
+~~~json
+{
+  "status": "error",
+  "message": "Lengkapi jalur dan program studi pilihan 1 sebelum mengisi kode diskon.",
+  "errors": { "kode_diskon": ["Lengkapi jalur dan program studi pilihan 1 sebelum mengisi kode diskon."] }
+}
+~~~
+
+~~~json
+{
+  "status": "error",
+  "message": "Tagihan pendaftaran sudah dibuat. Kode diskon harus dimasukkan sebelum tagihan diterbitkan.",
+  "errors": { "kode_diskon": ["Tagihan pendaftaran sudah dibuat. Kode diskon harus dimasukkan sebelum tagihan diterbitkan."] }
+}
+~~~
+
+Kode yang tidak dikenal atau tidak berlaku untuk jalur, program studi, dan gelombang pendaftar juga 422 pada `errors.kode_diskon`. Syarat "belum ada tagihan pendaftaran" diperiksa oleh layanan kode diskon saat kode diklaim.
 
 Setiap perubahan pada PUT dicatat di audit log (`SPMB` / `pendaftaran_diedit`) berisi nilai lama dan baru (termasuk email, referral, dan pihak ketiga). Endpoint penambahan bukti transfer terdokumentasi di `PendaftaranManualController.md`.

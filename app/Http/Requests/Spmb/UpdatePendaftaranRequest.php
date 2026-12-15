@@ -69,6 +69,7 @@ class UpdatePendaftaranRequest extends FormRequest
             'ipk_pt' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:4'],
             'nim_pt' => ['sometimes', 'nullable', 'string', 'max:30'],
             'tahun_lulus_pt' => ['sometimes', 'nullable', 'digits:4'],
+            'kode_diskon' => ['sometimes', 'nullable', 'string', 'max:50'],
             'referrer_user_id' => [
                 'sometimes', 'nullable', 'integer',
                 Rule::exists('core_users', 'id')->where('is_active', true)->whereNull('deleted_at')
