@@ -14,6 +14,10 @@ class KomponenPenilaian extends Model
 
     protected $fillable = [
         'kelas_id',
+        'distribusi_mengajar_id',
+        'master_kelas_id',
+        'rps_mingguan_id',
+        'uraian_penilaian',
         'cpmk_id',
         'sub_cpmk_id',
         'nama_komponen',

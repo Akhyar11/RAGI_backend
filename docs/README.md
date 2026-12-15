@@ -79,6 +79,7 @@
 | AdminProdiController | Penugasan Admin OBE / Tim Kurikulum per Prodi, opsi personel eligible, plotting menu khusus OBE, dan impersonasi personel prodi | [docs/api/SIAKAD/AdminProdiController.md](api/SIAKAD/AdminProdiController.md) |
 | AkademikController | Master akademik + opsi referensi dropdown (jenjang, akreditasi, tipe MK, mode penilaian) | [docs/api/SIAKAD/AkademikController.md](api/SIAKAD/AkademikController.md) |
 | FeederSyncController | Sinkronisasi Neo Feeder PDDikti (Dosen, Penugasan, Ajar, Mahasiswa, Kelas) | [docs/api/SIAKAD/FeederSyncController.md](api/SIAKAD/FeederSyncController.md) |
+| NilaiDosenController | Input, template, upload, publikasi, dan export nilai per kelas yang diampu | [docs/api/SIAKAD/NilaiDosenController.md](api/SIAKAD/NilaiDosenController.md) |
 | MahasiswaController | Data mahasiswa, NIM, pengajuan konversi oleh mahasiswa, pemetaan prodi, persetujuan PA/kaprodi, dan penugasan PA | [docs/api/SIAKAD/MahasiswaController.md](api/SIAKAD/MahasiswaController.md) |
 | RpsMahasiswaController | RPS hanya-baca untuk mahasiswa: mata kuliah dari KRS sendiri (filter semester, kurikulum, dosen, status) dan detail RPS yang disetujui | [docs/api/SIAKAD/RpsMahasiswaController.md](api/SIAKAD/RpsMahasiswaController.md) |
 | PindahProdiController | Pindah program studi: pengajuan, sign-off keuangan, approval akademik, apply + event ke SIKEU | [docs/api/SIAKAD/PindahProdiController.md](api/SIAKAD/PindahProdiController.md) |

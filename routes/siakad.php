@@ -8,6 +8,7 @@ use App\Http\Controllers\API\Siakad\KelasGabunganController;
 use App\Http\Controllers\API\Siakad\PerkuliahanController;
 use App\Http\Controllers\API\Siakad\NilaiKoreksiController;
 use App\Http\Controllers\API\Siakad\ObeController;
+use App\Http\Controllers\API\Siakad\NilaiDosenController;
 use App\Http\Controllers\API\Siakad\PaController;
 use App\Http\Controllers\API\Siakad\MahasiswaBeasiswaController;
 use App\Http\Controllers\API\Siakad\StatusAkademikController;
@@ -196,6 +197,7 @@ Route::prefix('perkuliahan')->group(function () {
     Route::put('/nilai/{id}', [PerkuliahanController::class, 'updateNilai']);
     Route::get('/transkrip', [PerkuliahanController::class, 'getTranskrip']);
     Route::get('/transkrip/pdf', [PerkuliahanController::class, 'downloadTranskripPdf']);
+    Route::get('/transkrip/detail/{krsDetailId}', [PerkuliahanController::class, 'getTranskripDetail']);
     Route::get('/nilai-koreksi', [NilaiKoreksiController::class, 'index']);
     Route::post('/nilai-koreksi', [NilaiKoreksiController::class, 'store']);
     Route::patch('/nilai-koreksi/{id}/approve', [NilaiKoreksiController::class, 'approve']);
@@ -419,6 +421,19 @@ Route::prefix('obe')->group(function () {
     Route::post('/kelas/{kelasId}/komponen', [ObeController::class, 'storeKelasKomponen']);
     Route::post('/kelas/{kelasId}/sync-komponen-obe', [ObeController::class, 'syncKelasKomponenFromObe']);
     Route::delete('/komponen/{id}', [ObeController::class, 'deleteKelasKomponen']);
+
+    // Input nilai dosen per distribusi mengajar + kelas, kolom mengikuti aktivitas mingguan RPS.
+    Route::prefix('nilai-dosen/{distribusiId}')->whereNumber('distribusiId')->group(function () {
+        Route::get('/kelas', [NilaiDosenController::class, 'kelas']);
+        Route::prefix('kelas/{kelasId}')->whereNumber('kelasId')->group(function () {
+            Route::get('/', [NilaiDosenController::class, 'show']);
+            Route::put('/', [NilaiDosenController::class, 'update']);
+            Route::delete('/', [NilaiDosenController::class, 'destroy']);
+            Route::get('/template', [NilaiDosenController::class, 'template']);
+            Route::post('/upload', [NilaiDosenController::class, 'upload']);
+            Route::get('/export', [NilaiDosenController::class, 'export']);
+        });
+    });
 
     Route::get('/kelas/{kelasId}/nilai', [ObeController::class, 'getKelasNilaiObe']);
     Route::post('/kelas/{kelasId}/nilai', [ObeController::class, 'saveKelasNilaiObe']);

@@ -1767,6 +1767,11 @@ class PerkuliahanController extends Controller
             return $data;
         }
 
+        // Hanya untuk pemilik; tidak ikut transkrip resmi, IPK, maupun PDF.
+        $data['berlangsung'] = (int) $data['mahasiswa']->user_id === (int) $request->user()->id
+            ? $this->penilaianBerlangsung($data['mahasiswa']->id)
+            : [];
+
         return response()->json(['status' => 'success', 'message' => 'Transkrip akademik berhasil diambil.', 'data' => $data]);
     }
 
@@ -1858,6 +1863,94 @@ class PerkuliahanController extends Controller
             'kontak' => $kop?->kontak_institusi,
             'website' => $kop?->website_institusi,
         ];
+    }
+
+    /** Mata kuliah yang nilainya belum dipublikasikan: semester aktif, atau sudah punya nilai komponen. */
+    private function penilaianBerlangsung(int $mahasiswaId): array
+    {
+        return \App\Models\Siakad\KrsDetail::with(['krs.tahunAkademik', 'kelas.mataKuliah', 'mataKuliah'])
+            ->where('status', 'aktif')
+            ->whereHas('krs', fn($q) => $q->where('mahasiswa_id', $mahasiswaId)->whereIn('status', ['disetujui', 'dikunci']))
+            ->whereDoesntHave('nilai', fn($q) => $q->where('is_final', true))
+            ->where(fn($q) => $q->whereHas('krs.tahunAkademik', fn($t) => $t->where('is_active', true))
+                ->orWhereIn('id', \App\Models\Siakad\NilaiKomponenMahasiswa::select('krs_detail_id')))
+            ->get()
+            ->map(fn($d) => [
+                'krs_detail_id' => $d->id,
+                'semester_label' => $d->krs->tahunAkademik?->nama,
+                'kode_mk' => $d->mata_kuliah_efektif?->kode_mk,
+                'nama_mk' => $d->mata_kuliah_efektif?->nama,
+                'sks' => (int) $d->mata_kuliah_efektif?->total_sks,
+            ])
+            ->sortBy('nama_mk')->values()->all();
+    }
+
+    /**
+     * Rincian indikator penilaian satu mata kuliah milik mahasiswa yang sedang login.
+     * Kolom mengikuti komponen yang dipakai dosen; bila belum ada, memakai rencana mingguan RPS.
+     */
+    public function getTranskripDetail(Request $request, $krsDetailId)
+    {
+        Gate::authorize('siakad.nilai.read');
+
+        $detail = \App\Models\Siakad\KrsDetail::with(['krs', 'nilai', 'kelas.mataKuliah', 'mataKuliah'])
+            ->whereHas('krs.mahasiswa', fn($q) => $q->where('user_id', $request->user()->id))
+            ->where(fn($q) => $q->whereHas('nilai', fn($n) => $n->where('is_final', true))
+                ->orWhere(fn($a) => $a->where('status', 'aktif')
+                    ->whereHas('krs', fn($k) => $k->whereIn('status', ['disetujui', 'dikunci']))))
+            ->find($krsDetailId);
+
+        if (!$detail) {
+            return response()->json(['status' => 'error', 'message' => 'Nilai mata kuliah tidak ditemukan.'], 404);
+        }
+
+        $mk = $detail->mata_kuliah_efektif;
+        $tahunAkademik = \App\Models\Siakad\TahunAkademik::find($detail->krs->tahun_akademik_id);
+
+        $komponen = \App\Models\Siakad\KomponenPenilaian::with('cpmk')
+            ->whereIn('distribusi_mengajar_id', \App\Models\Siakad\DistribusiMengajar::where('mata_kuliah_id', $mk?->id)
+                ->where('tahun_akademik_id', $detail->krs->tahun_akademik_id)->pluck('id'))
+            ->where('master_kelas_id', $detail->master_kelas_id)
+            ->orderBy('urutan')->orderBy('id')->get();
+
+        if ($komponen->isNotEmpty()) {
+            $skor = \App\Models\Siakad\NilaiKomponenMahasiswa::where('krs_detail_id', $detail->id)
+                ->pluck('nilai_angka', 'komponen_penilaian_id');
+            $indikator = \App\Models\Siakad\RpsMingguan::whereIn('id', $komponen->pluck('rps_mingguan_id'))
+                ->pluck('indikator_penilaian', 'id');
+            $rincian = $komponen->map(fn($k) => [
+                'minggu_ke' => $k->urutan,
+                'kode_cpmk' => $k->cpmk?->kode_cpmk,
+                'indikator' => $indikator[$k->rps_mingguan_id] ?? null,
+                'teknik' => $k->uraian_penilaian,
+                'bobot' => (float) $k->bobot,
+                'nilai' => isset($skor[$k->id]) ? (float) $skor[$k->id] : null,
+            ]);
+        } else {
+            $rps = \App\Models\Siakad\Rps::where('mata_kuliah_id', $mk?->id)
+                ->when($tahunAkademik?->tahun_mulai, fn($q, $tahun) => $q->where('tahun_ajaran', 'like', $tahun . '%'))
+                ->orderByDesc('id')->first();
+            $rincian = $rps
+                ? $rps->mingguan()->with('subCpmk.cpmk')->orderBy('minggu_ke')->get()->map(fn($m) => [
+                    'minggu_ke' => $m->minggu_ke,
+                    'kode_cpmk' => $m->subCpmk?->cpmk?->kode_cpmk,
+                    'indikator' => $m->indikator_penilaian,
+                    'teknik' => $m->teknik_penilaian,
+                    'bobot' => (float) $m->bobot_penilaian,
+                    'nilai' => null,
+                ])
+                : collect();
+        }
+
+        return response()->json(['status' => 'success', 'message' => 'Detail penilaian berhasil diambil.', 'data' => [
+            'kode_mk' => $mk?->kode_mk,
+            'nama_mk' => $mk?->nama,
+            // Sebelum publikasi angka masih sementara dan huruf belum ditampilkan.
+            'final' => (bool) $detail->nilai?->is_final,
+            'nilai_angka' => $detail->nilai?->nilai_akhir === null ? null : (float) $detail->nilai->nilai_akhir,
+            'nilai_huruf' => $detail->nilai?->is_final ? $detail->nilai->nilai_huruf : null,
+            'rincian' => $rincian->values(),
+        ]]);
     }
 
     /**
@@ -1974,6 +2067,7 @@ class PerkuliahanController extends Controller
             $totalBobotMutu += $bobot;
 
             $items[] = [
+                'krs_detail_id' => $n->krs_detail_id,
                 'semester_label' => $krs?->tahunAkademik?->nama ?? 'Semester Reguler',
                 'semester' => $mk?->semester_anjuran,
                 'tahun_akademik_id' => $krs?->tahun_akademik_id,

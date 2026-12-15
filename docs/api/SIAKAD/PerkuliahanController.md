@@ -39,6 +39,7 @@ Kelas, KRS, nilai, transkrip, pertemuan & absensi. Validasi `program_studi_id` m
 | PUT | `/api/v1/siakad/perkuliahan/nilai/{id}` | Perbarui nilai | ✅ |
 | GET | `/api/v1/siakad/perkuliahan/transkrip` | Transkrip mahasiswa | ✅ |
 | GET | `/api/v1/siakad/perkuliahan/transkrip/pdf` | Unduh transkrip mahasiswa (PDF) | ✅ |
+| GET | `/api/v1/siakad/perkuliahan/transkrip/detail/{krsDetailId}` | Rincian indikator penilaian milik mahasiswa | ✅ `siakad.nilai.read` |
 | GET | `/api/v1/siakad/perkuliahan/kelas/{kelasId}/pertemuan` | Daftar pertemuan | ✅ |
 | POST | `/api/v1/siakad/perkuliahan/kelas/{kelasId}/pertemuan` | Tambah pertemuan (Super Admin saja; dipanggil UI LMS) | ✅ `lms.manage-perkuliahan` |
 | GET | `/api/v1/siakad/perkuliahan/pertemuan/{pertemuanId}/absensi` | Daftar absensi | ✅ |
@@ -760,5 +761,68 @@ Menyimpan status setiap mahasiswa yang dikirim; setiap status harus merupakan re
 {
     "status": "success",
     "message": "Data absensi mahasiswa berhasil disimpan."
+}
+```
+
+## [GET] /api/v1/siakad/perkuliahan/transkrip/detail/{krsDetailId}
+
+Rincian indikator penilaian satu mata kuliah milik mahasiswa yang login. Tersedia untuk nilai final, atau mata kuliah aktif pada KRS disetujui/dikunci. Sebelum publikasi `final` = false, `nilai_huruf` = null, dan `nilai_angka` bersifat sementara (boleh null). Kolom mengikuti komponen penilaian kelas; bila belum ada, rencana mingguan RPS (`nilai` = null).
+
+### Request Headers
+
+| Header | Nilai | Wajib |
+|---|---|---|
+| `Authorization` | `Bearer <access_token>` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Path Parameters
+
+| Parameter | Type | Required | Deskripsi |
+|---|---|---|---|
+| `krsDetailId` | integer | ✅ | ID detail KRS milik mahasiswa (`krs_detail_id` dari `GET /transkrip`) |
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "Detail penilaian berhasil diambil.",
+    "data": {
+        "kode_mk": "MIK34203", "nama_mk": "Keamanan Data",
+        "final": false, "nilai_angka": 32, "nilai_huruf": null,
+        "rincian": [
+            { "minggu_ke": 1, "kode_cpmk": "CPMK042", "indikator": "Mampu menjelaskan prinsip CIA", "teknik": "Tes Tulis", "bobot": 40, "nilai": 80 }
+        ]
+    }
+}
+```
+
+### Response Error
+
+**401 Unauthorized**
+```json
+{ "status": "error", "message": "Unauthenticated." }
+```
+**403 Forbidden** (tanpa `siakad.nilai.read`)
+```json
+{ "status": "error", "message": "This action is unauthorized." }
+```
+**404 Not Found** (bukan milik sendiri atau belum tersedia)
+```json
+{ "status": "error", "message": "Nilai mata kuliah tidak ditemukan." }
+```
+
+## Tambahan respons `GET /transkrip`
+
+Item reguler menyertakan `krs_detail_id`. `berlangsung[]` berisi penilaian yang belum dipublikasikan, hanya untuk pemiliknya, dan tidak dihitung ke IPK maupun PDF.
+
+```json
+{
+    "status": "success",
+    "data": {
+        "items": [ { "krs_detail_id": 10, "kode_mk": "MIK34101", "nama_mk": "Basis Data", "sks": 3, "nilai_huruf": "A" } ],
+        "berlangsung": [ { "krs_detail_id": 11, "semester_label": "2026/2027 Ganjil", "kode_mk": "MIK34203", "nama_mk": "Keamanan Data", "sks": 2 } ]
+    }
 }
 ```
