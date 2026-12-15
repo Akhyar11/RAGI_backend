@@ -134,4 +134,14 @@ return Application::configure(basePath: dirname(__DIR__))
                 ], 413);
             }
         });
+
+        // 400 — abort() untuk kegagalan prasyarat/konflik status; samakan dengan envelope error lain.
+        $exceptions->render(function (\Symfony\Component\HttpKernel\Exception\HttpException $e, Request $request) {
+            if ($request->is('api/*') && $e->getStatusCode() === 400) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => $e->getMessage() ?: 'Permintaan tidak dapat diproses.',
+                ], 400);
+            }
+        });
     })->create();

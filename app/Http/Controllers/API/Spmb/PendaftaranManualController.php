@@ -138,13 +138,29 @@ class PendaftaranManualController extends Controller
             $request->file('bukti_transfer'),
             (int) $request->user()->id,
             $request,
+            (float) $request->input('nominal'),
         );
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Bukti transfer berhasil ditambahkan.',
+            'message' => 'Bukti transfer diterima dan pembayaran tercatat di SIKEU.',
             'data' => $proof,
         ], 201);
+    }
+
+    /** Menerima bukti lama yang masih menunggu verifikasi dengan nominalnya, lalu mencatatnya di SIKEU. */
+    public function terimaProof(\App\Http\Requests\Spmb\TerimaBuktiTransferRequest $request, int $id, int $proofId, \App\Services\Spmb\SpmbPembayaranManualService $payments): JsonResponse
+    {
+        $pendaftaran = PendaftaranCalonMhs::findOrFail($id);
+        $proof = $pendaftaran->buktiPembayaranManual()->findOrFail($proofId);
+
+        $result = $payments->terima($pendaftaran, $proof, (float) $request->input('nominal'), (int) $request->user()->id, $request);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Bukti transfer diterima dan pembayaran tercatat di SIKEU.',
+            'data' => $result,
+        ]);
     }
 
     public function downloadProof(Request $request, int $id, int $proofId)

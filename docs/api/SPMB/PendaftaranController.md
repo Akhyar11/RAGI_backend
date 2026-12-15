@@ -196,9 +196,10 @@ Menangani data pendaftaran calon mahasiswa untuk sisi admin/panitia SPMB dan cal
             { "id": 12, "user_id": 32, "nama": "Mitra Sekolah", "urutan": 0 }
         ],
         "bukti_pembayaran_manual": [
-            { "id": 9, "original_name": "bukti-transfer.pdf", "status": "menunggu_verifikasi" }
+            { "id": 9, "original_name": "bukti-transfer.pdf", "nominal": "300000.00", "status": "diterima" }
         ],
         "admin_penginput": { "id": 4, "username": "admin-spmb", "name": "Admin SPMB" },
+        "tagihan_pendaftaran": { "sudah_terbit": false, "total": 300000, "potongan": 150000, "bersih": 150000, "sisa": 150000, "kode_diskon": "HEMAT" },
         "daftar_ulang": {
             "has_tagihan": true,
             "status_daftar_ulang": "menunggu_pembayaran",

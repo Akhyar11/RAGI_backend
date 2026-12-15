@@ -267,7 +267,7 @@ class CalonMahasiswaController extends Controller
                 'calon_mahasiswa_id' => $locked->id,
                 'tipe_referensi' => TagihanMahasiswa::TIPE_SPMB_PENDAFTARAN,
                 'source_system' => 'SPMB',
-                'master_biaya_tipe' => 'spmb_adm',
+                'master_biaya_tipe' => \App\Models\Sikeu\MasterBiaya::TIPE_SPMB_ADM,
                 'requires_approval' => false,
                 'allow_local_va' => true,
                 'keterangan' => 'Pendaftaran SPMB - '.($locked->nama_lengkap ?? 'Calon Mahasiswa'),

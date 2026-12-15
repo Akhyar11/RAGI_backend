@@ -131,12 +131,17 @@ class SpmbPendaftaranManualService
                     $originalName = basename(str_replace('\\', '/', $proof->getClientOriginalName()));
                     $originalName = preg_replace('/[\x00-\x1F\x7F]/u', '', $originalName) ?: 'bukti-transfer';
 
-                    $pendaftaran->buktiPembayaranManual()->create([
+                    $createdProof = $pendaftaran->buktiPembayaranManual()->create([
                         'file_path' => $proofPath,
                         'original_name' => substr($originalName, 0, 255),
+                        'nominal' => $data['nominal_bukti_transfer'] ?? null,
                         'status' => PendaftaranBuktiPembayaran::STATUS_MENUNGGU_VERIFIKASI,
                         'diunggah_oleh' => $adminId,
                     ]);
+                    // Admin SPMB yang menginput bukti sekaligus menerimanya: dicatat sebagai pembayaran di SIKEU.
+                    if (! empty($data['nominal_bukti_transfer'])) {
+                        app(SpmbPembayaranManualService::class)->terima($pendaftaran, $createdProof, (float) $data['nominal_bukti_transfer'], $adminId, $request);
+                    }
                 }
 
                 try {
@@ -191,19 +196,27 @@ class SpmbPendaftaranManualService
     }
 
     /** Menambahkan bukti transfer (privat) pada pendaftaran yang sudah ada. */
-    public function addProof(PendaftaranCalonMhs $pendaftaran, \Illuminate\Http\UploadedFile $file, int $adminId, Request $request): PendaftaranBuktiPembayaran
+    public function addProof(PendaftaranCalonMhs $pendaftaran, \Illuminate\Http\UploadedFile $file, int $adminId, Request $request, ?float $nominal = null): PendaftaranBuktiPembayaran
     {
         $path = $this->fileStorage->store($file, 'spmb/bukti_transfer_manual', null, true);
         $originalName = basename(str_replace('\\', '/', $file->getClientOriginalName()));
         $originalName = preg_replace('/[\x00-\x1F\x7F]/u', '', $originalName) ?: 'bukti-transfer';
 
         try {
-            $proof = $pendaftaran->buktiPembayaranManual()->create([
-                'file_path' => $path,
-                'original_name' => substr($originalName, 0, 255),
-                'status' => PendaftaranBuktiPembayaran::STATUS_MENUNGGU_VERIFIKASI,
-                'diunggah_oleh' => $adminId,
-            ]);
+            $proof = DB::transaction(function () use ($pendaftaran, $path, $originalName, $nominal, $adminId, $request): PendaftaranBuktiPembayaran {
+                $created = $pendaftaran->buktiPembayaranManual()->create([
+                    'file_path' => $path,
+                    'original_name' => substr($originalName, 0, 255),
+                    'nominal' => $nominal,
+                    'status' => PendaftaranBuktiPembayaran::STATUS_MENUNGGU_VERIFIKASI,
+                    'diunggah_oleh' => $adminId,
+                ]);
+
+                // Diinput admin SPMB: langsung diterima dan dicatat sebagai pembayaran di SIKEU.
+                return $nominal !== null
+                    ? app(SpmbPembayaranManualService::class)->terima($pendaftaran, $created, $nominal, $adminId, $request)
+                    : $created;
+            });
         } catch (Throwable $exception) {
             $this->fileStorage->delete($path, null, true);
             throw $exception;
@@ -215,7 +228,7 @@ class SpmbPendaftaranManualService
                 action: 'bukti_transfer_ditambahkan',
                 tableName: $proof->getTable(),
                 recordId: $proof->id,
-                newValues: ['pendaftaran_id' => $pendaftaran->id, 'file_name' => $proof->original_name],
+                newValues: ['pendaftaran_id' => $pendaftaran->id, 'file_name' => $proof->original_name, 'nominal' => $nominal],
                 request: $request,
             );
         } catch (Throwable $exception) {

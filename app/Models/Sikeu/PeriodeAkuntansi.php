@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class PeriodeAkuntansi extends Model
 {
+    public const STATUS_DITUTUP = 'ditutup';
+
     use HasFactory;
 
     protected $table = 'sikeu_periode_akuntansi';

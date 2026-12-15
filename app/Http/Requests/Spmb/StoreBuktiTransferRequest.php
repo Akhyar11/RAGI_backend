@@ -15,6 +15,7 @@ class StoreBuktiTransferRequest extends FormRequest
     {
         return [
             'bukti_transfer' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:10240'],
+            'nominal' => ['required', 'numeric', 'min:1', 'max:9999999999'],
         ];
     }
 }

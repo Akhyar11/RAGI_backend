@@ -125,6 +125,7 @@ class StorePendaftaranManualRequest extends FormRequest
             ],
             'kode_diskon' => ['nullable', 'string', 'max:50'],
             'bukti_transfer' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:10240'],
+            'nominal_bukti_transfer' => ['nullable', 'required_with:bukti_transfer', 'numeric', 'min:1', 'max:9999999999'],
         ];
     }
 

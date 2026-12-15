@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Pembayaran extends Model
 {
+    public const STATUS_SUCCESS = 'success';
+
     use HasFactory;
 
     protected $table = 'sikeu_pembayaran';

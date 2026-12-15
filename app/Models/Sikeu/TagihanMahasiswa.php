@@ -11,6 +11,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class TagihanMahasiswa extends Model
 {
+    public const STATUS_LUNAS = 'lunas';
+
+    public const STATUS_SEBAGIAN = 'sebagian';
+
     use HasFactory;
 
     /** Tipe referensi tagihan biaya daftar ulang SPMB. */

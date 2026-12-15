@@ -81,7 +81,8 @@ class PendaftaranController extends Controller
         if ($request->user()?->hasPermission('spmb.manage')) {
             $relations = array_merge($relations, [
                 'pihakKetiga:id,pendaftaran_id,user_id,nama,urutan',
-                'buktiPembayaranManual:id,pendaftaran_id,original_name,status,diunggah_oleh,diverifikasi_oleh,diverifikasi_at,catatan_verifikasi,created_at',
+                'buktiPembayaranManual:id,pendaftaran_id,original_name,nominal,status,diunggah_oleh,diverifikasi_oleh,diverifikasi_at,pembayaran_id,catatan_verifikasi,created_at',
+                'buktiPembayaranManual.pengunggah:id,username,name',
                 'adminPenginput:id,username,name',
             ]);
         }
@@ -102,6 +103,10 @@ class PendaftaranController extends Controller
             'message' => 'Detail pendaftaran berhasil diambil',
             'data' => array_merge($pendaftaran->toArray(), [
                 'daftar_ulang' => $daftarUlang,
+                // Nominal yang harus pas saat admin SPMB menginput bukti transfer (sudah dikurangi potongan/kode diskon).
+                'tagihan_pendaftaran' => $request->user()?->hasPermission('spmb.manage')
+                    ? app(\App\Services\Spmb\SpmbPembayaranManualService::class)->ringkasan($pendaftaran)
+                    : null,
             ])
         ]);
     }

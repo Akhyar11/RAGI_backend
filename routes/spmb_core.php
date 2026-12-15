@@ -145,6 +145,8 @@ Route::middleware('can:spmb.manage')->post('pendaftaran/import/preview', [Pendaf
 Route::middleware('can:spmb.manage')->post('pendaftaran/import', [PendaftaranImportController::class, 'import']);
 Route::middleware('can:spmb.manage')->post('pendaftaran/{id}/bukti-transfer', [PendaftaranManualController::class, 'storeProof'])
     ->whereNumber('id');
+Route::middleware('can:spmb.manage')->post('pendaftaran/{id}/bukti-transfer/{proofId}/terima', [PendaftaranManualController::class, 'terimaProof'])
+    ->whereNumber(['id', 'proofId']);
 Route::middleware('can:spmb.manage')->get('pendaftaran/{id}/bukti-transfer/{proofId}', [PendaftaranManualController::class, 'downloadProof'])
     ->whereNumber(['id', 'proofId']);
 

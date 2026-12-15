@@ -13,6 +13,7 @@ Admin SPMB mencatat pendaftaran dari formulir kertas. Akun calon dibuat otomatis
 | POST | `/api/spmb/pendaftaran/manual/third-parties` | Membuat akun dengan role pihak ketiga yang dikonfigurasi | Bearer Token (`spmb.manage`) |
 | POST | `/api/spmb/pendaftaran/manual` | Membuat akun calon dan pendaftaran manual beserta lampiran opsional | Bearer Token (`spmb.manage`) |
 | POST | `/api/spmb/pendaftaran/{id}/bukti-transfer` | Menambah bukti transfer privat pada pendaftaran yang sudah ada | Bearer Token (`spmb.manage`) |
+| POST | `/api/spmb/pendaftaran/{id}/bukti-transfer/{proofId}/terima` | Menerima bukti lama yang masih `menunggu_verifikasi` dengan nominalnya | Bearer Token (`spmb.manage`) |
 | GET | `/api/spmb/pendaftaran/{id}/bukti-transfer/{proofId}` | Mengunduh bukti transfer privat | Bearer Token (`spmb.manage`) |
 
 ## Headers
@@ -166,10 +167,11 @@ Membuat akun role `calon_mhs` serta pendaftaran dengan status `submitted`, sumbe
 | `pihak_ketiga_user_ids[]` | integer[] | Tidak | Maksimal 20 ID akun aktif dengan role pihak ketiga terkonfigurasi |
 | `kode_diskon` | string/null | Tidak | Maksimal 50 karakter; diklaim saat disimpan |
 | `bukti_transfer` | file | Tidak | PDF/JPG/PNG maksimal 10 MB; disimpan privat |
+| `nominal_bukti_transfer` | numeric | Wajib bila `bukti_transfer` dikirim | Nominal pada bukti, minimal 1 |
 
 `kode_diskon` (2026-12-02): kuota diklaim langsung dan dicatat di audit log; respons memuat `pendaftaran.kode_diskon_usage`. Potongan diterapkan saat tagihan pendaftaran/daftar ulang diterbitkan. Kode tidak valid menghasilkan 422 `errors.kode_diskon` dan tidak ada akun maupun pendaftaran yang tersimpan.
 
-Password akun sementara dibuat acak. Nilai plaintext hanya dikembalikan pada respons pembuatan ini; database hanya menyimpan hash dan password tidak dicatat pada audit log. Bukti transfer berstatus `menunggu_verifikasi`; unggahan tidak membuat tagihan ataupun menandai pembayaran lunas.
+Password akun sementara dibuat acak. Nilai plaintext hanya dikembalikan pada respons pembuatan ini; database hanya menyimpan hash dan password tidak dicatat pada audit log. Bukti transfer yang dikirim bersama `nominal_bukti_transfer` langsung berstatus `diterima` (2026-12-16): tagihan pendaftaran diterbitkan bila belum ada, lalu pembayaran dicatat di SIKEU (lihat bagian bukti transfer di bawah).
 
 ~~~json
 {
@@ -201,7 +203,7 @@ Password akun sementara dibuat acak. Nilai plaintext hanya dikembalikan pada res
       "no_pendaftaran": "REG-20261106-A7B8C9",
       "nama_lengkap": "Calon Mahasiswa",
       "status": "submitted",
-      "status_pembayaran": "belum_bayar",
+      "status_pembayaran": "lunas",
       "sumber_pendaftaran": "manual",
       "used_referral_code": "REF-BUDI25",
       "referrer_user_id": 25,
@@ -210,7 +212,7 @@ Password akun sementara dibuat acak. Nilai plaintext hanya dikembalikan pada res
         { "id": 13, "user_id": 38, "nama": "Komunitas B", "urutan": 1 }
       ],
       "bukti_pembayaran_manual": [
-        { "id": 9, "original_name": "bukti-transfer.pdf", "status": "menunggu_verifikasi" }
+        { "id": 9, "original_name": "bukti-transfer.pdf", "nominal": "300000.00", "status": "diterima", "diunggah_oleh": 1, "pembayaran_id": 77 }
       ]
     },
     "akun": {
@@ -262,7 +264,10 @@ Contoh envelope error API:
 
 ## [POST] `/api/spmb/pendaftaran/{id}/bukti-transfer`
 
-> Menambahkan bukti transfer privat. Status awal `menunggu_verifikasi`; tidak mengubah status pembayaran. Diperbarui: 2026-11-26.
+> Menambahkan bukti transfer privat beserta nominalnya. Diperbarui: 2026-12-16.
+>
+> Karena diinput admin SPMB, bukti langsung `diterima` dan dicatat sebagai pembayaran pendaftaran di SIKEU, dengan jejak yang sama seperti pembayaran mandiri:
+> tagihan pendaftaran diterbitkan bila belum ada, `sikeu_pembayaran` dibuat (channel `LOKET_TRANSFER`, `catatan` memuat "Input manual admin SPMB oleh {nama admin}", `diverifikasi_oleh` = admin), jurnal kas/piutang dibuat, lalu `status_pembayaran` pendaftaran menjadi `lunas` . **Nominal harus sama persis** dengan sisa tagihan setelah potongan (termasuk potongan kode diskon); nominal kurang atau lebih ditolak (422 `errors.nominal`, memuat nominal yang benar) dan tidak ada data yang tersimpan, termasuk saat dikirim bersama `POST /api/spmb/pendaftaran/manual`. Nominal yang harus dibayar tersedia di `data.tagihan_pendaftaran` pada `GET /api/spmb/pendaftaran/{id}`. Penginput tersimpan di `diunggah_oleh`.
 
 ### Headers
 
@@ -277,18 +282,23 @@ Contoh envelope error API:
 | Field | Tipe | Wajib | Keterangan |
 |---|---|---|---|
 | `bukti_transfer` | file | ✅ | jpg, jpeg, png, atau pdf; maksimal 10 MB |
+| `nominal` | numeric | ✅ | Nominal pada bukti transfer, minimal 1 |
 
 ### Response 201
 
 ~~~json
 {
   "status": "success",
-  "message": "Bukti transfer berhasil ditambahkan.",
+  "message": "Bukti transfer diterima dan pembayaran tercatat di SIKEU.",
   "data": {
     "pendaftaran_id": 1,
     "original_name": "bukti.pdf",
-    "status": "menunggu_verifikasi",
+    "nominal": "300000.00",
+    "status": "diterima",
     "diunggah_oleh": 1,
+    "diverifikasi_oleh": 1,
+    "diverifikasi_at": "2026-12-16T04:30:00.000000Z",
+    "pembayaran_id": 77,
     "updated_at": "2026-11-26T04:30:00.000000Z",
     "created_at": "2026-11-26T04:30:00.000000Z",
     "id": 1
@@ -328,16 +338,101 @@ Contoh envelope error API:
 ~~~json
 {
   "status": "error",
-  "message": "The bukti transfer field is required.",
+  "message": "The nominal field is required.",
   "errors": {
-    "bukti_transfer": [
-      "The bukti transfer field is required."
+    "nominal": [
+      "The nominal field is required."
     ]
   }
 }
 ~~~
 
-Unggahan dicatat di audit log (`SPMB` / `bukti_transfer_ditambahkan`).
+Unggahan dicatat di audit log (`SPMB` / `bukti_transfer_ditambahkan` dan `bukti_transfer_diterima`).
+
+## [POST] `/api/spmb/pendaftaran/{id}/bukti-transfer/{proofId}/terima`
+
+> Menerima bukti lama yang masih `menunggu_verifikasi` (belum punya nominal). Efeknya sama dengan unggah bukti: tagihan, pembayaran SIKEU, jurnal, dan status pembayaran pendaftaran. Ditambahkan: 2026-12-16.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+| `Content-Type` | `application/json` | ✅ |
+
+### Request Body
+
+| Field | Tipe | Wajib | Keterangan |
+|---|---|---|---|
+| `nominal` | numeric | ✅ | Nominal pada bukti transfer, minimal 1 |
+
+### Response 200
+
+~~~json
+{
+  "status": "success",
+  "message": "Bukti transfer diterima dan pembayaran tercatat di SIKEU.",
+  "data": {
+    "id": 9,
+    "pendaftaran_id": 1,
+    "original_name": "bukti.pdf",
+    "nominal": "300000.00",
+    "status": "diterima",
+    "diunggah_oleh": 1,
+    "diverifikasi_oleh": 1,
+    "pembayaran_id": 77
+  }
+}
+~~~
+
+### Response 401
+
+~~~json
+{ "status": "error", "message": "Token tidak valid atau sesi telah berakhir." }
+~~~
+
+### Response 403
+
+~~~json
+{ "status": "error", "message": "Unauthorized access. Menu ini belum diaktifkan untuk role Anda di database." }
+~~~
+
+### Response 404
+
+~~~json
+{ "status": "error", "message": "PendaftaranBuktiPembayaran tidak ditemukan." }
+~~~
+
+### Response 422
+
+~~~json
+{
+  "status": "error",
+  "message": "Nominal (Rp 100.000) tidak sesuai tagihan pendaftaran. Nominal harus Rp 150.000 (sudah termasuk potongan kode diskon bila ada).",
+  "errors": { "nominal": ["Nominal (Rp 100.000) tidak sesuai tagihan pendaftaran. Nominal harus Rp 150.000 (sudah termasuk potongan kode diskon bila ada)."] }
+}
+~~~
+
+Nominal yang lebih besar ditolak dengan pesan yang sama, misalnya:
+
+~~~json
+{
+  "status": "error",
+  "message": "Nominal (Rp 999.999) tidak sesuai tagihan pendaftaran. Nominal harus Rp 150.000 (sudah termasuk potongan kode diskon bila ada).",
+  "errors": { "nominal": ["Nominal (Rp 999.999) tidak sesuai tagihan pendaftaran. Nominal harus Rp 150.000 (sudah termasuk potongan kode diskon bila ada)."] }
+}
+~~~
+
+Nominal harus sama persis dengan sisa tagihan. Bukti yang sudah `diterima` tidak dapat diterima lagi.
+
+### Response 400
+
+Prasyarat gagal: tagihan sudah lunas, bukti sudah diterima, periode akuntansi atau unit kas sudah ditutup, atau bukti bukan milik pendaftaran ini.
+
+~~~json
+{ "status": "error", "message": "Tagihan pendaftaran sudah lunas." }
+~~~
 
 ## Pemilihan gelombang berbasis jalur (diperbarui 2026-11-26)
 

@@ -7,6 +7,9 @@ use Illuminate\Database\Eloquent\Model;
 
 class MasterBiaya extends Model
 {
+    /** Tipe master biaya untuk beban pendaftaran SPMB. */
+    public const TIPE_SPMB_ADM = 'spmb_adm';
+
     use HasFactory;
 
     protected $table = 'sikeu_master_biaya';
