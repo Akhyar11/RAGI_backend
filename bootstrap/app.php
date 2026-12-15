@@ -25,6 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::middleware(['auth:api', \App\Http\Middleware\EnsurePassportTokenIsFresh::class])->prefix('api/v1/lms')->group(base_path('routes/lms.php'));
         },
     )
+    ->withBroadcasting(__DIR__.'/../routes/channels.php', ['prefix' => 'api/v1', 'middleware' => ['api', 'auth:api']])
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
 

@@ -35,6 +35,8 @@ class PermissionSeeder extends Seeder
 
             ['name' => 'Monitor Sesi Perangkat', 'slug' => 'iam.sessions.read', 'module' => 'iam', 'action' => 'read', 'description' => 'Memantau sesi login & perangkat aktif'],
             ['name' => 'Force Logout Sesi', 'slug' => 'iam.sessions.delete', 'module' => 'iam', 'action' => 'delete', 'description' => 'Memutus secara paksa sesi perangkat terhubung'],
+            ['name' => 'Lihat Pusat Pengaduan', 'slug' => 'iam.helpdesk.read', 'module' => 'iam', 'action' => 'read', 'description' => 'Melihat seluruh percakapan pengaduan pengguna'],
+            ['name' => 'Balas Pengaduan', 'slug' => 'iam.helpdesk.manage', 'module' => 'iam', 'action' => 'update', 'description' => 'Membalas percakapan pengaduan sebagai Unit TI'],
             ['name' => 'Lihat Audit Logs', 'slug' => 'iam.audit_logs.read', 'module' => 'iam', 'action' => 'read', 'description' => 'Melihat log rekam jejak aktivitas sistem'],
             ['name' => 'Lihat Pengaturan API', 'slug' => 'iam.api_integration.read', 'module' => 'iam', 'action' => 'read', 'description' => 'Melihat daftar dan status integrasi API eksternal'],
             ['name' => 'Kelola Pengaturan API', 'slug' => 'iam.api_integration.manage', 'module' => 'iam', 'action' => 'update', 'description' => 'Mengubah URL/token serta menguji dan menjalankan sinkronisasi API integrasi'],
@@ -394,7 +396,8 @@ class PermissionSeeder extends Seeder
             }
         }
         if ($adminRole) {
-            foreach ($allPermissions as $p) {
+            // Pusat Pengaduan hanya untuk superadmin dan role yang ditentukan lewat halaman IAM.
+            foreach ($allPermissions->reject(fn ($p) => str_starts_with($p->slug, 'iam.helpdesk.')) as $p) {
                 RolePermission::firstOrCreate(['role_id' => $adminRole->id, 'permission_id' => $p->id]);
             }
         }

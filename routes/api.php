@@ -219,6 +219,18 @@ Route::middleware('signed')->prefix('simpeg')->group(function () {
         ->name('simpeg.cuti.file');
 });
 
+// Chat pengaduan ke Unit TI (izin petugas dicek di controller).
+Route::middleware('auth:api')->prefix('v1/helpdesk')->group(function () {
+    Route::controller(App\Http\Controllers\API\Helpdesk\HelpdeskController::class)->group(function () {
+        Route::get('saya/ringkasan', 'ringkasan');
+        Route::get('saya', 'percakapanSaya');
+        Route::post('saya/pesan', 'kirimSaya')->middleware('throttle:30,1');
+        Route::get('percakapan', 'index');
+        Route::get('percakapan/{id}', 'show')->whereNumber('id');
+        Route::post('percakapan/{id}/pesan', 'balas')->whereNumber('id')->middleware('throttle:60,1');
+    });
+});
+
 // Endpoint stream generik untuk berkas privat (Signed URL, tanpa auth:api).
 Route::middleware('signed:relative')->get('files/view', [App\Http\Controllers\FileStreamController::class, 'show'])
     ->name('files.view');

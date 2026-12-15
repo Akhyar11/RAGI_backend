@@ -48,6 +48,16 @@ return [
         ]
     ],
     [
+        'name' => 'LAYANAN BANTUAN',
+        'url' => '#layanan_bantuan',
+        'icon' => 'FaBell',
+        'module' => 'sso',
+        'order_index' => 7,
+        'children' => [
+            ['name' => 'Pusat Pengaduan', 'url' => '/admin/helpdesk', 'icon' => 'FaBell', 'module' => 'sso', 'permission_slug' => 'iam.helpdesk.read', 'order_index' => 1],
+        ]
+    ],
+    [
         'name' => 'DATA REFERENSI',
         'url' => '#referensi_section',
         'icon' => 'FaDatabase',

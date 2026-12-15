@@ -62,3 +62,5 @@ Schedule::command('lms:reminder-presensi-pengajaran')->dailyAt('08:00')->without
 Schedule::call(function () {
     app(\App\Services\Simpeg\PresensiBundleService::class)->autoSyncBundlesFromRealtime();
 })->dailyAt('00:05')->name('simpeg-auto-bundle-presensi')->withoutOverlapping();
+
+Schedule::command('helpdesk:bersihkan-lampiran')->hourly()->withoutOverlapping();
