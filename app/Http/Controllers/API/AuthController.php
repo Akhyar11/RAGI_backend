@@ -40,17 +40,8 @@ class AuthController extends Controller
     protected function resolveEmployee($user): ?Pegawai
     {
         $relations = ['officeLocation', 'shiftTemplate'];
-        $employee = Pegawai::with($relations)->where('user_id', $user->id)->first();
 
-        if (!$employee && !empty($user->email)) {
-            $employee = Pegawai::with($relations)->where('email', $user->email)->first();
-            if ($employee) {
-                $employee->update(['user_id' => $user->id]);
-                $employee->load($relations);
-            }
-        }
-
-        return $employee;
+        return Pegawai::with($relations)->where('user_id', $user->id)->first();
     }
 
     /**
