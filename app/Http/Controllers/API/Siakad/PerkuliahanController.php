@@ -1874,9 +1874,11 @@ class PerkuliahanController extends Controller
             ->whereDoesntHave('nilai', fn($q) => $q->where('is_final', true))
             ->where(fn($q) => $q->whereHas('krs.tahunAkademik', fn($t) => $t->where('is_active', true))
                 ->orWhereIn('id', \App\Models\Siakad\NilaiKomponenMahasiswa::select('krs_detail_id')))
+            ->withExists(['nilaiKomponens as ada_nilai'])
             ->get()
             ->map(fn($d) => [
                 'krs_detail_id' => $d->id,
+                'ada_nilai' => (bool) $d->ada_nilai,
                 'semester_label' => $d->krs->tahunAkademik?->nama,
                 'kode_mk' => $d->mata_kuliah_efektif?->kode_mk,
                 'nama_mk' => $d->mata_kuliah_efektif?->nama,

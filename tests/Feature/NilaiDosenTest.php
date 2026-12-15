@@ -163,7 +163,8 @@ class NilaiDosenTest extends TestCase
             ->assertJsonPath('data.rincian.0.nilai', 80);
         $this->getJson('/api/v1/siakad/perkuliahan/transkrip')->assertOk()
             ->assertJsonCount(0, 'data.items')
-            ->assertJsonPath('data.berlangsung.0.krs_detail_id', $this->peserta->id);
+            ->assertJsonPath('data.berlangsung.0.krs_detail_id', $this->peserta->id)
+            ->assertJsonPath('data.berlangsung.0.ada_nilai', true);
 
         NilaiMahasiswa::where('krs_detail_id', $this->peserta->id)->update(['is_final' => true]);
         $this->getJson($alamat)->assertOk()

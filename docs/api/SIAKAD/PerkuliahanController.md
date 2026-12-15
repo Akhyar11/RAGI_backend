@@ -815,14 +815,14 @@ Rincian indikator penilaian satu mata kuliah milik mahasiswa yang login. Tersedi
 
 ## Tambahan respons `GET /transkrip`
 
-Item reguler menyertakan `krs_detail_id`. `berlangsung[]` berisi penilaian yang belum dipublikasikan, hanya untuk pemiliknya, dan tidak dihitung ke IPK maupun PDF.
+Item reguler menyertakan `krs_detail_id`. `berlangsung[]` berisi penilaian yang belum dipublikasikan, hanya untuk pemiliknya, dan tidak dihitung ke IPK maupun PDF. `ada_nilai` = dosen sudah menyimpan minimal satu nilai komponen.
 
 ```json
 {
     "status": "success",
     "data": {
         "items": [ { "krs_detail_id": 10, "kode_mk": "MIK34101", "nama_mk": "Basis Data", "sks": 3, "nilai_huruf": "A" } ],
-        "berlangsung": [ { "krs_detail_id": 11, "semester_label": "2026/2027 Ganjil", "kode_mk": "MIK34203", "nama_mk": "Keamanan Data", "sks": 2 } ]
+        "berlangsung": [ { "krs_detail_id": 11, "ada_nilai": true, "semester_label": "2026/2027 Ganjil", "kode_mk": "MIK34203", "nama_mk": "Keamanan Data", "sks": 2 } ]
     }
 }
 ```
