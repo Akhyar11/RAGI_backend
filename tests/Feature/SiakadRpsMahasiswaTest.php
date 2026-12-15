@@ -51,8 +51,8 @@ class SiakadRpsMahasiswaTest extends TestCase
         $this->mkDenganRps = $mk('IF101', 'Algoritma');
         $this->mkTanpaRps = $mk('IF102', 'Basis Data');
         $this->mkMilikLain = $mk('IF103', 'Jaringan');
-        $this->ta1 = TahunAkademik::create(['kode' => '20231', 'nama' => '2023/2024 Ganjil', 'semester' => 'ganjil', 'tahun_mulai' => 2023, 'tahun_selesai' => 2024, 'is_aktif' => false]);
-        $this->ta2 = TahunAkademik::create(['kode' => '20232', 'nama' => '2023/2024 Genap', 'semester' => 'genap', 'tahun_mulai' => 2023, 'tahun_selesai' => 2024, 'is_aktif' => true]);
+        $this->ta1 = TahunAkademik::create(['kode' => '20231', 'nama' => '2023/2024 Ganjil', 'semester' => 'ganjil', 'tahun_mulai' => 2023, 'tahun_selesai' => 2024, 'is_active' => false]);
+        $this->ta2 = TahunAkademik::create(['kode' => '20232', 'nama' => '2023/2024 Genap', 'semester' => 'genap', 'tahun_mulai' => 2023, 'tahun_selesai' => 2024, 'is_active' => true]);
 
         $role = Role::firstOrCreate(['slug' => 'mahasiswa'], ['name' => 'Mahasiswa', 'is_active' => true]);
         $izin = Permission::firstOrCreate(['slug' => 'siakad.krs.read'], ['name' => 'siakad.krs.read', 'module' => 'siakad', 'action' => 'read']);
@@ -94,15 +94,11 @@ class SiakadRpsMahasiswaTest extends TestCase
     {
         $response = $this->actingAs($this->userA, 'api')->getJson('/api/v1/siakad/perkuliahan/rps-saya')->assertOk();
 
-        $kode = collect($response->json('data'))->pluck('mata_kuliah.kode_mk')->all();
-        $this->assertEqualsCanonicalizing(['IF101', 'IF102'], $kode);
-        $this->assertNotContains('IF103', $kode, 'mata kuliah mahasiswa lain tidak boleh tampil');
-        $this->assertSame(2, $response->json('meta.total'));
-
-        $byKode = collect($response->json('data'))->keyBy('mata_kuliah.kode_mk');
-        $this->assertSame('RPS-IF101', $byKode['IF101']['rps']['kode_rps']);
-        $this->assertNull($byKode['IF102']['rps']);
-        // Semester terbaru lebih dulu.
+        // Hanya KRS semester aktif.
+        $this->assertSame(['IF102'], collect($response->json('data'))->pluck('mata_kuliah.kode_mk')->all());
+        $this->assertSame(1, $response->json('meta.total'));
+        $this->assertNull($response->json('data.0.rps'));
+        $this->assertSame('TRPL', $response->json('data.0.program_studi_nama'));
         $this->assertSame($this->ta2->id, $response->json('data.0.tahun_akademik_id'));
     }
 
@@ -110,6 +106,7 @@ class SiakadRpsMahasiswaTest extends TestCase
     {
         $semester = $this->actingAs($this->userA, 'api')->getJson('/api/v1/siakad/perkuliahan/rps-saya?tahun_akademik_id='.$this->ta1->id)->assertOk();
         $this->assertSame(['IF101'], collect($semester->json('data'))->pluck('mata_kuliah.kode_mk')->all());
+        $this->assertSame('RPS-IF101', $semester->json('data.0.rps.kode_rps'));
 
         $cari = $this->actingAs($this->userA, 'api')->getJson('/api/v1/siakad/perkuliahan/rps-saya?search=basis')->assertOk();
         $this->assertSame(['IF102'], collect($cari->json('data'))->pluck('mata_kuliah.kode_mk')->all());
@@ -117,6 +114,9 @@ class SiakadRpsMahasiswaTest extends TestCase
 
     public function test_status_and_sort_filters_work(): void
     {
+        $krs = Krs::where('tahun_akademik_id', $this->ta2->id)->firstOrFail();
+        KrsDetail::create(['krs_id' => $krs->id, 'mata_kuliah_id' => $this->mkDenganRps->id, 'status' => 'aktif']);
+
         $tersedia = $this->actingAs($this->userA, 'api')->getJson('/api/v1/siakad/perkuliahan/rps-saya?status_rps=tersedia')->assertOk();
         $this->assertSame(['IF101'], collect($tersedia->json('data'))->pluck('mata_kuliah.kode_mk')->all());
 
@@ -134,16 +134,20 @@ class SiakadRpsMahasiswaTest extends TestCase
         $this->actingAs($this->userA, 'api')->putJson('/api/v1/siakad/perkuliahan/rps-saya/'.$this->mkDenganRps->id, [])->assertStatus(405);
     }
 
-    public function test_detail_is_denied_for_course_not_in_own_krs_or_without_approved_rps(): void
+    public function test_detail_is_denied_for_course_not_in_own_krs(): void
     {
         // Mata kuliah milik mahasiswa B.
         $this->actingAs($this->userA, 'api')->getJson('/api/v1/siakad/perkuliahan/rps-saya/'.$this->mkMilikLain->id)->assertNotFound();
-        // Ada di KRS tetapi belum ada RPS disetujui.
-        $this->actingAs($this->userA, 'api')->getJson('/api/v1/siakad/perkuliahan/rps-saya/'.$this->mkTanpaRps->id)->assertNotFound();
-        // RPS berstatus draft tidak tampil.
-        $draft = Rps::where('mata_kuliah_id', $this->mkDenganRps->id)->first();
-        $draft->update(['status' => 'draft']);
-        $this->actingAs($this->userA, 'api')->getJson('/api/v1/siakad/perkuliahan/rps-saya/'.$this->mkDenganRps->id)->assertNotFound();
+    }
+
+    public function test_detail_opens_even_when_rps_is_missing_or_draft(): void
+    {
+        $this->actingAs($this->userA, 'api')->getJson('/api/v1/siakad/perkuliahan/rps-saya/'.$this->mkTanpaRps->id)
+            ->assertOk()->assertJsonPath('data.mata_kuliah.kode_mk', 'IF102')->assertJsonPath('data.rps', null)->assertJsonPath('data.mingguan', []);
+
+        Rps::where('mata_kuliah_id', $this->mkDenganRps->id)->first()->update(['status' => 'draft']);
+        $this->actingAs($this->userA, 'api')->getJson('/api/v1/siakad/perkuliahan/rps-saya/'.$this->mkDenganRps->id)
+            ->assertOk()->assertJsonPath('data.rps.status', 'draft');
     }
 
     public function test_user_without_student_record_gets_not_found(): void

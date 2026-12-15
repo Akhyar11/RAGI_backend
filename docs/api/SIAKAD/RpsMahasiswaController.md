@@ -26,7 +26,7 @@ Izin yang dibutuhkan: `siakad.krs.read` (dimiliki peran mahasiswa).
 
 | Parameter | Tipe | Wajib | Keterangan |
 |---|---|---|---|
-| `tahun_akademik_id` | integer | Tidak | Filter semester (harus ada di `siakad_tahun_akademik`) |
+| `tahun_akademik_id` | integer | Tidak | Periode (harus ada di `siakad_tahun_akademik`); default semester aktif. Hanya baris KRS berstatus aktif |
 | `search` | string (maks 150) | Tidak | Cari nama/kode mata kuliah |
 | `kurikulum` | string (maks 100) | Tidak | Cari kode/nama kurikulum |
 | `dosen` | string (maks 150) | Tidak | Cari nama dosen koordinator/pengembang RPS |
@@ -77,6 +77,8 @@ Satu baris per kombinasi semester + mata kuliah, semester terbaru lebih dulu.
 { "message": "The status rps field must be one of: tersedia, belum.", "errors": { "status_rps": ["The selected status rps is invalid."] } }
 ```
 
+Setiap baris juga memuat `program_studi_nama` (string|null) dan `dosen` (array nama dosen pengampu rombel dari distribusi mengajar).
+
 ## [GET] /api/v1/siakad/perkuliahan/rps-saya/{mataKuliahId}
 
 ### Path Parameters
@@ -85,7 +87,7 @@ Satu baris per kombinasi semester + mata kuliah, semester terbaru lebih dulu.
 |---|---|---|
 | `mataKuliahId` | integer | ID mata kuliah yang tercatat pada KRS mahasiswa |
 
-Detail RPS disetujui terbaru untuk mata kuliah yang ada di KRS mahasiswa: identitas mata kuliah, deskripsi, bahan kajian, mata kuliah syarat, pustaka, daftar CPMK, dan rencana mingguan (urut `minggu_ke`: kemampuan akhir, bahan kajian, topik/sub topik, metode, estimasi waktu, pengalaman belajar, penugasan, indikator, teknik, bobot).
+Detail RPS untuk mata kuliah yang ada di KRS mahasiswa: RPS disetujui terbaru, jika belum ada RPS terbaru apa pun statusnya (`rps.status`). Bila RPS belum disusun, `rps` = null dan `mingguan` kosong. 404 hanya bila mata kuliah tidak ada di KRS. Isi: identitas mata kuliah, deskripsi, bahan kajian, mata kuliah syarat, pustaka, daftar CPMK, dan rencana mingguan (urut `minggu_ke`).
 
 ### Response Sukses (200 OK)
 

@@ -1191,6 +1191,8 @@ class PerkuliahanController extends Controller
             ->orderByDesc('tahun_berlaku')->first()
             ?? $kurikulumQuery->orderByDesc('tahun_berlaku')->first();
 
+        $this->lengkapiKrsTanpaKelas($krs);
+
         return response()->json([
             'status' => 'success',
             'data' => [
@@ -1211,6 +1213,26 @@ class PerkuliahanController extends Controller
                 ]
             ]
         ]);
+    }
+
+    /**
+     * Baris KRS impor PDDIKTI tidak punya kelas: sertakan mata kuliah, rombel, dan dosennya
+     * dari distribusi mengajar pada periode KRS.
+     */
+    private function lengkapiKrsTanpaKelas(Krs $krs): void
+    {
+        $krs->loadMissing(['krsDetails.mataKuliah', 'krsDetails.masterKelas']);
+        $distribusi = \App\Models\Siakad\DistribusiMengajar::where('tahun_akademik_id', $krs->tahun_akademik_id)
+            ->whereIn('mata_kuliah_id', $krs->krsDetails->whereNull('kelas_id')->pluck('mata_kuliah_id')->filter())
+            ->get()->groupBy('mata_kuliah_id');
+
+        foreach ($krs->krsDetails->whereNull('kelas_id') as $detail) {
+            $nama = ($distribusi[$detail->mata_kuliah_id] ?? collect())
+                ->flatMap(fn($d) => $d->dosen_anggota_details ?? [])
+                ->filter(fn($d) => in_array((int) $detail->master_kelas_id, array_map('intval', $d['kelas_ids'] ?? []), true))
+                ->pluck('dosen_nama')->filter()->unique()->implode(', ');
+            $detail->setAttribute('dosen_nama', $nama ?: null);
+        }
     }
 
     public function getAvailableClasses(Request $request)

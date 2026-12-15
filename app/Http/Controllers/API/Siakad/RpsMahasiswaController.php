@@ -4,6 +4,7 @@ namespace App\Http\Controllers\API\Siakad;
 
 use App\Http\Controllers\Controller;
 use App\Models\Siakad\Mahasiswa;
+use App\Models\Siakad\TahunAkademik;
 use App\Services\Siakad\RpsMahasiswaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -39,6 +40,9 @@ class RpsMahasiswaController extends Controller
         if (! $mahasiswa) {
             return $this->tidakDitemukan();
         }
+
+        // Tanpa pilihan periode, hanya KRS semester aktif; 0 = belum ada periode aktif (daftar kosong).
+        $filters['tahun_akademik_id'] ??= TahunAkademik::where('is_active', true)->value('id') ?? 0;
 
         $rows = $this->service->daftarMataKuliah($mahasiswa, $filters);
 
@@ -79,7 +83,7 @@ class RpsMahasiswaController extends Controller
         if (! $detail) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'RPS yang disetujui untuk mata kuliah ini tidak tersedia pada KRS Anda.',
+                'message' => 'Mata kuliah ini tidak tercatat pada KRS Anda.',
             ], 404);
         }
 

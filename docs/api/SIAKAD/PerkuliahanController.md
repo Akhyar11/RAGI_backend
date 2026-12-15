@@ -826,3 +826,11 @@ Item reguler menyertakan `krs_detail_id`. `berlangsung[]` berisi penilaian yang 
     }
 }
 ```
+
+## Catatan `GET /krs/active`: baris tanpa kelas
+
+Baris KRS impor PDDIKTI (`kelas` = null) menyertakan `mata_kuliah`, `master_kelas` (rombel), dan `dosen_nama` (dari distribusi mengajar periode KRS, boleh null).
+
+```json
+{ "id": 10, "kelas_id": null, "status": "aktif", "mata_kuliah": { "kode_mk": "MIK34203", "nama": "Keamanan Data", "total_sks": 2 }, "master_kelas": { "nama_kelas": "26A" }, "dosen_nama": "Dosen Pengampu A" }
+```

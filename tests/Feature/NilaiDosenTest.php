@@ -183,6 +183,19 @@ class NilaiDosenTest extends TestCase
         $this->getJson($alamat)->assertForbidden();
     }
 
+    public function test_krs_tanpa_kelas_tetap_menampilkan_mata_kuliah_dan_dosen(): void
+    {
+        $this->distribusi->update(['dosen_anggota_details' => [['dosen_id' => 1, 'dosen_nama' => 'Dosen Pengampu A', 'kelas_ids' => [$this->kelasA->id]]]]);
+        $pemilik = User::factory()->create(['is_active' => true]);
+        $this->peserta->krs->mahasiswa->update(['user_id' => $pemilik->id]);
+        Passport::actingAs($pemilik);
+
+        $this->getJson('/api/v1/siakad/perkuliahan/krs/active')->assertOk()
+            ->assertJsonPath('data.krs.krs_details.0.mata_kuliah.kode_mk', 'MIK34203')
+            ->assertJsonPath('data.krs.krs_details.0.master_kelas.nama_kelas', '26A')
+            ->assertJsonPath('data.krs.krs_details.0.dosen_nama', 'Dosen Pengampu A');
+    }
+
     public function test_template_diisi_lalu_diupload_dan_dikosongkan(): void
     {
         $isi = $this->get("{$this->url}/{$this->kelasA->id}/template")->assertOk()->streamedContent();

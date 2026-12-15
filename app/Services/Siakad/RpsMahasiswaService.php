@@ -2,8 +2,10 @@
 
 namespace App\Services\Siakad;
 
+use App\Models\Siakad\DistribusiMengajar;
 use App\Models\Siakad\KrsDetail;
 use App\Models\Siakad\Mahasiswa;
+use App\Models\Siakad\MataKuliah;
 use App\Models\Siakad\Rps;
 
 /**
@@ -24,6 +26,7 @@ class RpsMahasiswaService
         $sortBy = $filters['sort_by'] ?? 'semester';
         $details = KrsDetail::query()
             ->with(['krs.tahunAkademik', 'kelas.mataKuliah.kurikulum', 'mataKuliah.kurikulum'])
+            ->where('status', 'aktif')
             ->whereHas('krs', function ($query) use ($mahasiswa, $tahunAkademikId): void {
                 $query->where('mahasiswa_id', $mahasiswa->id);
                 if ($tahunAkademikId !== null) {
@@ -31,6 +34,13 @@ class RpsMahasiswaService
                 }
             })
             ->get();
+
+        $distribusi = DistribusiMengajar::query()
+            ->whereIn('tahun_akademik_id', $details->pluck('krs.tahun_akademik_id')->filter()->unique())
+            ->whereIn('mata_kuliah_id', $details->map(fn (KrsDetail $d) => $d->mata_kuliah_efektif_id)->filter()->unique())
+            ->get()
+            ->groupBy(fn (DistribusiMengajar $d) => $d->tahun_akademik_id.'-'.$d->mata_kuliah_id);
+        $prodi = $mahasiswa->programStudi?->nama;
 
         $rows = [];
         foreach ($details as $detail) {
@@ -45,6 +55,8 @@ class RpsMahasiswaService
                 'semester_anjuran' => $mk->semester_anjuran,
                 'mata_kuliah' => ['id' => $mk->id, 'kode_mk' => $mk->kode_mk, 'nama' => $mk->nama, 'total_sks' => $mk->total_sks],
                 'kurikulum' => $mk->kurikulum ? ['kode' => $mk->kurikulum->kode, 'nama' => $mk->kurikulum->nama] : null,
+                'program_studi_nama' => $prodi,
+                'dosen' => $this->dosenPengampu($distribusi->get($ta->id.'-'.$mk->id), $detail->master_kelas_id),
             ];
         }
 
@@ -78,7 +90,7 @@ class RpsMahasiswaService
             if ($status === 'belum' && $row['rps'] !== null) {
                 return false;
             }
-            $dosen = ($row['rps']['koordinator'] ?? '').' '.($row['rps']['dosen_pengembang'] ?? '');
+            $dosen = implode(' ', $row['dosen']).' '.($row['rps']['koordinator'] ?? '').' '.($row['rps']['dosen_pengembang'] ?? '');
 
             return $contains($row['mata_kuliah']['nama'].' '.$row['mata_kuliah']['kode_mk'], $search)
                 && $contains(($row['kurikulum']['kode'] ?? '').' '.($row['kurikulum']['nama'] ?? ''), $filters['kurikulum'] ?? null)
@@ -98,7 +110,21 @@ class RpsMahasiswaService
     }
 
     /**
-     * Detail RPS disetujui untuk satu mata kuliah; null bila mata kuliah tidak ada di KRS mahasiswa atau belum ada RPS disetujui.
+     * Nama dosen dari distribusi mengajar; dibatasi pada rombel mahasiswa bila diketahui.
+     *
+     * @return list<string>
+     */
+    private function dosenPengampu(?iterable $distribusi, ?int $rombelId): array
+    {
+        return collect($distribusi)
+            ->flatMap(fn (DistribusiMengajar $d) => $d->dosen_anggota_details ?? [])
+            ->filter(fn (array $d) => ! $rombelId || in_array($rombelId, array_map('intval', $d['kelas_ids'] ?? []), true))
+            ->pluck('dosen_nama')->filter()->unique()->values()->all();
+    }
+
+    /**
+     * Detail RPS satu mata kuliah pada KRS mahasiswa: RPS disetujui terbaru, jika belum ada RPS terbaru apa pun statusnya.
+     * Bila RPS belum disusun, `rps` bernilai null. Null hanya bila mata kuliah tidak ada di KRS mahasiswa.
      *
      * @return array<string, mixed>|null
      */
@@ -114,21 +140,19 @@ class RpsMahasiswaService
         }
 
         $rps = Rps::query()
-            ->with(['mataKuliah.cpmks', 'dosenPengembang', 'mingguan' => fn ($query) => $query->orderBy('minggu_ke')])
+            ->with(['dosenPengembang', 'mingguan' => fn ($query) => $query->orderBy('minggu_ke')])
             ->where('mata_kuliah_id', $mataKuliahId)
-            ->where('status', Rps::STATUS_DISETUJUI)
+            ->orderByRaw('status = ? desc', [Rps::STATUS_DISETUJUI])
             ->orderByDesc('id')
             ->first();
-        if (! $rps) {
-            return null;
-        }
 
-        $mk = $rps->mataKuliah;
+        $mk = MataKuliah::with('cpmks')->find($mataKuliahId);
 
         return [
             'mata_kuliah' => ['id' => $mk?->id, 'kode_mk' => $mk?->kode_mk, 'nama' => $mk?->nama, 'total_sks' => $mk?->total_sks, 'semester_anjuran' => $mk?->semester_anjuran],
-            'rps' => [
+            'rps' => $rps ? [
                 'id' => $rps->id,
+                'status' => $rps->status,
                 'kode_rps' => $rps->kode_rps,
                 'tahun_ajaran' => $rps->tahun_ajaran,
                 'semester' => $rps->semester,
@@ -141,9 +165,9 @@ class RpsMahasiswaService
                 'jenis_pembelajaran' => $rps->jenis_pembelajaran,
                 'pustaka_utama' => $rps->pustaka_utama,
                 'pustaka_pendukung' => $rps->pustaka_pendukung,
-            ],
+            ] : null,
             'cpmk' => $mk?->cpmks->map(fn ($cpmk): array => ['kode_cpmk' => $cpmk->kode_cpmk, 'deskripsi' => $cpmk->deskripsi])->values()->all() ?? [],
-            'mingguan' => $rps->mingguan->map(fn ($minggu): array => [
+            'mingguan' => collect($rps?->mingguan)->map(fn ($minggu): array => [
                 'minggu_ke' => $minggu->minggu_ke,
                 'jenis_pertemuan' => $minggu->jenis_pertemuan,
                 'kemampuan_akhir' => $minggu->kemampuan_akhir,
