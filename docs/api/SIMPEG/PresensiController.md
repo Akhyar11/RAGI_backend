@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1` dan `/api/simpeg`  
 > **Autentikasi**: Bearer Token (Passport/Sanctum) / X-API-KEY (Integrasi)  
 > **Dibuat**: 2026-09-14  
-> **Diperbarui**: 2026-10-10
+> **Diperbarui**: 2026-12-15
 
 Dokumentasi ini mencakup endpoint presensi karyawan berbasis biometrik wajah (Python port 8001), geofencing Haversine, dan jadwal shift dinamis yang digunakan oleh aplikasi **Mobile Android (Flutter)** dan dashboard **SIMPEG Web**.
 
@@ -699,7 +699,7 @@ Edit / reset sebagian log presensi realtime (misal salah tekan scan pulang: rese
 
 **Hak Akses RBAC:** `simpeg.presensi.manage` / `admin` / `admin_simpeg`.
 
-**Request Body (input jam dalam WIB, disimpan sebagai UTC):**
+**Request Body (input jam dalam WIB, disimpan sesuai `APP_TIMEZONE`):**
 ```json
 {
   "tanggal": "2026-10-10",
@@ -777,7 +777,7 @@ Edit / reset sebagian log presensi realtime (misal salah tekan scan pulang: rese
 }
 ```
 
-> Waktu tersimpan UTC (`config/app.timezone = UTC`). Frontend WAJIB konversi ke `Asia/Jakarta` saat tampil.
+> `config/app.php` membaca `APP_TIMEZONE` (default `Asia/Jakarta`). Kolom datetime (`clock_in`/`clock_out`) tetap diserialisasi sebagai ISO-8601 UTC (`...Z`) di JSON untuk dikonversi ke `Asia/Jakarta` di frontend, sedangkan `jam_masuk`/`jam_keluar` menyimpan wall-time WIB (`HH:MM:SS`).
 
 ---
 

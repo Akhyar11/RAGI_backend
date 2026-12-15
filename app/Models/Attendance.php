@@ -82,18 +82,26 @@ class Attendance extends Model
 
     public function setClockInAttribute($value): void
     {
-        $this->attributes['clock_in'] = $value;
-        if ($value) {
-            $this->attributes['jam_masuk'] = \Carbon\Carbon::parse($value)->format('H:i:s');
-        }
+        $this->assignClockTimestamp('clock_in', 'jam_masuk', $value);
     }
 
     public function setClockOutAttribute($value): void
     {
-        $this->attributes['clock_out'] = $value;
-        if ($value) {
-            $this->attributes['jam_keluar'] = \Carbon\Carbon::parse($value)->format('H:i:s');
+        $this->assignClockTimestamp('clock_out', 'jam_keluar', $value);
+    }
+
+    protected function assignClockTimestamp(string $timestampColumn, string $timeColumn, mixed $value): void
+    {
+        if (empty($value)) {
+            $this->attributes[$timestampColumn] = $value;
+            return;
         }
+
+        $localized = \Carbon\Carbon::parse($value)->setTimezone(config('app.timezone', 'Asia/Jakarta'));
+        $this->attributes[$timestampColumn] = $value instanceof \DateTimeInterface
+            ? $localized
+            : $localized->format('Y-m-d H:i:s');
+        $this->attributes[$timeColumn] = $localized->format('H:i:s');
     }
 
     public function getFotoUrlAttribute(): ?string

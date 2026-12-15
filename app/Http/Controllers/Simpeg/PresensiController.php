@@ -1142,14 +1142,14 @@ class PresensiController extends Controller
             $attendance->late_minutes = 0;
         } elseif (array_key_exists('jam_masuk', $validated) && $validated['jam_masuk'] !== null && $validated['jam_masuk'] !== '') {
             $jamMasuk = $this->normalizeJamInput($validated['jam_masuk']);
-            $clockInUtc = Carbon::createFromFormat('Y-m-d H:i:s', "{$tanggal} {$jamMasuk}", 'Asia/Jakarta');
-            if (!$clockInUtc) {
+            $clockInLocal = Carbon::createFromFormat('Y-m-d H:i:s', "{$tanggal} {$jamMasuk}", 'Asia/Jakarta');
+            if (!$clockInLocal) {
                 return response()->json([
                     'status' => 'error',
                     'message' => 'Format jam_masuk tidak valid. Gunakan HH:MM atau HH:MM:SS (WIB).',
                 ], 422);
             }
-            $attendance->clock_in = $clockInUtc->setTimezone('UTC');
+            $attendance->clock_in = $clockInLocal->setTimezone(config('app.timezone', 'Asia/Jakarta'));
         }
 
         if (!empty($validated['reset_clock_out'])) {
@@ -1164,14 +1164,14 @@ class PresensiController extends Controller
             $attendance->early_leave_minutes = 0;
         } elseif (array_key_exists('jam_keluar', $validated) && $validated['jam_keluar'] !== null && $validated['jam_keluar'] !== '') {
             $jamKeluar = $this->normalizeJamInput($validated['jam_keluar']);
-            $clockOutUtc = Carbon::createFromFormat('Y-m-d H:i:s', "{$tanggal} {$jamKeluar}", 'Asia/Jakarta');
-            if (!$clockOutUtc) {
+            $clockOutLocal = Carbon::createFromFormat('Y-m-d H:i:s', "{$tanggal} {$jamKeluar}", 'Asia/Jakarta');
+            if (!$clockOutLocal) {
                 return response()->json([
                     'status' => 'error',
                     'message' => 'Format jam_keluar tidak valid. Gunakan HH:MM atau HH:MM:SS (WIB).',
                 ], 422);
             }
-            $attendance->clock_out = $clockOutUtc->setTimezone('UTC');
+            $attendance->clock_out = $clockOutLocal->setTimezone(config('app.timezone', 'Asia/Jakarta'));
         }
 
         if (isset($validated['tanggal'])) {

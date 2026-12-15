@@ -82,7 +82,7 @@ class AttendanceRecapService
 
             if ($attendance) {
                 if ($attendance->clock_in) {
-                    // Kolom rekap berupa wall-time WIB (disimpan UTC di DB).
+                    // Kolom rekap berupa wall-time WIB yang konsisten dengan timezone aplikasi.
                     $scanMasuk = $attendance->clock_in->copy()->setTimezone('Asia/Jakarta')->format('H:i:s');
                 }
                 if ($attendance->clock_out) {
