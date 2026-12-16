@@ -190,6 +190,20 @@ class ReferralTest extends TestCase
         $service->attachToPendaftaran($pendaftaran->fresh(), $lain->referral_code, true);
     }
 
+    public function test_admin_menyimpan_referral_lewat_edit_pendaftar(): void
+    {
+        // User pertama (id=1) dianggap superadmin.
+        Passport::actingAs(User::query()->orderBy('id')->firstOrFail());
+        $pendaftaran = $this->makePendaftaran(User::factory()->create(), [
+            'status' => PendaftaranCalonMhs::STATUS_LULUS_ADMINISTRASI,
+        ]);
+
+        $this->putJson("/api/spmb/pendaftaran/{$pendaftaran->id}", ['referrer_user_id' => $this->referrer->id])
+            ->assertOk();
+
+        $this->assertSame('REF-ABC123', $pendaftaran->fresh()->used_referral_code);
+    }
+
     public function test_laporan_referral_mendukung_filter_dan_sort_relasi(): void
     {
         $referee = User::factory()->create(['username' => 'referee_satu', 'name' => 'Referee Satu', 'is_active' => true]);

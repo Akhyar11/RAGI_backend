@@ -312,8 +312,9 @@ class SpmbPendaftaranImportTest extends TestCase
         ]);
         $this->assertDatabaseHas('spmb_referral_usages', ['pendaftaran_id' => $p->id, 'referrer_user_id' => $referrer->id]);
 
-        $this->actingAs($this->admin, 'api')->putJson("/api/spmb/pendaftaran/{$p->id}", ['referrer_user_id' => null])->assertOk();
-        $this->assertDatabaseHas('spmb_pendaftaran_calon_mhs', ['id' => $p->id, 'referrer_user_id' => null]);
+        $this->actingAs($this->admin, 'api')->putJson("/api/spmb/pendaftaran/{$p->id}", ['referrer_user_id' => null])
+            ->assertStatus(422)->assertJsonValidationErrors('referrer_user_id');
+        $this->assertDatabaseHas('spmb_pendaftaran_calon_mhs', ['id' => $p->id, 'referrer_user_id' => $referrer->id]);
     }
 
     public function test_edit_rejects_duplicate_email_and_requires_passport_for_wna(): void

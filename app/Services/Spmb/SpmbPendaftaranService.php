@@ -88,7 +88,7 @@ class SpmbPendaftaranService
             'pihak_ketiga_user_ids' => $pendaftaran->pihakKetiga()->pluck('user_id')->map(fn ($v) => (int) $v)->all(),
         ];
 
-        $audit = DB::transaction(function () use ($pendaftaran, $data, $kodeDiskon, $hasEmail, $email, $hasReferrer, $referrerId, $hasThirdParty, $thirdPartyIds, $oldValues, $oldExtra) {
+        $audit = DB::transaction(function () use ($pendaftaran, $data, $kodeDiskon, $hasEmail, $email, $hasReferrer, $referrerId, $hasThirdParty, $thirdPartyIds, $oldValues, $oldExtra, $request) {
             $pendaftaran->fill($data);
             app(SpmbGelombangResolver::class)->assertCompatible(
                 $pendaftaran->gelombang_id ? GelombangPenerimaan::query()->find($pendaftaran->gelombang_id) : null,
