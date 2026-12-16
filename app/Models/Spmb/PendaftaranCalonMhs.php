@@ -129,6 +129,14 @@ class PendaftaranCalonMhs extends Model
         'kelompok_ukt',
     ];
 
+    /** Angkatan dikunci saat mendaftar, agar tidak ikut berubah ketika tahun akademik aktif diganti. */
+    protected static function booted(): void
+    {
+        static::creating(function (self $pendaftaran): void {
+            $pendaftaran->angkatan ??= \App\Models\Siakad\TahunAkademik::angkatanPmb();
+        });
+    }
+
     protected $casts = [
         'tanggal_lahir' => 'date',
         'diverifikasi_at' => 'datetime',

@@ -597,9 +597,13 @@ Jika Arsip sudah menyetujui permohonan tetapi nomor INDO tidak ditemukan, error 
 > - Password/token tidak pernah dikembalikan pada response.
 > - Endpoint `konversi-mahasiswa` memproses pembuatan email kampus Google Workspace di luar DB Transaction (non-blocking). Kegagalan API Google Workspace tidak akan membatalkan konversi NIM dan role.
 
+## Tahun angkatan (2026-12-16)
+
+Angkatan mahasiswa hasil konversi adalah tahun akhir tahun akademik aktif (TA 2026/2027 menjadi angkatan 2027); dua digit terakhirnya dipakai pada NIM. Nilainya disimpan pada pendaftaran (`angkatan`) saat mendaftar, sehingga tidak berubah ketika tahun akademik aktif diganti.
+
 ## Konversi dengan beberapa tagihan (2026-11-11)
 
-Guard konversi memeriksa seluruh tagihan daftar ulang calon. Selama ada satu tagihan yang belum lunas, konversi memerlukan override `force` oleh petugas yang memang berwenang. Tagihan terakhir yang lunas tidak mewakili status semua kanal.
+Guard konversi memeriksa status daftar ulang (harus `lunas`; tanpa hasil seleksi atau tanpa tagihan dianggap belum lunas) dan seluruh tagihan daftar ulang calon. Selama ada satu tagihan yang belum lunas, konversi memerlukan override `force` oleh petugas yang memang berwenang. Tagihan terakhir yang lunas tidak mewakili status semua kanal.
 
 ---
 

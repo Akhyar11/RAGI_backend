@@ -118,3 +118,8 @@ Bila `semester` diisi, request ditolak (`422`) bila mahasiswa/calon tersebut sud
 > - `semester` hasil backfill migrasi `2026_09_21_000001` diambil dari pola "... Semester N" pada `catatan_approval` untuk tagihan lama.
 > - Index `tagihan_mhs_semester_ta_index (mahasiswa_id, semester, tahun_akademik_id)` mempercepat guard duplikasi.
 > - Jurnal akrual otomatis: terbit tagihan `Dr 103.01 Piutang / Cr 401.01 (UKT) atau 401.02 (SPMB)`; hapus tagihan membaliknya; potongan `Dr 504.01 Beban / Cr Piutang` (+ sebaliknya saat batal).
+
+## Tahun angkatan calon mahasiswa (2026-12-16)
+
+- `tarifMahasiswa`: tanpa `tahun_angkatan`, dipakai `angkatan` pendaftaran SPMB, lalu tahun akhir tahun akademik aktif.
+- `destroy`: pemakaian tarif oleh calon mahasiswa dicocokkan pada kolom `angkatan`, bukan tahun daftar.

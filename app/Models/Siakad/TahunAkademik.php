@@ -58,4 +58,12 @@ class TahunAkademik extends Model
     {
         return $this->hasMany(DosenPenugasan::class, 'tahun_akademik_id');
     }
+
+    /** Angkatan PMB = tahun akhir tahun akademik aktif (2026/2027 -> 2027). */
+    public static function angkatanPmb(): int
+    {
+        $tahun = static::query()->where('is_active', true)->orderByDesc('kode')->value('tahun_selesai');
+
+        return (int) ($tahun ?: now(config('spmb.timezone', 'Asia/Jakarta'))->year);
+    }
 }

@@ -652,9 +652,9 @@ class MahasiswaController extends Controller
         $pendaftarList = \App\Models\Spmb\PendaftaranCalonMhs::with(['hasilSeleksi', 'programStudi'])
             ->where(function ($q) {
                 $q->where('status', \App\Models\Spmb\PendaftaranCalonMhs::STATUS_MAHASISWA_BARU)
-                  ->orWhere('status', 'verified')
+                  // Selain yang sudah mahasiswa, hanya yang daftar ulangnya lunas boleh dikonversi.
                   ->orWhereHas('hasilSeleksi', function ($hq) {
-                      $hq->where('status', 'lulus');
+                      $hq->where('status', 'lulus')->where('status_daftar_ulang', 'lunas');
                   });
             })
             ->get();

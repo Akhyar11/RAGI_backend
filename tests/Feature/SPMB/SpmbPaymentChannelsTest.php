@@ -765,4 +765,18 @@ class SpmbPaymentChannelsTest extends TestCase
         return ['order_id' => $order, 'gross_amount' => $gross, 'status_code' => '200', 'transaction_status' => 'settlement',
             'signature_key' => hash('sha512', $order.'200'.$gross.$this->midtrans->api_key_encrypted)];
     }
+
+    public function test_draft_step_one_is_not_blocked_by_identity_not_filled_yet(): void
+    {
+        $wni = \App\Models\System\MasterReferensi::query()->firstOrCreate(
+            ['tipe' => 'kewarganegaraan', 'kode' => 'WNI'],
+            ['nama' => 'Warga Negara Indonesia', 'is_active' => true],
+        );
+        $payload = ['nama_lengkap' => $this->application->nama_lengkap, 'kewarganegaraan_id' => $wni->id];
+
+        $this->postJson('/api/spmb/pendaftaran/biodata', $payload)->assertOk();
+        // NIK yang sudah diisi tetap diperiksa formatnya.
+        $this->postJson('/api/spmb/pendaftaran/biodata', $payload + ['nik' => '123'])
+            ->assertStatus(422)->assertJsonValidationErrors('nik');
+    }
 }

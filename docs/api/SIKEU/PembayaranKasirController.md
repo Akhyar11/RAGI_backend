@@ -234,3 +234,7 @@
 > - Endpoint ini menggunakan data dari tabel `sikeu_setting_tarif` dan `sikeu_mahasiswa_tipe_tagihan`.
 > - Mahasiswa yang sudah memiliki tagihan dengan nomor yang sama (duplikat) akan dilewati.
 > - Semua operasi dibungkus dalam `DB::beginTransaction()` untuk konsistensi data.
+
+## Tahun angkatan calon mahasiswa (2026-12-16)
+
+Untuk calon mahasiswa (`getStudentUnpaidBills`), `angkatan` diambil dari `angkatan` pada pendaftaran SPMB (tahun akhir tahun akademik saat mendaftar). Jika kosong, dipakai tahun akhir tahun akademik aktif. Tahun `created_at` tidak lagi dipakai.

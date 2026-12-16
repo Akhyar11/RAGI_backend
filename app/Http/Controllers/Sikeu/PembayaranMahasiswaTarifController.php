@@ -396,7 +396,7 @@ class PembayaranMahasiswaTarifController extends Controller
                             $m->where('program_studi_id', $item->program_studi_id);
                         }
                     })->orWhereHas('calonMahasiswa', function ($calon) use ($item) {
-                        $calon->whereYear('created_at', $item->tahun_angkatan);
+                        $calon->where('angkatan', $item->tahun_angkatan);
                     });
                 });
             })
@@ -433,9 +433,9 @@ class PembayaranMahasiswaTarifController extends Controller
         $prodiId = $request->filled('program_studi_id') ? (int)$request->program_studi_id : null;
 
         if ($isCalon && $calonId) {
-            $calon = PendaftaranCalonMhs::with(['programStudi', 'tahunAkademik'])->find($calonId);
+            $calon = PendaftaranCalonMhs::with(['programStudi'])->find($calonId);
             if ($calon) {
-                $tahunAngkatan = $tahunAngkatan ?: ($calon->tahunAkademik?->tahun_mulai ?: date('Y'));
+                $tahunAngkatan = $tahunAngkatan ?: ($calon->angkatan ?: \App\Models\Siakad\TahunAkademik::angkatanPmb());
                 $prodiId = $prodiId ?: $calon->program_studi_id;
                 $studentData = [
                     'id' => $calon->id,

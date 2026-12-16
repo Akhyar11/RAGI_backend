@@ -283,19 +283,11 @@ $menus = \App\Support\MenuCatalog::definitions();
                 ->pluck('id')
                 ->toArray();
             $mahasiswaRole->menus()->syncWithoutDetaching($mhsSikeuMenuIds);
-            // Portal SIAKAD mahasiswa: dashboard, jadwal, nilai, panduan
-            $mhsSiakadMenuIds = Menu::where('module', 'siakad')
-                ->whereIn('url', [
-                    '#dashboard_siakad',
-                    '/siakad',
-                    '/siakad/nilai',
-                    '#perkuliahan_siakad',
-                    '/siakad/perkuliahan/kelas',
-                    '/siakad/panduan',
-                ])
-                ->pluck('id')
-                ->toArray();
-            $mahasiswaRole->menus()->syncWithoutDetaching($mhsSiakadMenuIds);
+            // Menu portal SIAKAD mahasiswa dipetakan lewat `role_slugs` di `menus/siakad/mahasiswa.php`.
+            // Di sini hanya Panduan: memetakan lewat URL lain ikut mengenai menu dosen/BAAK ber-URL sama.
+            $mahasiswaRole->menus()->syncWithoutDetaching(
+                Menu::where('module', 'siakad')->where('url', '/siakad/panduan')->pluck('id')->toArray()
+            );
         }
 
         // LMS standalone: pemetaan role per menu diatur lewat key `role_slugs`

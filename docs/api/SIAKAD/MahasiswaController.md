@@ -28,7 +28,7 @@ Data mahasiswa, pembuatan NIM, sinkronisasi SPMB/Feeder, konversi transfer, dan 
 | POST | `/api/v1/siakad/mahasiswa/generate-nim` | Generate NIM mahasiswa | ✅ |
 | POST | `/api/v1/siakad/mahasiswa/generate-missing-nims` | Generate NIM massal | ✅ |
 | POST | `/api/v1/siakad/mahasiswa/import-nim` | Import hasil pemetaan NIM dari file CSV | ✅ |
-| POST | `/api/v1/siakad/mahasiswa/sync-from-spmb` | Sinkronisasi dari pendaftar SPMB | ✅ |
+| POST | `/api/v1/siakad/mahasiswa/sync-from-spmb` | Sinkronisasi dari pendaftar SPMB (hanya yang sudah mahasiswa baru, atau lulus dengan daftar ulang lunas) | ✅ |
 | GET | `/api/v1/siakad/mahasiswa/konversi` | Daftar konversi transfer | ✅ |
 | GET | `/api/v1/siakad/mahasiswa/konversi/{id}` | Detail konversi transfer + rincian MK | ✅ |
 | POST | `/api/v1/siakad/mahasiswa/konversi` | Tambah konversi transfer | ✅ |

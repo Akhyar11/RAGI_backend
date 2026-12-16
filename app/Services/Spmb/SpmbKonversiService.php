@@ -22,7 +22,7 @@ class SpmbKonversiService
         // Karena ada call eksternal (Google API), kita pisahkan dari DB Transaction jika tidak ingin transaction menggantung
         // Namun demi konsistensi data internal, DB Transaction dijalankan terlebih dahulu
         $konversi = DB::transaction(function () use ($pendaftaran, $diprosesOlehId, &$userToUpdateEmail, &$nimGenerate) {
-            $angkatan = (int) date('Y');
+            $angkatan = (int) ($pendaftaran->angkatan ?: \App\Models\Siakad\TahunAkademik::angkatanPmb());
             $prodiId = $pendaftaran->hasilSeleksi->program_studi_diterima_id ?? $pendaftaran->program_studi_id ?? 1;
 
             // 1. Gunakan NIM eksisting atau generate baru hanya jika belum ada

@@ -127,6 +127,10 @@ class StoreBiodataRequest extends FormRequest
             $identityErrors = app(\App\Services\Spmb\SpmbApplicantIdentityValidator::class)
                 ->errors($this->all(), (string) $reference->kode);
             foreach ($identityErrors as $field => $message) {
+                // Simpan draf: isian yang belum diisi tidak ditolak; kelengkapan diperiksa saat finalisasi.
+                if (! $this->filled($field)) {
+                    continue;
+                }
                 $validator->errors()->add($field, $message);
             }
         }];

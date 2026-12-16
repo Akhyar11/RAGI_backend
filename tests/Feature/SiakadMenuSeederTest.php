@@ -97,4 +97,19 @@ class SiakadMenuSeederTest extends TestCase
             ->where('module', 'siakad')->whereNull('parent_id')->where('is_active', true)
             ->orderBy('order_index')->pluck('section')->unique()->values()->all());
     }
+
+    public function test_mahasiswa_hanya_dipetakan_ke_kelompoknya_dan_panduan(): void
+    {
+        $this->seed(MenuSeeder::class);
+
+        $roleId = DB::table('core_roles')->where('slug', 'mahasiswa')->value('id');
+        $grup = DB::table('core_menu_role as mr')
+            ->join('core_menus as m', 'm.id', '=', 'mr.menu_id')
+            ->leftJoin('core_menus as p', 'p.id', '=', 'm.parent_id')
+            ->where('mr.role_id', $roleId)->where('m.module', 'siakad')
+            ->selectRaw('coalesce(p.section, m.section) as kelompok, m.url')->get();
+
+        $this->assertNotEmpty($grup->where('kelompok', 'Mahasiswa'));
+        $this->assertSame([], $grup->whereNotIn('kelompok', ['Mahasiswa'])->where('url', '!=', '/siakad/panduan')->pluck('url')->all());
+    }
 }

@@ -71,6 +71,8 @@ Rincian biaya hanya berasal dari komponen Master Biaya yang ditandai `dibebankan
 | `Content-Type` | `application/json` | ✅ |
 | `Accept` | `application/json` | ✅ |
 
+Saat menyimpan draf, pemeriksaan identitas (NIK, paspor, alamat, wilayah) hanya berlaku untuk field yang diisi; kelengkapannya diperiksa saat finalisasi.
+
 ### Body Parameters (Draft Mode - Bertahap)
 
 | Parameter | Type | Required | Deskripsi |

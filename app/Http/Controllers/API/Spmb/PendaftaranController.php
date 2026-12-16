@@ -203,8 +203,10 @@ class PendaftaranController extends Controller
 
         // Guard: daftar ulang harus lunas, kecuali admin melakukan override eksplisit.
         $force = $request->boolean('force');
-        $hasUnpaid = app(\App\Services\Spmb\SpmbBillingService::class)->stageQuery($pendaftaran->id, true)
-            ->where('status', '!=', 'lunas')->exists();
+        // Belum ada hasil seleksi atau tagihan sama sekali juga berarti belum lunas.
+        $hasUnpaid = $pendaftaran->hasilSeleksi?->status_daftar_ulang !== 'lunas'
+            || app(\App\Services\Spmb\SpmbBillingService::class)->stageQuery($pendaftaran->id, true)
+                ->where('status', '!=', 'lunas')->exists();
 
         if ($hasUnpaid && ! $force) {
             throw ValidationException::withMessages([
