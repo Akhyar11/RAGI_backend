@@ -20,6 +20,7 @@ class GetBiayaPendaftaranRequest extends FormRequest
             'jalur_masuk_id' => 'required|exists:spmb_jalur_masuk,id',
             'master_tipe_jalur_id' => 'prohibited',
             'program_studi_id' => 'required|exists:siakad_program_studi,id',
+            'gelombang_id' => 'nullable|integer|exists:spmb_gelombang_penerimaan,id',
         ];
     }
 }

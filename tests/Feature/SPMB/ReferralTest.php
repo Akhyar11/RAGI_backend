@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\SPMB;
 
+use Illuminate\Validation\ValidationException;
 use App\Models\Spmb\GelombangPenerimaan;
 use App\Models\Spmb\JalurMasuk;
 use App\Models\Spmb\MasterProgramStudi;
@@ -168,6 +169,25 @@ class ReferralTest extends TestCase
         $usage->refresh();
         $this->assertSame(ReferralUsage::STATUS_QUALIFIED, $usage->status);
         $this->assertNotNull($usage->qualified_at);
+    }
+
+    public function test_admin_mengisi_referral_setelah_lulus_administrasi_hanya_sekali(): void
+    {
+        $user = User::factory()->create();
+        $pendaftaran = $this->makePendaftaran($user, [
+            'nik' => '2222222222222222',
+            'status' => PendaftaranCalonMhs::STATUS_LULUS_ADMINISTRASI,
+        ]);
+        $service = app(SpmbReferralService::class);
+
+        $usage = $service->attachToPendaftaran($pendaftaran, 'REF-ABC123', true);
+        $this->assertSame(ReferralUsage::STATUS_QUALIFIED, $usage->status);
+        // Kode yang sama diabaikan, kode lain ditolak.
+        $this->assertSame($usage->id, $service->attachToPendaftaran($pendaftaran->fresh(), 'ref-abc123', true)->id);
+
+        $lain = User::factory()->create(['referral_code' => 'REF-XYZ789']);
+        $this->expectException(ValidationException::class);
+        $service->attachToPendaftaran($pendaftaran->fresh(), $lain->referral_code, true);
     }
 
     public function test_laporan_referral_mendukung_filter_dan_sort_relasi(): void

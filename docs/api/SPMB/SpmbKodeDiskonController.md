@@ -127,6 +127,8 @@ Menonaktifkan kode dengan soft delete. Catatan klaim tetap tersedia untuk audit.
 
 Body: `kode`, `jalur_masuk_id`, `program_studi_id`, `gelombang_id` (semua wajib). Kode harus memenuhi jalur dan prodi sekaligus.
 
+`nominal_diskon_daftar_ulang` dihitung dengan urutan yang sama dengan tagihan daftar ulang: potongan gelombang (dan potongan kustom calon) lebih dulu, lalu kode diskon. Kode yang sudah diklaim (`already_applied: true`) juga mengembalikan nilai ini beserta `rincian` bertahap `daftar_ulang`.
+
 ```json
 {"kode":"HEMAT","jalur_masuk_id":1,"program_studi_id":3,"gelombang_id":2}
 ```

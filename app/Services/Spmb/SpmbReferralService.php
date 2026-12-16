@@ -113,7 +113,7 @@ class SpmbReferralService
      *
      * @throws ValidationException
      */
-    public function attachToPendaftaran(PendaftaranCalonMhs $pendaftaran, ?string $code): ?ReferralUsage
+    public function attachToPendaftaran(PendaftaranCalonMhs $pendaftaran, ?string $code, bool $olehAdmin = false): ?ReferralUsage
     {
         $normalized = $this->normalizeCode($code);
 
@@ -121,7 +121,24 @@ class SpmbReferralService
             return $pendaftaran->referralUsage;
         }
 
-        if (! in_array($pendaftaran->status, [PendaftaranCalonMhs::STATUS_DRAFT, PendaftaranCalonMhs::STATUS_SUBMITTED], true)) {
+        // Kode referral hanya dapat diisi sekali; kirim ulang kode yang sama diabaikan.
+        if (filled($pendaftaran->used_referral_code) || $pendaftaran->referrer_user_id) {
+            if ($this->normalizeCode($pendaftaran->used_referral_code) === $normalized) {
+                return $pendaftaran->referralUsage;
+            }
+
+            throw ValidationException::withMessages([
+                'used_referral_code' => ['Kode referral sudah diisi dan tidak dapat diganti.'],
+            ]);
+        }
+
+        // Admin masih boleh mengisi kode yang kosong sampai lulus administrasi.
+        $statusBoleh = [PendaftaranCalonMhs::STATUS_DRAFT, PendaftaranCalonMhs::STATUS_SUBMITTED];
+        if ($olehAdmin) {
+            array_push($statusBoleh, PendaftaranCalonMhs::STATUS_VERIFIED, PendaftaranCalonMhs::STATUS_LULUS_ADMINISTRASI);
+        }
+
+        if (! in_array($pendaftaran->status, $statusBoleh, true)) {
             throw ValidationException::withMessages([
                 'used_referral_code' => ['Kode referral tidak dapat diubah setelah pendaftaran diverifikasi.'],
             ]);
@@ -149,6 +166,10 @@ class SpmbReferralService
             );
 
             // Jejak audit ditangani otomatis oleh ReferralUsageObserver.
+
+            if ($pendaftaran->status === PendaftaranCalonMhs::STATUS_LULUS_ADMINISTRASI) {
+                return $this->qualify($pendaftaran);
+            }
 
             return $usage;
         });

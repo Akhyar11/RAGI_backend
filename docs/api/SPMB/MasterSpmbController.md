@@ -933,6 +933,7 @@ Id jalur yang tidak dikenal menghasilkan 422:
 |---|---|---|---|---|
 | `jalur_masuk_id` | integer | ✅ | — | ID jalur masuk (`core_jalur_masuk`) |
 | `program_studi_id` | integer | ✅ | — | ID program studi (`siakad_program_studi`) |
+| `gelombang_id` | integer | ❌ | — | ID gelombang; dipakai menghitung `potongan_gelombang_daftar_ulang` |
 | `search` | string | ❌ | — | Tidak digunakan (endpoint non-paginasi) |
 | `sort_by` | string | ❌ | `created_at` | Tidak digunakan (endpoint non-paginasi) |
 | `sort_order` | string | ❌ | `desc` | Tidak digunakan (endpoint non-paginasi) |
@@ -948,6 +949,8 @@ Id jalur yang tidak dikenal menghasilkan 422:
 ```
 
 > Endpoint GET tidak memerlukan body.
+
+`potongan_gelombang_daftar_ulang` adalah total potongan persen `potongan_biaya_daftar_ulang` gelombang pada komponen daftar ulang bertanda `berlaku_diskon`. Nilainya `0` bila `gelombang_id` tidak dikirim.
 
 ### Response Sukses
 
@@ -965,7 +968,8 @@ Id jalur yang tidak dikenal menghasilkan 422:
             { "komponen_biaya_id": 8, "kode": "SERAGAM", "nama": "Paket Seragam", "kategori": "daftar_ulang", "nominal": 2750000 },
             { "komponen_biaya_id": 7, "kode": "DPI", "nama": "Dana Pengembangan Institusi", "kategori": "daftar_ulang", "nominal": 9000000 }
         ],
-        "total_daftar_ulang": 11750000
+        "total_daftar_ulang": 11750000,
+        "potongan_gelombang_daftar_ulang": 4500000
     },
     "meta": null,
     "filters": { "jalur_masuk_id": 2, "program_studi_id": 7, "search": null, "sort_by": "created_at", "sort_order": "desc" }

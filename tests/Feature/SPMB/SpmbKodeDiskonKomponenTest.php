@@ -105,6 +105,19 @@ class SpmbKodeDiskonKomponenTest extends TestCase
         $this->assertSame([500000.0], array_column($capped, 'nominal_potongan'));
     }
 
+    public function test_daftar_ulang_estimate_stacks_wave_discount_before_code(): void
+    {
+        $this->gelombang->update(['potongan_biaya_daftar_ulang' => 90]);
+        MasterBiayaItem::where('komponen_biaya_id', $this->gedung->id)->update(['berlaku_diskon' => true]);
+        $this->createCode([$this->rule($this->gedung, 'nominal', 1000000)])->assertStatus(201);
+
+        $preview = app(SpmbKodeDiskonService::class)->preview('HEMAT', $this->jalur->id, $this->prodi->id, $this->gelombang->id);
+        $this->assertSame(500000.0, $preview['nominal_diskon_daftar_ulang']);
+
+        $this->getJson("/api/spmb/biaya-pendaftaran?jalur_masuk_id={$this->jalur->id}&program_studi_id={$this->prodi->id}&gelombang_id={$this->gelombang->id}")
+            ->assertOk()->assertJsonPath('data.potongan_gelombang_daftar_ulang', 4500000);
+    }
+
     public function test_maximum_and_target_total_are_respected(): void
     {
         $this->createCode([$this->rule($this->daftar, 'total_tetap', 100000), $this->rule($this->gedung, 'persen', 50, 750000)])->assertStatus(201);

@@ -143,14 +143,20 @@ class SpmbKodeDiskonService
 
             $discount = (float) $existingUsage->nominal_diskon;
             $subtotal = (float) $existingUsage->subtotal_komponen;
+            $reenrollment = $this->masterBiayaService->buildDetailTagihan($jalurMasukId, $programStudiId, false);
+            $laterLines = $this->calculateLines(
+                $existingUsage->aturan ?? [],
+                $reenrollment,
+                app(SpmbPotonganCalonService::class)->buildDaftarUlangPotonganPayload($pendaftaran, $reenrollment),
+            );
 
             return [
                 'kode' => $existingUsage->kode_diskon,
                 'subtotal_komponen' => $subtotal,
                 'nominal_diskon' => $discount,
                 'total_setelah_diskon' => max(0, round($subtotal - $discount, 2)),
-                'nominal_diskon_daftar_ulang' => 0.0,
-                'rincian' => [],
+                'nominal_diskon_daftar_ulang' => $this->sumLines($laterLines),
+                'rincian' => array_map(fn (array $line) => $line + ['tahap' => 'daftar_ulang'], $laterLines),
                 'already_applied' => true,
             ];
         }
@@ -176,7 +182,11 @@ class SpmbKodeDiskonService
             ? app(SpmbPotonganCalonService::class)->buildPotonganPayload($pendaftaran, 'pendaftaran', $details)
             : [];
         $lines = $this->calculateLines($rules, $details, $otherDiscount);
-        $laterLines = $this->calculateLines($rules, $reenrollment);
+        // Urutan sama dengan tagihan daftar ulang: diskon gelombang/potongan calon dulu, lalu kode diskon.
+        $potonganService = app(SpmbPotonganCalonService::class);
+        $laterLines = $this->calculateLines($rules, $reenrollment, $pendaftaran && (int) $pendaftaran->gelombang_id === $gelombangId
+            ? $potonganService->buildDaftarUlangPotonganPayload($pendaftaran, $reenrollment)
+            : $potonganService->potonganGelombang($gelombangId, $reenrollment));
 
         $this->assertClaimQuotaAvailable($discountCode);
 

@@ -635,7 +635,7 @@ Daftar lengkap field dan aturan ada di `docs/specs/api-contract.md` bagian "Edit
 
 - `email`, `nama_lengkap`, dan `no_hp` juga memperbarui akun `core_users` pendaftar.
 - `kewarganegaraan_id` mengisi label `kewarganegaraan` otomatis; untuk WNA paspor, negara penerbit, negara kewarganegaraan, dan kode negara wajib dan NIK harus kosong.
-- `referrer_user_id` mengganti/menghapus referral selama status masih `draft`/`submitted`; `pihak_ketiga_user_ids` menggantikan seluruh daftar pihak ketiga.
+- `referrer_user_id` (diperbarui 2026-12-16) hanya dapat diisi sekali, pada status `draft`, `submitted`, `verified`, atau `lulus_administrasi` (pada status terakhir referral langsung `qualified`). Setelah terisi, mengganti atau menghapusnya menghasilkan 422; `pihak_ketiga_user_ids` menggantikan seluruh daftar pihak ketiga.
 - `kode_diskon` (diperbarui 2026-12-16) hanya dapat diisi bila pendaftaran belum punya kode dan belum ada tagihan pendaftaran; kode diklaim saat disimpan. Setelah terisi tidak dapat diganti: kode lain menghasilkan 422 `errors.kode_diskon` ("Kode diskon sudah diterapkan dan tidak dapat diganti."), kode yang sama diabaikan. Kode tidak valid juga 422 dan tidak ada data yang tersimpan.
 - Pendaftar berstatus `mahasiswa_baru` dikunci.
 

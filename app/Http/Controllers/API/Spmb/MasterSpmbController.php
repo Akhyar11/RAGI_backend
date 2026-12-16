@@ -492,6 +492,11 @@ class MasterSpmbController extends Controller
         $pendaftaran = $map($service->getKomponenBeban($jalurMasukId, $prodiId, true));
         $daftarUlang = $map($service->getKomponenBeban($jalurMasukId, $prodiId, false));
 
+        $potonganGelombang = app(\App\Services\Spmb\SpmbPotonganCalonService::class)->potonganGelombang(
+            isset($validated['gelombang_id']) ? (int) $validated['gelombang_id'] : null,
+            $service->buildDetailTagihan($jalurMasukId, $prodiId, false),
+        );
+
         // Sumber biaya pendaftaran hanya komponen Master Biaya SPMB.
         $hasMasterConfig = $pendaftaran->isNotEmpty() || $daftarUlang->isNotEmpty();
 
@@ -504,6 +509,7 @@ class MasterSpmbController extends Controller
                 'total_pendaftaran' => (float) $pendaftaran->sum('nominal'),
                 'beban_daftar_ulang' => $daftarUlang,
                 'total_daftar_ulang' => (float) $daftarUlang->sum('nominal'),
+                'potongan_gelombang_daftar_ulang' => round(array_sum(array_column($potonganGelombang, 'nominal_potongan')), 2),
             ],
         ]);
     }

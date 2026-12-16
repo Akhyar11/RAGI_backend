@@ -116,6 +116,22 @@ class SpmbPotonganCalonService
         return $payload;
     }
 
+    /** Potongan default gelombang untuk estimasi daftar ulang sebelum calon punya potongan kustom. */
+    public function potonganGelombang(?int $gelombangId, array $details): array
+    {
+        $pct = (float) (\App\Models\Spmb\GelombangPenerimaan::find($gelombangId)?->potongan_biaya_daftar_ulang ?? 0);
+        $payload = [];
+
+        foreach ($details as $detail) {
+            $nominal = round((float) ($detail['nominal'] ?? 0) * (min($pct, 100) / 100), 2);
+            if (($detail['berlaku_diskon'] ?? false) && $nominal > 0) {
+                $payload[] = ['komponen_biaya_id' => $detail['komponen_biaya_id'], 'nominal_potongan' => $nominal];
+            }
+        }
+
+        return $payload;
+    }
+
     /**
      * Susun payload potongan DAFTAR ULANG yang menggabungkan:
      * 1. Diskon default gelombang (`potongan_biaya_daftar_ulang`, %) untuk komponen `berlaku_diskon`.

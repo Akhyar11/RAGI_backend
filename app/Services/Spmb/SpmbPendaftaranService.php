@@ -124,7 +124,7 @@ class SpmbPendaftaranService
 
             $relationChanges = [];
             if ($hasReferrer) {
-                $this->syncReferrer($pendaftaran, $referrerId, $relationChanges);
+                $this->syncReferrer($pendaftaran, $referrerId, $relationChanges, (bool) $request?->user()?->hasPermission('spmb.manage'));
             }
             if ($hasThirdParty) {
                 $this->syncThirdParties($pendaftaran, $thirdPartyIds, $relationChanges);
@@ -162,25 +162,20 @@ class SpmbPendaftaranService
         ]);
     }
 
-    private function syncReferrer(PendaftaranCalonMhs $pendaftaran, ?int $referrerId, array &$changes): void
+    private function syncReferrer(PendaftaranCalonMhs $pendaftaran, ?int $referrerId, array &$changes, bool $olehAdmin): void
     {
         if ((int) $pendaftaran->referrer_user_id === (int) $referrerId) {
             return;
         }
 
-        if ($referrerId) {
-            $referrer = \App\Models\User::query()->findOrFail($referrerId);
-            $this->referralService->attachToPendaftaran($pendaftaran, $referrer->referral_code);
-        } else {
-            $usage = $pendaftaran->referralUsage;
-            if ($usage && $usage->status !== \App\Models\Spmb\ReferralUsage::STATUS_CLAIMED) {
-                throw ValidationException::withMessages([
-                    'referrer_user_id' => 'Referral yang sudah diproses tidak dapat dihapus.',
-                ]);
-            }
-            $usage?->delete();
-            $pendaftaran->update(['used_referral_code' => null, 'referrer_user_id' => null, 'referral_validated_at' => null]);
+        if (! $referrerId) {
+            throw ValidationException::withMessages([
+                'referrer_user_id' => 'Kode referral sudah diisi dan tidak dapat dihapus.',
+            ]);
         }
+
+        $referrer = \App\Models\User::query()->findOrFail($referrerId);
+        $this->referralService->attachToPendaftaran($pendaftaran, $referrer->referral_code, $olehAdmin);
         $changes['referrer_user_id'] = $referrerId;
     }
 

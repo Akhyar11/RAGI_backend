@@ -204,7 +204,7 @@ Controller ini mengelola fitur **Kode Referral (Rujukan) Mahasiswa Baru**. Setia
 - Kolom `used_referral_code`, `referrer_user_id`, dan `referral_validated_at` tersimpan di `spmb_pendaftaran_calon_mhs`.
 - Setiap penggunaan kode tercatat di tabel `spmb_referral_usages` (satu baris per pendaftaran, unik).
 - Penggunaan referral otomatis menjadi `qualified` saat pendaftaran berstatus `lulus_administrasi`, dan `cancelled` saat `gagal_administrasi`.
-- Kode hanya dapat diubah selama status pendaftaran `draft` atau `submitted`.
+- Kode hanya dapat diisi sekali dan tidak dapat diganti atau dihapus. Calon mahasiswa mengisinya selama status `draft`/`submitted`; admin (`spmb.manage`) juga pada `verified` dan `lulus_administrasi`.
 
 ---
 
