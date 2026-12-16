@@ -26,7 +26,7 @@ Data mahasiswa, pembuatan NIM, sinkronisasi SPMB/Feeder, konversi transfer, dan 
 | GET | `/api/v1/siakad/mahasiswa` | Daftar mahasiswa berpaginasi | ✅ |
 | POST | `/api/v1/siakad/mahasiswa` | Tambah mahasiswa | ✅ |
 | POST | `/api/v1/siakad/mahasiswa/generate-nim` | Generate NIM mahasiswa | ✅ |
-| POST | `/api/v1/siakad/mahasiswa/generate-missing-nims` | Generate NIM massal | ✅ |
+| POST | `/api/v1/siakad/mahasiswa/generate-missing-nims` | Pratinjau / generate NIM massal | ✅ |
 | POST | `/api/v1/siakad/mahasiswa/import-nim` | Import hasil pemetaan NIM dari file CSV | ✅ |
 | POST | `/api/v1/siakad/mahasiswa/sync-from-spmb` | Sinkronisasi dari pendaftar SPMB (hanya yang sudah mahasiswa baru, atau lulus dengan daftar ulang lunas) | ✅ |
 | GET | `/api/v1/siakad/mahasiswa/konversi` | Daftar konversi transfer | ✅ |
@@ -214,7 +214,7 @@ Data awal diisi `SiakadRefBiodataSeeder` (idempoten; jalankan `php artisan db:se
     "message": "NIM berhasil di-generate.",
     "data": {
         "id": 15,
-        "nim": "26070001",
+        "nim": "A26001",
         "nama_lengkap": "Rian Ardiansyah",
         "program_studi_id": 7,
         "angkatan": 2026,
@@ -235,6 +235,26 @@ Data awal diisi `SiakadRefBiodataSeeder` (idempoten; jalankan `php artisan db:se
 }
 ```
 
+Butuh permission `siakad.mahasiswa.manage`.
+
+### Response 401
+```json
+{ "message": "Unauthenticated." }
+```
+
+### Response 403
+```json
+{ "message": "Tidak berwenang mengelola NIM." }
+```
+
+### Response 422 (prodi tanpa inisial NIM)
+```json
+{
+  "message": "Generate NIM gagal: prodi Perhotelan belum memiliki inisial (prefix NIM). Isi di SIAKAD > Master > Fakultas > Prodi.",
+  "errors": { "prefix_nim": ["Generate NIM gagal: prodi Perhotelan belum memiliki inisial (prefix NIM). Isi di SIAKAD > Master > Fakultas > Prodi."] }
+}
+```
+
 ---
 
 ## [GET] /api/v1/siakad/mahasiswa/{id}
@@ -247,6 +267,18 @@ Data awal diisi `SiakadRefBiodataSeeder` (idempoten; jalankan `php artisan db:se
 **404 Not Found**
 ```json
 { "status": "error", "message": "No query results for model [App\\Models\\Siakad\\Mahasiswa] 99." }
+```
+
+Cakupan akses sama dengan daftar (dosen: hanya mahasiswa bimbingan, selain itu `404`). Butuh `siakad.mahasiswa.manage` / `siakad.mahasiswa.read`, atau pemilik data.
+
+### Response 401
+```json
+{ "message": "Unauthenticated." }
+```
+
+### Response 403
+```json
+{ "message": "Tidak berwenang melihat data mahasiswa." }
 ```
 
 ---
@@ -811,13 +843,26 @@ Format kolom CSV:
 }
 ```
 
+Butuh permission `siakad.mahasiswa.manage`. Baris yang NIM-nya sudah dipakai mahasiswa atau akun lain dilewati dan dicantumkan di `data.errors`.
+
+### Response 401
+```json
+{ "message": "Unauthenticated." }
+```
+
+### Response 403
+```json
+{ "message": "Tidak berwenang mengelola NIM." }
+```
+
 ---
 
 ### Catatan Tambahan
 
 > - Format NIM otomatis mengikuti `siakad_program_studi.prefix_nim`:
 >   - Jika prodi punya `prefix_nim` (mis. Otomotif = `A`): `{PREFIX}{2-digit tahun}{3-digit urut}`, cth `A25001`, `A25002`.
->   - Jika kosong: fallback standar `{2-digit tahun}{2-digit prodiId}{4-digit urut}`, cth `25010001`.
+>   - Jika kosong: generate **ditolak** (422, key `prefix_nim`). Tidak ada format cadangan.
+>   - Nomor urut menghitung juga mahasiswa terhapus (soft delete).
 >   - Atur via `PUT /api/v1/siakad/akademik/prodi/{id}` dengan body `{"prefix_nim": "A"}` (huruf/angka, maks. 10, unik).
 >   - Berlaku untuk `POST /generate-nim`, `POST /generate-missing-nims`, dan konversi otomatis SPMB (`sync-from-spmb` / event daftar-ulang lunas).
 >   - Untuk format bebas sekali pakai tetap bisa via `custom_nim` (satuan) atau kolom `NIM_BARU` pada Export/Import CSV massal.
@@ -830,6 +875,178 @@ Format kolom CSV:
 >   dibiarkan null (tidak dikarang).
 > - Soft delete + restore berlaku pada data mahasiswa.
 > - Password/token tidak pernah dikembalikan pada response.
+
+## [POST] /api/v1/siakad/mahasiswa/generate-missing-nims
+
+Pratinjau atau generate NIM massal. Butuh permission `siakad.mahasiswa.manage`.
+
+### Headers
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+| `Content-Type` | `application/json` | ✅ |
+
+### Request Body
+| Field | Type | Required | Deskripsi |
+|---|---|---|---|
+| `ids` | integer[] | ❌ | Mahasiswa yang dicentang. Bila diisi, filter diabaikan (cakupan akses dosen tetap berlaku) |
+| `search`, `program_studi_id`, `angkatan`, `status`, `kelas`, `dosen_wali_id`, `nim_status` | | ❌ | Filter sama dengan daftar mahasiswa; dipakai bila `ids` kosong |
+| `preview` | boolean | ❌ | `true`: hanya rencana, tanpa menyimpan |
+| `ganti_nim_lama` | boolean | ❌ | `true`: ganti NIM yang tidak sesuai format (default `false`) |
+
+```json
+{ "ids": [12], "preview": true, "ganti_nim_lama": true }
+```
+
+`items[].status`: `baru`, `ganti`, `sudah_sesuai`, `dipertahankan`, `tanpa_prefix`, `tanpa_angkatan`. `items[].prodi_tanpa_prefix`: prodi mahasiswa belum punya `prefix_nim`.
+
+Penggantian NIM ikut memperbarui salinan NIM di SPMB dan SIKEU serta `core_users.username` yang sebelumnya sama dengan NIM lama, dan dicatat di audit (`username_diubah`, `salinan`).
+
+### Response 200 (pratinjau)
+```json
+{
+  "status": "success",
+  "message": "Pratinjau generate NIM berhasil dimuat.",
+  "data": {
+    "items": [
+      {
+        "id": 12, "nama_lengkap": "Budi", "program_studi": "Teknologi Rekayasa Otomotif", "angkatan": 2027,
+        "nim_lama": "27030001", "nim_baru": "A27001", "status": "ganti", "prodi_tanpa_prefix": false
+      }
+    ],
+    "total": 1,
+    "akan_diproses": 1,
+    "prodi_tanpa_prefix": [],
+    "bisa_diproses": true,
+    "generated_count": 0
+  }
+}
+```
+
+### Response 200 (generate)
+```json
+{
+  "status": "success",
+  "message": "NIM berhasil ditetapkan untuk 1 mahasiswa.",
+  "data": {
+    "items": [
+      {
+        "id": 12, "nama_lengkap": "Budi", "program_studi": "Teknologi Rekayasa Otomotif", "angkatan": 2027,
+        "nim_lama": "27030001", "nim_baru": "A27001", "status": "ganti", "prodi_tanpa_prefix": false
+      }
+    ],
+    "total": 1,
+    "akan_diproses": 1,
+    "prodi_tanpa_prefix": [],
+    "bisa_diproses": true,
+    "generated_count": 1
+  }
+}
+```
+
+### Response 400 (prodi tanpa prefix / angkatan kosong; tidak ada yang disimpan)
+```json
+{
+  "status": "error",
+  "message": "Generate NIM gagal: prodi berikut belum memiliki inisial (prefix NIM): Perhotelan.",
+  "errors": { "prodi_tanpa_prefix": ["Perhotelan"] }
+}
+```
+
+### Response 400 (melebihi 1000 mahasiswa)
+```json
+{
+  "status": "error",
+  "message": "1500 mahasiswa terpilih, melebihi batas 1000. Persempit filter atau centang mahasiswa yang dituju."
+}
+```
+
+### Response 401
+```json
+{ "message": "Unauthenticated." }
+```
+
+### Response 403
+```json
+{ "message": "Tidak berwenang mengelola NIM." }
+```
+
+### Response 422 (NIM sudah menjadi username akun lain)
+```json
+{
+  "message": "NIM A27001 sudah dipakai sebagai username akun lain (mahasiswa Budi).",
+  "errors": { "nim": ["NIM A27001 sudah dipakai sebagai username akun lain (mahasiswa Budi)."] }
+}
+```
+
+---
+
+## [POST] /api/v1/siakad/mahasiswa/sync-from-spmb
+
+Sumber: pendaftar SPMB berstatus mahasiswa baru, atau lulus dengan daftar ulang lunas. Butuh permission `siakad.mahasiswa.manage`. Tanpa request body.
+
+### Headers
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+| `Content-Type` | `application/json` | ✅ |
+
+Sync ulang tidak membuat mahasiswa ganda: data yang sudah ada (cocok NIM/NIK/akun) diperbarui dan dihitung di `updated_count`. Pendaftar yang gagal dilewati (`skipped_count`) tanpa membatalkan pendaftar lain. NIM baru mensyaratkan `prefix_nim` prodi terisi. Ringkasan dicatat di audit.
+
+### Response 200 (sukses sebagian)
+```json
+{
+  "status": "success",
+  "message": "Berhasil menyinkronkan 1 mahasiswa baru dari modul SPMB ke SIAKAD. 1 gagal. Dewi: ...",
+  "data": {
+    "fetched_count": 2,
+    "synced_count": 1,
+    "created_count": 1,
+    "updated_count": 0,
+    "skipped_count": 1,
+    "errors": ["Dewi: Generate NIM gagal: prodi Perhotelan belum memiliki inisial (prefix NIM)."]
+  }
+}
+```
+
+### Response 200 (tidak ada data)
+```json
+{
+  "status": "success",
+  "message": "Tidak ada pendaftar SPMB yang perlu disinkronkan saat ini.",
+  "data": { "synced_count": 0 }
+}
+```
+
+### Response 401
+```json
+{ "message": "Unauthenticated." }
+```
+
+### Response 403
+```json
+{ "message": "Tidak berwenang mengelola NIM." }
+```
+
+### Response 422 (semua gagal karena data)
+```json
+{
+  "status": "error",
+  "message": "Sinkronisasi gagal untuk 1 pendaftar. Dewi: ...",
+  "errors": { "pendaftar": ["Dewi: Generate NIM gagal: prodi Perhotelan belum memiliki inisial (prefix NIM)."] }
+}
+```
+
+### Response 500 (semua gagal, ada kegagalan server)
+```json
+{
+  "status": "error",
+  "message": "Sinkronisasi gagal untuk 1 pendaftar. Dewi: gagal diproses, periksa log server.",
+  "errors": { "pendaftar": ["Dewi: gagal diproses, periksa log server."] }
+}
+```
 
 ## Status Akademik PDDIKTI
 

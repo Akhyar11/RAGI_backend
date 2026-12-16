@@ -405,6 +405,7 @@ Tambah skala nilai mutu baru.
 |---|---|---|---|---|
 | `search` | string | ❌ | — | Cari `nama` / `kode_prodi` |
 | `fakultas_id` | integer | ❌ | — | Filter fakultas |
+| `prefix_nim` | string | ❌ | — | `terisi` atau `kosong`: status inisial NIM prodi |
 | `all` | boolean | ❌ | `false` | Abaikan batas scoping prodi bagi Admin OBE (ambil seluruh prodi aktif) |
 | `include_inactive` | boolean | ❌ | `false` | Sertakan prodi aktif dan nonaktif; hanya untuk Super Admin atau pengguna dengan permission `siakad.master.manage` |
 | `is_active` | boolean | ❌ | — | Filter status program studi; dapat dipakai bersama `include_inactive=true` |

@@ -18,14 +18,72 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
+use App\Services\Siakad\NimService;
 
 class MahasiswaController extends Controller
 {
+    private const BATAS_GENERATE_NIM = 1000;
+
     public function index(Request $request)
     {
         $perPage = min(100, $request->integer('per_page', 15));
         $query = Mahasiswa::with(['programStudi', 'dosenWali', 'konversiTransfer.details.mataKuliahDiakui', 'spmbKonversi.pendaftaranCalonMhs']);
 
+        $this->terapkanFilterDaftar($query, $request);
+
+        $allowedSortColumns = ['created_at', 'nim', 'nama_lengkap', 'angkatan', 'kelas'];
+        $sortBy = in_array($request->sort_by, $allowedSortColumns) ? $request->sort_by : 'created_at';
+        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
+        $query->orderBy($sortBy, $sortOrder);
+
+        $data = $query->paginate($perPage);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Data mahasiswa berhasil dimuat',
+            'data' => $data->items(),
+            'meta' => [
+                'current_page' => $data->currentPage(),
+                'per_page' => $data->perPage(),
+                'total' => $data->total(),
+                'last_page' => $data->lastPage(),
+                'from' => $data->firstItem(),
+                'to' => $data->lastItem(),
+            ],
+            'filters' => [
+                'search' => $request->search,
+                'program_studi_id' => $request->program_studi_id,
+                'angkatan' => $request->angkatan,
+                'status' => $request->status,
+                'kelas_id' => $request->kelas_id,
+                'kelas' => $request->filled('kelas') ? strtoupper(trim((string) $request->kelas)) : $request->kelas,
+                'sort_by' => $sortBy,
+                'sort_order' => $sortOrder,
+            ]
+        ]);
+    }
+
+    public function show(Request $request, $id)
+    {
+        $query = Mahasiswa::with(['programStudi', 'dosenWali', 'konversiTransfer.details.mataKuliahDiakui', 'krs.krsDetails.kelas.mataKuliah', 'krs.krsDetails.mataKuliah', 'khs']);
+        $this->terapkanCakupanAkses($query, $request);
+        $mhs = $query->findOrFail($id);
+        $user = $request->user();
+        abort_unless(
+            $user && ($user->can('siakad.mahasiswa.manage') || $user->can('siakad.mahasiswa.read') || (int) $mhs->user_id === (int) $user->id),
+            403,
+            'Tidak berwenang melihat data mahasiswa.'
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Detail mahasiswa berhasil dimuat',
+            'data' => $mhs
+        ]);
+    }
+
+    private function terapkanFilterDaftar(\Illuminate\Database\Eloquent\Builder $query, Request $request): void
+    {
         if ($request->filled('search')) {
             $search = $request->search;
             $query->where(function ($q) use ($search) {
@@ -78,6 +136,11 @@ class MahasiswaController extends Controller
             $query->where('kelas', $kelas);
         }
 
+        $this->terapkanCakupanAkses($query, $request);
+    }
+
+    private function terapkanCakupanAkses(\Illuminate\Database\Eloquent\Builder $query, Request $request): void
+    {
         // Dosen/PA hanya melihat mahasiswa bimbingannya (kecuali BAAK/kaprodi).
         // Catatan: isAdmin() true juga untuk dosen (permission update SIMPEG),
         // sehingga dipakai cek peran eksplisit.
@@ -88,48 +151,6 @@ class MahasiswaController extends Controller
             $dosen = \App\Models\Siakad\Dosen::where('user_id', $user->id)->first();
             $query->where('dosen_wali_id', $dosen?->id ?? -1);
         }
-
-        $allowedSortColumns = ['created_at', 'nim', 'nama_lengkap', 'angkatan', 'kelas'];
-        $sortBy = in_array($request->sort_by, $allowedSortColumns) ? $request->sort_by : 'created_at';
-        $sortOrder = $request->sort_order === 'asc' ? 'asc' : 'desc';
-        $query->orderBy($sortBy, $sortOrder);
-
-        $data = $query->paginate($perPage);
-
-        return response()->json([
-            'status' => 'success',
-            'message' => 'Data mahasiswa berhasil dimuat',
-            'data' => $data->items(),
-            'meta' => [
-                'current_page' => $data->currentPage(),
-                'per_page' => $data->perPage(),
-                'total' => $data->total(),
-                'last_page' => $data->lastPage(),
-                'from' => $data->firstItem(),
-                'to' => $data->lastItem(),
-            ],
-            'filters' => [
-                'search' => $request->search,
-                'program_studi_id' => $request->program_studi_id,
-                'angkatan' => $request->angkatan,
-                'status' => $request->status,
-                'kelas_id' => $request->kelas_id,
-                'kelas' => $request->filled('kelas') ? strtoupper(trim((string) $request->kelas)) : $request->kelas,
-                'sort_by' => $sortBy,
-                'sort_order' => $sortOrder,
-            ]
-        ]);
-    }
-
-    public function show($id)
-    {
-        $mhs = Mahasiswa::with(['programStudi', 'dosenWali', 'konversiTransfer.details.mataKuliahDiakui', 'krs.krsDetails.kelas.mataKuliah', 'krs.krsDetails.mataKuliah', 'khs'])->findOrFail($id);
-
-        return response()->json([
-            'status' => 'success',
-            'message' => 'Detail mahasiswa berhasil dimuat',
-            'data' => $mhs
-        ]);
     }
 
     public function store(Request $request)
@@ -328,6 +349,12 @@ class MahasiswaController extends Controller
 
     public function generateNim(Request $request)
     {
+        return DB::transaction(fn () => $this->prosesGenerateNim($request));
+    }
+
+    private function prosesGenerateNim(Request $request)
+    {
+        abort_unless($request->user()?->can('siakad.mahasiswa.manage'), 403, 'Tidak berwenang mengelola NIM.');
         $request->validate([
             'program_studi_id' => 'required|exists:siakad_program_studi,id',
             'angkatan' => 'required|integer',
@@ -370,7 +397,7 @@ class MahasiswaController extends Controller
         }
 
         // Cek duplikasi NIM terhadap mahasiswa lain
-        $duplicate = Mahasiswa::where('nim', $nim)
+        $duplicate = Mahasiswa::withTrashed()->where('nim', $nim)
             ->when($request->filled('id'), fn($q) => $q->where('id', '!=', $request->id))
             ->first();
         if ($duplicate) {
@@ -382,7 +409,7 @@ class MahasiswaController extends Controller
 
         if ($request->filled('id')) {
             $mhs = Mahasiswa::findOrFail($request->id);
-            $mhs->update(['nim' => $nim]);
+            app(NimService::class)->terapkan($mhs, $nim);
         } else {
             $mhs = Mahasiswa::create([
                 'program_studi_id' => $request->program_studi_id,
@@ -403,50 +430,90 @@ class MahasiswaController extends Controller
         ], 201);
     }
 
-    public function generateMissingNims(Request $request)
+    /**
+     * Generate NIM massal. Cakupan: mahasiswa yang dicentang (ids); bila kosong, seluruh hasil filter.
+     * preview=true hanya mengembalikan rencana tanpa menyimpan.
+     */
+    public function generateMissingNims(Request $request, NimService $nimService)
     {
-        $unassigned = Mahasiswa::with('spmbKonversi.pendaftaranCalonMhs')
-            ->where(function ($q) {
-                $q->whereNull('nim')->orWhere('nim', '');
-            })
-            ->get();
+        abort_unless($request->user()?->can('siakad.mahasiswa.manage'), 403, 'Tidak berwenang mengelola NIM.');
+        $request->validate([
+            'ids' => 'nullable|array',
+            'ids.*' => 'integer',
+            'preview' => 'nullable|boolean',
+            'ganti_nim_lama' => 'nullable|boolean',
+        ]);
 
-        if ($unassigned->isEmpty()) {
+        return DB::transaction(function () use ($request, $nimService) {
+            $query = Mahasiswa::with('programStudi');
+            if (!empty($request->input('ids'))) {
+                // Centang mengabaikan filter, tetapi tidak pernah melampaui cakupan akses.
+                $this->terapkanCakupanAkses($query, $request);
+                $query->whereIn('id', $request->input('ids'));
+            } else {
+                $this->terapkanFilterDaftar($query, $request);
+            }
+
+            $total = (clone $query)->count();
+            if ($total > self::BATAS_GENERATE_NIM) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => "{$total} mahasiswa terpilih, melebihi batas " . self::BATAS_GENERATE_NIM . ". Persempit filter atau centang mahasiswa yang dituju.",
+                ], 400);
+            }
+
+            $query->orderBy('program_studi_id')->orderBy('angkatan')->orderBy('nama_lengkap');
+            if (!$request->boolean('preview')) {
+                // Kunci sebelum membaca mahasiswa, agar klik ganda tidak menimpa NIM dari proses pertama.
+                $nimService->kunciProdi((clone $query)->pluck('program_studi_id'));
+                $query->lockForUpdate();
+            }
+            $mahasiswas = $query->get();
+            $rencana = $nimService->rencana($mahasiswas, $request->boolean('ganti_nim_lama'));
+            $akanDiproses = $rencana->whereIn('status', [NimService::STATUS_BARU, NimService::STATUS_GANTI]);
+            $penghambat = $rencana->whereIn('status', [NimService::STATUS_TANPA_PREFIX, NimService::STATUS_TANPA_ANGKATAN]);
+            $data = [
+                'items' => $rencana,
+                'total' => $total,
+                'akan_diproses' => $akanDiproses->count(),
+                'prodi_tanpa_prefix' => $penghambat->where('status', NimService::STATUS_TANPA_PREFIX)
+                    ->map(fn ($item) => $item['program_studi'] ?? 'Tanpa Program Studi')->unique()->values(),
+                'bisa_diproses' => $penghambat->isEmpty() && $akanDiproses->isNotEmpty(),
+                'generated_count' => 0,
+            ];
+
+            if ($request->boolean('preview')) {
+                return response()->json([
+                    'status' => 'success',
+                    'message' => 'Pratinjau generate NIM berhasil dimuat.',
+                    'data' => $data,
+                ]);
+            }
+
+            if ($penghambat->isNotEmpty()) {
+                $prodi = $data['prodi_tanpa_prefix']->implode(', ');
+
+                return response()->json([
+                    'status' => 'error',
+                    'message' => $prodi !== ''
+                        ? "Generate NIM gagal: prodi berikut belum memiliki inisial (prefix NIM): {$prodi}."
+                        : 'Generate NIM gagal: ada mahasiswa tanpa tahun angkatan.',
+                    'errors' => ['prodi_tanpa_prefix' => $data['prodi_tanpa_prefix']],
+                ], 400);
+            }
+
+            $byId = $mahasiswas->keyBy('id');
+            foreach ($akanDiproses as $item) {
+                $nimService->terapkan($byId[$item['id']], $item['nim_baru']);
+            }
+            $data['generated_count'] = $akanDiproses->count();
+
             return response()->json([
                 'status' => 'success',
-                'message' => 'Semua data mahasiswa sudah memiliki NIM lengkap. Tidak ada perubahan yang dilakukan.',
-                'data' => ['generated_count' => 0]
+                'message' => "NIM berhasil ditetapkan untuk {$data['generated_count']} mahasiswa.",
+                'data' => $data,
             ]);
-        }
-
-        $scheme = $request->input('scheme', 'standard'); // standard | no_pendaftaran
-        $konversiService = app(\App\Services\Spmb\SpmbKonversiService::class);
-        $count = 0;
-
-        foreach ($unassigned as $mhs) {
-            $nim = null;
-            if ($scheme === 'no_pendaftaran') {
-                $noDaftar = $mhs->spmbKonversi?->pendaftaranCalonMhs?->no_pendaftaran;
-                if (!empty($noDaftar) && !Mahasiswa::where('nim', $noDaftar)->where('id', '!=', $mhs->id)->exists()) {
-                    $nim = $noDaftar;
-                }
-            }
-
-            if (empty($nim)) {
-                $angkatan = $mhs->angkatan ?: (int)date('Y');
-                $prodiId = $mhs->program_studi_id ?: 1;
-                $nim = $konversiService->generateNIM($angkatan, $prodiId);
-            }
-
-            $mhs->update(['nim' => $nim]);
-            $count++;
-        }
-
-        return response()->json([
-            'status' => 'success',
-            'message' => "Berhasil menetapkan NIM resmi untuk {$count} mahasiswa yang sebelumnya belum memiliki NIM (" . ($scheme === 'no_pendaftaran' ? 'mengutamakan No. Pendaftaran SPMB' : 'Format Standar') . ").",
-            'data' => ['generated_count' => $count]
-        ]);
+        });
     }
 
     /**
@@ -570,6 +637,7 @@ class MahasiswaController extends Controller
      */
     public function importNimData(Request $request)
     {
+        abort_unless($request->user()?->can('siakad.mahasiswa.manage'), 403, 'Tidak berwenang mengelola NIM.');
         $request->validate([
             'file' => 'required|file|mimes:csv,txt|max:5120',
         ]);
@@ -625,8 +693,12 @@ class MahasiswaController extends Controller
                     continue;
                 }
 
-                $mhs->update(['nim' => $nimBaru]);
-                $updatedCount++;
+                try {
+                    app(NimService::class)->terapkan($mhs, $nimBaru);
+                    $updatedCount++;
+                } catch (\Illuminate\Validation\ValidationException $e) {
+                    $errors[] = "Baris {$line}: {$e->getMessage()}";
+                }
             }
 
             DB::commit();
@@ -649,6 +721,7 @@ class MahasiswaController extends Controller
 
     public function syncFromSpmb(Request $request)
     {
+        abort_unless($request->user()?->can('siakad.mahasiswa.manage'), 403, 'Tidak berwenang mengelola NIM.');
         $pendaftarList = \App\Models\Spmb\PendaftaranCalonMhs::with(['hasilSeleksi', 'programStudi'])
             ->where(function ($q) {
                 $q->where('status', \App\Models\Spmb\PendaftaranCalonMhs::STATUS_MAHASISWA_BARU)
@@ -670,15 +743,56 @@ class MahasiswaController extends Controller
         $konversiService = app(\App\Services\Spmb\SpmbKonversiService::class);
         $synced = 0;
 
+        $gagal = [];
+        $dibuat = 0;
+        $adaErrorSistem = false;
         foreach ($pendaftarList as $pendaftaran) {
-            $konversiService->prosesKonversi($pendaftaran, $request->user()?->id);
-            $synced++;
+            try {
+                $sebelum = Mahasiswa::withTrashed()->count();
+                $konversiService->prosesKonversi($pendaftaran, $request->user()?->id);
+                $synced++;
+                $dibuat += Mahasiswa::withTrashed()->count() > $sebelum ? 1 : 0;
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $gagal[] = "{$pendaftaran->nama_lengkap}: {$e->getMessage()}";
+            } catch (\Throwable $e) {
+                $adaErrorSistem = true;
+                \Illuminate\Support\Facades\Log::warning("Sync SPMB gagal (pendaftaran {$pendaftaran->id}): {$e->getMessage()}");
+                $gagal[] = "{$pendaftaran->nama_lengkap}: gagal diproses, periksa log server.";
+            }
+        }
+
+        try {
+            AuditLogService::record(
+                module: 'SIAKAD',
+                action: 'sync_from_spmb',
+                tableName: 'siakad_mahasiswa',
+                newValues: ['synced_count' => $synced, 'created_count' => $dibuat, 'skipped_count' => count($gagal)],
+                request: $request
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Audit log sync_from_spmb gagal: ' . $e->getMessage());
+        }
+
+        if ($synced === 0 && $gagal !== []) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Sinkronisasi gagal untuk ' . count($gagal) . ' pendaftar. ' . $gagal[0],
+                'errors' => ['pendaftar' => $gagal],
+            ], $adaErrorSistem ? 500 : 422);
         }
 
         return response()->json([
             'status' => 'success',
-            'message' => "Berhasil menyinkronkan {$synced} mahasiswa baru dari modul SPMB ke SIAKAD.",
-            'data' => ['synced_count' => $synced]
+            'message' => "Berhasil menyinkronkan {$synced} mahasiswa baru dari modul SPMB ke SIAKAD."
+                . ($gagal ? ' ' . count($gagal) . ' gagal. ' . $gagal[0] : ''),
+            'data' => [
+                'fetched_count' => $pendaftarList->count(),
+                'synced_count' => $synced,
+                'created_count' => $dibuat,
+                'updated_count' => $synced - $dibuat,
+                'skipped_count' => count($gagal),
+                'errors' => $gagal,
+            ],
         ]);
     }
 

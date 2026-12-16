@@ -49,15 +49,12 @@ class SpmbGenerateNimTest extends TestCase
         $this->assertSame('C26002', $nim);
     }
 
-    public function test_generate_nim_memakai_format_fallback_saat_prefix_nim_kosong(): void
+    public function test_generate_nim_gagal_saat_prefix_nim_kosong(): void
     {
         $prodi = $this->makeProgramStudi(['prefix_nim' => null]);
 
-        $nim = (new SpmbKonversiService())->generateNIM(2026, $prodi->id);
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
 
-        $this->assertSame(
-            '26' . str_pad((string) $prodi->id, 2, '0', STR_PAD_LEFT) . '0001',
-            $nim
-        );
+        (new SpmbKonversiService())->generateNIM(2026, $prodi->id);
     }
 }

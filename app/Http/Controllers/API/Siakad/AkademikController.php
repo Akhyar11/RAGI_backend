@@ -530,6 +530,12 @@ class AkademikController extends Controller
             $query->where(fn($q) => $q->where('nama', 'like', "%{$s}%")->orWhere('kode_prodi', 'like', "%{$s}%")->orWhere('kode_prodi_dikti', 'like', "%{$s}%"));
         }
 
+        if ($request->prefix_nim === 'terisi') {
+            $query->whereNotNull('prefix_nim')->where('prefix_nim', '!=', '');
+        } elseif ($request->prefix_nim === 'kosong') {
+            $query->where(fn($q) => $q->whereNull('prefix_nim')->orWhere('prefix_nim', ''));
+        }
+
         $allowedSort = ['nama', 'kode_prodi', 'kode_prodi_dikti', 'jenjang', 'akreditasi', 'id', 'created_at'];
         $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'nama';
         $sortOrder = $request->sort_order === 'desc' ? 'desc' : 'asc';

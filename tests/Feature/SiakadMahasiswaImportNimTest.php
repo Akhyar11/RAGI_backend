@@ -132,11 +132,10 @@ class SiakadMahasiswaImportNimTest extends TestCase
         $this->assertSame('D25011', $nim);
     }
 
-    public function test_generate_nim_uses_standard_fallback_when_prefix_is_empty(): void
+    public function test_generate_nim_fails_when_prefix_is_empty(): void
     {
-        $nim = app(SpmbKonversiService::class)->generateNIM(2025, $this->prodi->id);
-        $expectedPrefix = '25' . str_pad((string) $this->prodi->id, 2, '0', STR_PAD_LEFT);
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
 
-        $this->assertSame($expectedPrefix . '0001', $nim);
+        app(SpmbKonversiService::class)->generateNIM(2025, $this->prodi->id);
     }
 }
