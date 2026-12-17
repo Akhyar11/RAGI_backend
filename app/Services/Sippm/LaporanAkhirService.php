@@ -42,7 +42,7 @@ class LaporanAkhirService
                 'proposal.programStudi',
                 'proposal.publikasi',
                 'proposal.hkiDanBuku',
-                'pencairanDana' => fn ($q) => $q->with('periode')->orderBy('termin_ke', 'asc'),
+                'pencairanDana' => fn ($q) => $q->with(['periode', 'sikeuPengajuan:id,bukti_pencairan_path'])->orderBy('termin_ke', 'asc'),
                 'monev',
                 'laporan',
             ]);
@@ -143,7 +143,7 @@ class LaporanAkhirService
                 'proposal.logbooks',
                 'proposal.publikasi',
                 'proposal.hkiDanBuku',
-                'pencairanDana' => fn ($q) => $q->with('periode')->orderBy('termin_ke', 'asc'),
+                'pencairanDana' => fn ($q) => $q->with(['periode', 'sikeuPengajuan:id,bukti_pencairan_path'])->orderBy('termin_ke', 'asc'),
                 'monev',
                 'laporan',
             ])

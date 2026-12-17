@@ -695,6 +695,7 @@ Route::middleware('auth:api')->prefix('sippm')->group(function () {
     Route::post('kontrak/{id}/approve-spk', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'approveSpk']);
     Route::get('pencairan', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'indexPencairan']);
     Route::post('pencairan/kirim-bundle', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'kirimBundlePencairan']);
+    Route::get('pencairan/{id}/bukti-transfer', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'downloadBuktiTransfer'])->whereNumber('id');
     Route::post('pencairan/{id}/upload-resi-sikeu', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'uploadResiSikeu']);
     Route::get('monev', [App\Http\Controllers\Sippm\MonevHibahController::class, 'index']);
     Route::get('monev/{id}', [App\Http\Controllers\Sippm\MonevHibahController::class, 'show']);

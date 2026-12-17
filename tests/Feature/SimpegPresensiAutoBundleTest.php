@@ -178,4 +178,49 @@ class SimpegPresensiAutoBundleTest extends TestCase
                 'meta',
             ]);
     }
+
+    public function test_bundle_matrix_excludes_dosen_luar_when_printing_bundle()
+    {
+        $dosenLuar = Pegawai::create([
+            'nip' => '199505052024011099',
+            'nama_lengkap' => 'Dr. Dosen Luar Biasa',
+            'jenis_pegawai' => 'dosen',
+            'status_kepegawaian' => 'dosen_luar',
+            'status' => 'aktif',
+            'is_active' => true,
+        ]);
+
+        PresensiPegawai::create([
+            'pegawai_id' => $this->pegawai1->id,
+            'tanggal' => '2026-01-28',
+            'jam_masuk' => '08:00:00',
+            'status_kehadiran' => 'hadir',
+        ]);
+
+        PresensiPegawai::create([
+            'pegawai_id' => $dosenLuar->id,
+            'tanggal' => '2026-01-28',
+            'jam_masuk' => '08:10:00',
+            'status_kehadiran' => 'hadir',
+        ]);
+
+        app(PresensiBundleService::class)->autoSyncBundlesFromRealtime();
+        $bundle = PresensiPeriode::where('bulan_tahun', '2026-02')->firstOrFail();
+
+        // Tampilan normal masih menyertakan status_kepegawaian setiap pegawai
+        $resNormal = $this->actingAs($this->admin, 'api')
+            ->getJson("/api/simpeg/presensi/{$bundle->id}?bundle=1&view=matrix");
+        $resNormal->assertStatus(200);
+        $normalIds = collect($resNormal->json('data.matrix'))->pluck('pegawai_id')->all();
+        $this->assertContains($this->pegawai1->id, $normalIds);
+        $this->assertContains($dosenLuar->id, $normalIds);
+
+        // Mode cetak bundle (exclude_dosen_luar=1) mengecualikan pegawai berstatus dosen_luar
+        $resCetak = $this->actingAs($this->admin, 'api')
+            ->getJson("/api/simpeg/presensi/{$bundle->id}?bundle=1&view=matrix&exclude_dosen_luar=1");
+        $resCetak->assertStatus(200);
+        $cetakIds = collect($resCetak->json('data.matrix'))->pluck('pegawai_id')->all();
+        $this->assertContains($this->pegawai1->id, $cetakIds);
+        $this->assertNotContains($dosenLuar->id, $cetakIds);
+    }
 }

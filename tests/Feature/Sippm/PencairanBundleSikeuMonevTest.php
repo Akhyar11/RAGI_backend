@@ -374,4 +374,84 @@ class PencairanBundleSikeuMonevTest extends TestCase
             'status' => 'selesai',
         ]);
     }
+
+    public function test_bukti_pembayaran_sikeu_termin_1_and_2_visible_and_downloadable_in_sippm(): void
+    {
+        $resFilter = $this->actingAs($this->adminLppm, 'api')
+            ->getJson("/api/sippm/pencairan?periode_id={$this->periodeGanjil->id}");
+        $resFilter->assertOk();
+        $kontrakId = $resFilter->json('data.0.id');
+
+        // Kirim bundle Termin 1 & cairkan dengan upload bukti pembayaran oleh SIKEU
+        $bundleT1Id = $this->actingAs($this->adminLppm, 'api')
+            ->postJson('/api/sippm/pencairan/kirim-bundle', [
+                'items' => [[
+                    'kontrak_id' => $kontrakId,
+                    'termin_ke' => 1,
+                    'nominal' => 2100000,
+                    'persen_pencairan' => 70,
+                ]],
+            ])
+            ->assertCreated()
+            ->json('data.0.id');
+
+        $buktiT1File = UploadedFile::fake()->createWithContent('bukti_t1.pdf', '%PDF-1.4 bukti transfer termin 1');
+        $this->actingAs($this->adminSikeu, 'api')
+            ->post("/api/v1/sikeu/pengajuan-operasional/{$bundleT1Id}/pencairan", [
+                'nominal_cair' => 2100000,
+                'tanggal_pencairan' => now()->toDateString(),
+                'unit_kas_id' => $this->unitKas->id,
+                'bukti_pencairan' => $buktiT1File,
+            ])
+            ->assertOk();
+
+        // Kirim bundle Termin 2 & cairkan dengan upload bukti pembayaran oleh SIKEU
+        $bundleT2Id = $this->actingAs($this->adminLppm, 'api')
+            ->postJson('/api/sippm/pencairan/kirim-bundle', [
+                'items' => [[
+                    'kontrak_id' => $kontrakId,
+                    'termin_ke' => 2,
+                    'nominal' => 900000,
+                    'persen_pencairan' => 30,
+                ]],
+            ])
+            ->assertCreated()
+            ->json('data.0.id');
+
+        $buktiT2File = UploadedFile::fake()->createWithContent('bukti_t2.pdf', '%PDF-1.4 bukti transfer termin 2');
+        $this->actingAs($this->adminSikeu, 'api')
+            ->post("/api/v1/sikeu/pengajuan-operasional/{$bundleT2Id}/pencairan", [
+                'nominal_cair' => 900000,
+                'tanggal_pencairan' => now()->toDateString(),
+                'unit_kas_id' => $this->unitKas->id,
+                'bukti_pencairan' => $buktiT2File,
+            ])
+            ->assertOk();
+
+        // Index pencairan SIPPM memuat bukti_transfer & bukti_transfer_url untuk Termin 1 dan Termin 2
+        $resList = $this->actingAs($this->adminLppm, 'api')
+            ->getJson("/api/sippm/pencairan?periode_id={$this->periodeGanjil->id}");
+        $resList->assertOk();
+        $terminList = collect($resList->json('data.0.pencairan_dana'));
+        $t1 = $terminList->firstWhere('termin_ke', 1);
+        $t2 = $terminList->firstWhere('termin_ke', 2);
+
+        $this->assertNotEmpty($t1['bukti_transfer']);
+        $this->assertNotEmpty($t1['bukti_transfer_url']);
+        $this->assertNotEmpty($t2['bukti_transfer']);
+        $this->assertNotEmpty($t2['bukti_transfer_url']);
+
+        // Endpoint lihat & download bekerja untuk Termin 1 dan Termin 2
+        $resViewT1 = $this->actingAs($this->adminLppm, 'api')
+            ->get("/api/sippm/pencairan/{$t1['id']}/bukti-transfer");
+        $resViewT1->assertOk();
+        $this->assertStringContainsString('inline;', (string) $resViewT1->headers->get('content-disposition'));
+        $this->assertStringStartsWith('%PDF-1.4 bukti transfer termin 1', (string) $resViewT1->getContent());
+
+        $resDownloadT2 = $this->actingAs($this->adminLppm, 'api')
+            ->get("/api/sippm/pencairan/{$t2['id']}/bukti-transfer?download=1");
+        $resDownloadT2->assertOk();
+        $this->assertStringContainsString('attachment;', (string) $resDownloadT2->headers->get('content-disposition'));
+        $this->assertStringStartsWith('%PDF-1.4 bukti transfer termin 2', (string) $resDownloadT2->getContent());
+    }
 }

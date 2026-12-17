@@ -271,6 +271,12 @@ class PresensiController extends Controller
 
                 // Query Pegawai aktif atau yang memiliki data di bundle ini
                 $pegawaiQuery = Pegawai::query()->where('is_active', true);
+                if ($request->boolean('exclude_dosen_luar')) {
+                    $pegawaiQuery->where(function ($q) {
+                        $q->whereNull('status_kepegawaian')
+                          ->orWhereRaw("LOWER(REPLACE(status_kepegawaian, ' ', '_')) != 'dosen_luar'");
+                    });
+                }
                 if ($request->filled('search')) {
                     $s = trim($request->search);
                     $pegawaiQuery->where(function ($q) use ($s) {
@@ -528,6 +534,7 @@ class PresensiController extends Controller
                         'pegawai_id' => $pegawai->id,
                         'nip' => $pegawai->nip ?? '-',
                         'nama_lengkap' => $pegawai->nama_lengkap,
+                        'status_kepegawaian' => $pegawai->status_kepegawaian,
                         'matrix' => $attendanceMap,
                         'summary' => [
                             'total_hadir' => $totalHadir,

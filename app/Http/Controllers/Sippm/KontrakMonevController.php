@@ -297,6 +297,48 @@ class KontrakMonevController extends Controller
         ]);
     }
 
+    public function downloadBuktiTransfer(Request $request, int $pencairanId)
+    {
+        abort_unless(
+            Gate::any(['sippm.pencairan.read', 'sippm.kontrak.read', 'sippm.proposal.read', 'sippm.pencairan.verify']),
+            403,
+            'Anda tidak memiliki hak akses untuk melihat bukti pembayaran pencairan dana.'
+        );
+
+        $pencairan = \App\Models\Sippm\PencairanDanaHibah::with(['kontrak.proposal', 'sikeuPengajuan'])
+            ->findOrFail($pencairanId);
+
+        if ($pencairan->kontrak?->proposal) {
+            abort_unless(
+                app(\App\Services\Sippm\ProposalService::class)->canAccessProposal($request->user(), $pencairan->kontrak->proposal),
+                403,
+                'Anda tidak memiliki hak akses terhadap bukti pembayaran ini.'
+            );
+        }
+
+        $payload = $this->kontrakMonevService->getBuktiTransferPayload($pencairan);
+        $disposition = $request->boolean('download') ? 'attachment' : 'inline';
+
+        try {
+            \App\Services\AuditLogService::record(
+                module: 'SIPPM',
+                action: 'export',
+                tableName: 'sippm_pencairan_dana_hibah',
+                recordId: $pencairan->id,
+                oldValues: null,
+                newValues: ['dokumen' => $payload['filename'], 'termin_ke' => $pencairan->termin_ke],
+                request: $request
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log download bukti pembayaran SIPPM: '.$e->getMessage());
+        }
+
+        return response($payload['bytes'], 200, [
+            'Content-Type' => $payload['mime'],
+            'Content-Disposition' => $disposition.'; filename="'.$payload['filename'].'"',
+        ]);
+    }
+
     public function indexPencairan(Request $request)
     {
         abort_unless(

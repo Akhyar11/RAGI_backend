@@ -1118,7 +1118,9 @@ class NeoFeederSyncService
                         )));
 
                         $statusKepegawaian = null;
-                        if (str_contains($feederIkatan, 'pns') || str_contains($feederIkatan, 'dpk')) {
+                        if (str_contains($feederIkatan, 'dosen luar') || str_contains($feederIkatan, 'dosen_luar')) {
+                            $statusKepegawaian = 'dosen_luar';
+                        } elseif (str_contains($feederIkatan, 'pns') || str_contains($feederIkatan, 'dpk')) {
                             $statusKepegawaian = 'pns';
                         } elseif (str_contains($feederIkatan, 'kontrak') || str_contains($feederIkatan, 'perjanjian kerja') || str_contains($feederIkatan, 'tidak tetap')) {
                             $statusKepegawaian = 'kontrak';

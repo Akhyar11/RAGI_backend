@@ -134,7 +134,7 @@ class KontrakMonevService
                 'proposal.periode',
                 'proposal.ketuaPegawai',
                 'proposal.programStudi',
-                'pencairanDana',
+                'pencairanDana' => fn ($q) => $q->with(['periode', 'sikeuPengajuan:id,bukti_pencairan_path'])->orderBy('termin_ke', 'asc'),
                 'laporan',
             ]);
 
@@ -279,6 +279,34 @@ class KontrakMonevService
             'mime' => $mime,
             'filename' => "Scan_Kontrak_{$safeNo}.{$ext}",
         ];
+    }
+
+    /**
+     * @return array{bytes: string, mime: string, filename: string}
+     */
+    public function getBuktiTransferPayload(PencairanDanaHibah $pencairan): array
+    {
+        $path = $pencairan->resolveBuktiTransferPath();
+        if (empty($path) || ! $this->files->exists($path, private: true)) {
+            abort(404, 'Bukti pembayaran pencairan dana belum tersedia.');
+        }
+
+        $tmp = $this->files->temporaryLocalPath($path, private: true);
+        try {
+            $mime = @mime_content_type($tmp) ?: 'application/octet-stream';
+            $ext = pathinfo($path, PATHINFO_EXTENSION) ?: 'pdf';
+            $kontrakNo = $pencairan->kontrak?->nomor_kontrak ?: 'kontrak-'.$pencairan->kontrak_id;
+            $safeNo = preg_replace('/[^A-Za-z0-9\-_]/', '_', $kontrakNo);
+            $terminKe = (int) ($pencairan->termin_ke ?: 1);
+
+            return [
+                'bytes' => (string) file_get_contents($tmp),
+                'mime' => $mime,
+                'filename' => "Bukti_Pembayaran_Termin_{$terminKe}_{$safeNo}.{$ext}",
+            ];
+        } finally {
+            @unlink($tmp);
+        }
     }
 
     /**
@@ -443,7 +471,7 @@ class KontrakMonevService
                 'proposal.periode',
                 'proposal.ketuaPegawai',
                 'proposal.programStudi',
-                'pencairanDana' => fn ($q) => $q->with('periode')->orderBy('termin_ke', 'asc'),
+                'pencairanDana' => fn ($q) => $q->with(['periode', 'sikeuPengajuan:id,bukti_pencairan_path'])->orderBy('termin_ke', 'asc'),
                 'monev',
                 'laporan',
             ]);

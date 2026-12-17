@@ -33,6 +33,10 @@ class PencairanDanaHibah extends Model
         'tgl_cair' => 'date:Y-m-d',
     ];
 
+    protected $appends = [
+        'bukti_transfer_url',
+    ];
+
     public function kontrak()
     {
         return $this->belongsTo(KontrakKegiatan::class, 'kontrak_id');
@@ -41,5 +45,41 @@ class PencairanDanaHibah extends Model
     public function periode()
     {
         return $this->belongsTo(PeriodeHibah::class, 'periode_id');
+    }
+
+    public function sikeuPengajuan()
+    {
+        return $this->belongsTo(\App\Models\Sikeu\PengajuanPencairanKas::class, 'sikeu_pengajuan_id');
+    }
+
+    public function resolveBuktiTransferPath(): ?string
+    {
+        if (! empty($this->bukti_transfer)) {
+            return $this->bukti_transfer;
+        }
+
+        if ($this->sikeu_pengajuan_id) {
+            return $this->sikeuPengajuan?->bukti_pencairan_path;
+        }
+
+        return null;
+    }
+
+    public function getBuktiTransferUrlAttribute(): ?string
+    {
+        $path = $this->resolveBuktiTransferPath();
+        if (empty($path)) {
+            return null;
+        }
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return $path;
+        }
+
+        $files = app(\App\Services\Storage\FileStorageService::class);
+
+        return $files->signedUrl($path)
+            ?? $files->temporaryUrl($path, now()->addMinutes(60))
+            ?? $files->url($path, private: true);
     }
 }

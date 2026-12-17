@@ -818,6 +818,7 @@ Mengambil data rekap matriks presensi bulanan (siklus tanggal 26 s/d 25) per peg
 | `bundle` | integer/boolean | `1` | Mengambil data dalam bentuk bundle periode |
 | `view` | string | `matrix` | Format tampilan matriks kehadiran per hari (`matrix`) |
 | `search` | string | - | Filter pencarian nama pegawai atau NIP |
+| `exclude_dosen_luar` | boolean/integer | `0` | Isi `1`/`true` saat cetak bundle agar pegawai berstatus kepegawaian `dosen_luar` dikecualikan |
 | `page` | integer | `1` | Nomor halaman pagination |
 | `per_page` | integer | `15` | Jumlah pegawai per halaman (alias: `limit`, maks 100) |
 | `sort_by` | string | `nama_lengkap` | Kolom pengurutan data (`nama_lengkap`, `nip`) |
@@ -855,6 +856,7 @@ Mengambil data rekap matriks presensi bulanan (siklus tanggal 26 s/d 25) per peg
         "pegawai_id": 1,
         "nip": "19920815175838",
         "nama_lengkap": "Dr. Superadmin, M.Kom",
+        "status_kepegawaian": "tetap_yayasan",
         "matrix": {
           "2026-09-26": {
             "date": "2026-09-26",

@@ -4,7 +4,7 @@
 > **Base URL**: `/api/sippm`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-11-11  
-> **Diperbarui**: 2026-12-08
+> **Diperbarui**: 2026-12-17
 
 ## Daftar Endpoint
 
@@ -17,7 +17,8 @@
 | POST | `/api/sippm/kontrak/{id}/pencairan` | Mengajukan pencairan termin dana hibah | ✅ Admin LPPM (`sippm.pencairan.request`) |
 | POST | `/api/sippm/kontrak/{id}/upload-spk-ttd` | Mengunggah file scan kontrak bertanda tangan (`multipart/form-data` `file_scan`) -> status `Sudah Upload Scan` | ✅ Ketua / Admin LPPM (`sippm.kontrak.update` / `sippm.proposal.update`) |
 | POST | `/api/sippm/kontrak/{id}/approve-spk` | Menyetujui SPK oleh LPPM | ✅ Admin LPPM (`sippm.kontrak.update`) |
-| GET | `/api/sippm/pencairan` | Mengambil daftar pencairan dana hibah terfilter Periode Hibah & status termin | ✅ Bearer (`sippm.pencairan.read` / `sippm.kontrak.read` / `sippm.proposal.read`) |
+| GET | `/api/sippm/pencairan` | Mengambil daftar pencairan dana hibah terfilter Periode Hibah & status termin (memuat `bukti_transfer` & `bukti_transfer_url`) | ✅ Bearer (`sippm.pencairan.read` / `sippm.kontrak.read` / `sippm.proposal.read`) |
+| GET | `/api/sippm/pencairan/{id}/bukti-transfer` | Melihat (`inline`) atau mengunduh (`?download=1`) bukti pembayaran yang diunggah SIKEU untuk Termin 1 maupun Termin 2 | ✅ Bearer (`sippm.pencairan.read` / `sippm.kontrak.read` / `sippm.proposal.read` / `sippm.pencairan.verify`) |
 | POST | `/api/sippm/pencairan/kirim-bundle` | Mengirim bundle pencairan dana hibah per Periode Hibah ke modul SIKEU | ✅ Admin LPPM (`sippm.kontrak.update` / `sippm.pencairan.verify` / `sippm.proposal.finalize`) |
 | POST | `/api/sippm/pencairan/{id}/upload-resi-sikeu` | Mengunggah bukti resi transfer SIKEU | ✅ Admin LPPM (`sippm.pencairan.verify`) |
 | POST | `/api/sippm/kontrak/{id}/laporan` | Mengunggah laporan kemajuan / akhir monev | ✅ Ketua / Admin LPPM (`sippm.kontrak.update` / `sippm.proposal.update`) |
@@ -683,6 +684,55 @@
   "errors": {
     "items": ["The items field is required."]
   }
+}
+```
+
+---
+
+## 11. GET /api/sippm/pencairan/{id}/bukti-transfer
+
+> Menampilkan (`inline`) atau mengunduh (`attachment` via `?download=1`) berkas bukti pembayaran pencairan dana hibah Termin 1 maupun Termin 2 yang diunggah oleh Admin SIKEU.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/pdf, image/*, */*` | ✅ |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `download` | boolean/integer | ❌ | `0` | Isi `1` atau `true` untuk `Content-Disposition: attachment` (langsung unduh); default `inline` untuk pratinjau |
+
+### Response Sukses (200 OK)
+
+Mengembalikan stream byte file PDF/gambar asli dengan header `Content-Type` sesuai berkas dan `Content-Disposition: inline; filename="Bukti_Pembayaran_Termin_1_..."` (atau `attachment` bila `download=1`).
+
+### Response Error
+
+**401 Unauthorized**
+```json
+{
+  "status": "error",
+  "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses untuk melihat bukti pembayaran pencairan dana."
+}
+```
+
+**404 Not Found**
+```json
+{
+  "status": "error",
+  "message": "Bukti pembayaran pencairan dana belum tersedia."
 }
 ```
 
