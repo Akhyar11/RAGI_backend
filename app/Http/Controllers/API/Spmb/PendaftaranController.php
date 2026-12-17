@@ -188,57 +188,10 @@ class PendaftaranController extends Controller
             'programStudi',
         ])->findOrFail($id);
 
-        // Guard: hanya bisa dikonversi dari status lulus_administrasi
-        if ($pendaftaran->status === PendaftaranCalonMhs::STATUS_MAHASISWA_BARU) {
-            throw ValidationException::withMessages([
-                'status' => 'Pendaftar ini sudah dikonversi menjadi mahasiswa (NIM: ' . $pendaftaran->nim . ').',
-            ]);
-        }
-
-        if ($pendaftaran->status !== PendaftaranCalonMhs::STATUS_LULUS_ADMINISTRASI) {
-            throw ValidationException::withMessages([
-                'status' => 'Konversi ke mahasiswa hanya dapat dilakukan pada pendaftaran berstatus Lulus Administrasi. Status saat ini: ' . $pendaftaran->status,
-            ]);
-        }
-
-        // Guard: daftar ulang harus lunas, kecuali admin melakukan override eksplisit.
-        $force = $request->boolean('force');
-        // Belum ada hasil seleksi atau tagihan sama sekali juga berarti belum lunas.
-        $hasUnpaid = $pendaftaran->hasilSeleksi?->status_daftar_ulang !== 'lunas'
-            || app(\App\Services\Spmb\SpmbBillingService::class)->stageQuery($pendaftaran->id, true)
-                ->where('status', '!=', 'lunas')->exists();
-
-        if ($hasUnpaid && ! $force) {
-            throw ValidationException::withMessages([
-                'daftar_ulang' => 'Daftar ulang belum lunas. Konversi memerlukan konfirmasi override.',
-            ]);
-        }
-
-        // Tangkap data asli sebelum konversi dilakukan (standar audit log)
-        $oldValues = $pendaftaran->getOriginal();
-
-        $konversi = $this->konversiService->prosesKonversi($pendaftaran, auth()->id());
+        $konversi = $this->konversiService->konversiManual($pendaftaran, $request->boolean('force'), auth()->id(), $request);
 
         // Refresh data setelah konversi
         $pendaftaran->refresh();
-
-        try {
-            AuditLogService::record(
-                module: 'SPMB',
-                action: 'konversi_manual',
-                tableName: $pendaftaran->getTable(),
-                recordId: $pendaftaran->id,
-                oldValues: $oldValues,
-                newValues: [
-                    'status' => $pendaftaran->status,
-                    'nim' => $konversi->nim_diterbitkan,
-                    'dikonversi_oleh' => auth()->id(),
-                ],
-                request: $request
-            );
-        } catch (\Throwable $e) {
-            Log::warning('Gagal mencatat audit log konversi mahasiswa: ' . $e->getMessage());
-        }
 
         return response()->json([
             'status' => 'success',

@@ -55,6 +55,7 @@
 | DaftarUlangController | Pratinjau rincian (`/rincian`), tagihan & konfirmasi daftar ulang calon mahasiswa lulus | [docs/api/SPMB/DaftarUlangController.md](api/SPMB/DaftarUlangController.md) |
 | PotonganCalonController | Potongan biaya kustom per calon mahasiswa (per komponen biaya) | [docs/api/SPMB/PotonganCalonController.md](api/SPMB/PotonganCalonController.md) |
 | HasilSeleksiController | Penetapan hasil seleksi/kelulusan calon mahasiswa | [docs/api/SPMB/HasilSeleksiController.md](api/SPMB/HasilSeleksiController.md) |
+| KeputusanMassalController | Keputusan massal pendaftar (lulus/gagal administrasi, lulus seleksi, konversi) diproses antrean di server, progres dan hasil per pendaftar | [docs/api/SPMB/KeputusanMassalController.md](api/SPMB/KeputusanMassalController.md) |
 | LaporanSpmbController | Statistik & export laporan pendaftaran SPMB | [docs/api/SPMB/LaporanSpmbController.md](api/SPMB/LaporanSpmbController.md) |
 | TemplateSuratSpmbController | Manajemen template surat kelulusan (SK Tanda Lulus) dinamis & pratinjau PDF | [docs/api/SPMB/TemplateSuratSpmbController.md](api/SPMB/TemplateSuratSpmbController.md) |
 | MasterSekolahController | Master sekolah asal hasil Create pada form pendaftaran (cari & tambah, idempoten) | [docs/api/SPMB/MasterSekolahController.md](api/SPMB/MasterSekolahController.md) |

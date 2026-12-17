@@ -11,9 +11,71 @@ use App\Models\Siakad\Mahasiswa;
 use App\Models\Siakad\MahasiswaStatus;
 use App\Services\IAM\GoogleWorkspaceService;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 class SpmbKonversiService
 {
+    /**
+     * Konversi manual oleh admin: pemeriksaan status dan daftar ulang, konversi, lalu audit log.
+     * Dipakai bersama oleh endpoint satu per satu dan keputusan massal.
+     *
+     * @throws \Illuminate\Validation\ValidationException
+     */
+    public function konversiManual(PendaftaranCalonMhs $pendaftaran, bool $force, ?int $adminId, ?\Illuminate\Http\Request $request = null): KonversiMahasiswa
+    {
+        // Guard: hanya bisa dikonversi dari status lulus_administrasi
+        if ($pendaftaran->status === PendaftaranCalonMhs::STATUS_MAHASISWA_BARU) {
+            throw ValidationException::withMessages([
+                'status' => 'Pendaftar ini sudah dikonversi menjadi mahasiswa (NIM: ' . $pendaftaran->nim . ').',
+            ]);
+        }
+
+        if ($pendaftaran->status !== PendaftaranCalonMhs::STATUS_LULUS_ADMINISTRASI) {
+            throw ValidationException::withMessages([
+                'status' => 'Konversi ke mahasiswa hanya dapat dilakukan pada pendaftaran berstatus Lulus Administrasi. Status saat ini: ' . $pendaftaran->status,
+            ]);
+        }
+
+        // Guard: daftar ulang harus lunas, kecuali admin melakukan override eksplisit.
+        // Belum ada hasil seleksi atau tagihan sama sekali juga berarti belum lunas.
+        $hasUnpaid = $pendaftaran->hasilSeleksi?->status_daftar_ulang !== 'lunas'
+            || app(\App\Services\Spmb\SpmbBillingService::class)->stageQuery($pendaftaran->id, true)
+                ->where('status', '!=', 'lunas')->exists();
+
+        if ($hasUnpaid && ! $force) {
+            throw ValidationException::withMessages([
+                'daftar_ulang' => 'Daftar ulang belum lunas. Konversi memerlukan konfirmasi override.',
+            ]);
+        }
+
+        // Tangkap data asli sebelum konversi dilakukan (standar audit log)
+        $oldValues = $pendaftaran->getOriginal();
+
+        $konversi = $this->prosesKonversi($pendaftaran, $adminId);
+        $pendaftaran->refresh();
+
+        try {
+            \App\Services\AuditLogService::record(
+                module: 'SPMB',
+                action: 'konversi_manual',
+                tableName: $pendaftaran->getTable(),
+                recordId: $pendaftaran->id,
+                oldValues: $oldValues,
+                newValues: [
+                    'status' => $pendaftaran->status,
+                    'nim' => $konversi->nim_diterbitkan,
+                    'dikonversi_oleh' => $adminId,
+                ],
+                request: $request,
+                actorId: $adminId
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log konversi mahasiswa: ' . $e->getMessage());
+        }
+
+        return $konversi;
+    }
+
     /**
      * Konversi pendaftar yang lulus menjadi Mahasiswa (Generate NIM jika belum ada dan update Role).
      */

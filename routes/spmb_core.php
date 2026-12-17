@@ -58,6 +58,10 @@ Route::post('pendaftaran/reissue-va', [CalonMahasiswaController::class, 'reissue
 Route::post('pendaftaran/reset', [CalonMahasiswaController::class, 'resetPendaftaran']);
 Route::middleware('can:spmb.manage')->post('pendaftaran/sync-external', [PendaftaranController::class, 'syncExternal']);
 
+// Keputusan massal (diproses antrean di server). Harus sebelum pendaftaran/{id}.
+Route::middleware('can:spmb.manage')->post('pendaftaran/keputusan-massal', [\App\Http\Controllers\API\Spmb\KeputusanMassalController::class, 'store']);
+Route::middleware('can:spmb.manage')->get('pendaftaran/keputusan-massal/terakhir', [\App\Http\Controllers\API\Spmb\KeputusanMassalController::class, 'aktif']);
+Route::middleware('can:spmb.manage')->get('pendaftaran/keputusan-massal/{id}', [\App\Http\Controllers\API\Spmb\KeputusanMassalController::class, 'show'])->whereNumber('id');
 Route::get('pendaftaran/{id}', [PendaftaranController::class, 'show']);
 Route::middleware('can:spmb.manage')->put('pendaftaran/{id}', [PendaftaranController::class, 'update'])->whereNumber('id');
 Route::get('pendaftaran/{id}/sk-lulus', [PendaftaranController::class, 'downloadSkLulus']);
