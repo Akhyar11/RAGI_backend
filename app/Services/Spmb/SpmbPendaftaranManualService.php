@@ -72,7 +72,9 @@ class SpmbPendaftaranManualService
                     ->where('is_active', true)
                     ->findOrFail($data['kewarganegaraan_id']);
 
-                $temporaryPassword = Str::random(20);
+                // Password awal akun calon mahasiswa mengikuti konfigurasi SPMB (env SPMB_IMPORT_DEFAULT_PASSWORD),
+                // sama dengan akun hasil import; acak hanya bila konfigurasi dikosongkan.
+                $temporaryPassword = (string) config('spmb.import.default_password') ?: Str::random(20);
                 $user = User::create([
                     'username' => $this->generateUsername($email),
                     'name' => $data['nama_lengkap'],
@@ -288,14 +290,22 @@ class SpmbPendaftaranManualService
         });
     }
 
-    public function generateUsername(string $email, string $prefix = 'cm'): string
+    /**
+     * Username mengikuti email yang diinput: bagian sebelum `@`, dibersihkan agar lolos aturan profil
+     * (huruf, angka, titik, garis bawah, strip). Email utuh tidak dipakai karena `@` ditolak form ubah profil.
+     * Bila sudah dipakai akun lain, ditambah akhiran angka (azis, azis2, azis3, ...).
+     * `$prefix` hanya untuk jenis akun khusus (mis. `pt` pihak ketiga).
+     */
+    public function generateUsername(string $email, string $prefix = ''): string
     {
         $base = Str::slug(Str::before($email, '@'), '_');
-        $base = substr($base !== '' ? $base : 'account', 0, 24);
+        $base = substr($base !== '' ? $base : 'account', 0, 40);
+        $base = $prefix !== '' ? $prefix.'_'.$base : $base;
 
-        do {
-            $username = $prefix.'_'.$base.'_'.Str::lower(Str::random(6));
-        } while (User::withTrashed()->where('username', $username)->exists());
+        $username = $base;
+        for ($urut = 2; User::withTrashed()->where('username', $username)->exists(); $urut++) {
+            $username = $base.$urut;
+        }
 
         return $username;
     }

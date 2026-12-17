@@ -171,7 +171,7 @@ Membuat akun role `calon_mhs` serta pendaftaran dengan status `submitted`, sumbe
 
 `kode_diskon` (2026-12-02): kuota diklaim langsung dan dicatat di audit log; respons memuat `pendaftaran.kode_diskon_usage`. Potongan diterapkan saat tagihan pendaftaran/daftar ulang diterbitkan. Kode tidak valid menghasilkan 422 `errors.kode_diskon` dan tidak ada akun maupun pendaftaran yang tersimpan.
 
-Password akun sementara dibuat acak. Nilai plaintext hanya dikembalikan pada respons pembuatan ini; database hanya menyimpan hash dan password tidak dicatat pada audit log. Bukti transfer yang dikirim bersama `nominal_bukti_transfer` langsung berstatus `diterima` (2026-12-16): tagihan pendaftaran diterbitkan bila belum ada, lalu pembayaran dicatat di SIKEU (lihat bagian bukti transfer di bawah).
+Username akun calon mengikuti email yang diinput (bagian sebelum `@`; bila sudah dipakai ditambah angka 2, 3, ...). Password sementara memakai `SPMB_IMPORT_DEFAULT_PASSWORD` (bawaan `indonusa`), acak hanya bila dikosongkan. Nilai plaintext hanya dikembalikan pada respons pembuatan ini; database hanya menyimpan hash dan password tidak dicatat pada audit log. Bukti transfer yang dikirim bersama `nominal_bukti_transfer` langsung berstatus `diterima` (2026-12-16): tagihan pendaftaran diterbitkan bila belum ada, lalu pembayaran dicatat di SIKEU (lihat bagian bukti transfer di bawah).
 
 ~~~json
 {
@@ -216,9 +216,9 @@ Password akun sementara dibuat acak. Nilai plaintext hanya dikembalikan pada res
       ]
     },
     "akun": {
-      "username": "cm_calon_a7b8c9",
+      "username": "calon",
       "email": "calon@example.test",
-      "password_sementara": "nilai-acak-sekali"
+      "password_sementara": "nilai dari SPMB_IMPORT_DEFAULT_PASSWORD"
     }
   }
 }

@@ -72,6 +72,20 @@ class SpmbBuktiTransferManualTest extends TestCase
         ] + $extra;
     }
 
+    public function test_akun_calon_manual_memakai_password_default_dari_konfigurasi(): void
+    {
+        \App\Models\Role::firstOrCreate(['slug' => 'calon_mhs'], ['name' => 'Calon Mahasiswa', 'is_active' => true]);
+        config(['spmb.import.default_password' => 'sandi-env-uji']);
+        \Laravel\Passport\Passport::actingAs($this->admin);
+
+        $this->postJson('/api/spmb/pendaftaran/manual', $this->manualPayload())
+            ->assertStatus(201)->assertJsonPath('data.akun.password_sementara', 'sandi-env-uji');
+
+        $akun = User::where('email', 'manual@test.com')->firstOrFail();
+        $this->assertSame('manual', $akun->username); // mengikuti email yang diinput
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('sandi-env-uji', $akun->password));
+    }
+
     public function test_manual_registration_with_proof_records_payment_in_sikeu(): void
     {
         \Illuminate\Support\Facades\Storage::fake('local');

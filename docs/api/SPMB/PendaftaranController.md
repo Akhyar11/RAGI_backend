@@ -670,7 +670,7 @@ Daftar lengkap field dan aturan ada di `docs/specs/api-contract.md` bagian "Edit
     },
     "user": {
       "id": 3,
-      "username": "cm_rrachmawati26_ihhvjq",
+      "username": "rrachmawati26",
       "name": "RISKA EDIT",
       "email": "rrachmawati26@gmail.com",
       "is_superadmin": false,
