@@ -779,4 +779,19 @@ class SpmbPaymentChannelsTest extends TestCase
         $this->postJson('/api/spmb/pendaftaran/biodata', $payload + ['nik' => '123'])
             ->assertStatus(422)->assertJsonValidationErrors('nik');
     }
+
+    public function test_draft_tidak_macet_karena_alamat_sementara_belum_final(): void
+    {
+        $wni = \App\Models\System\MasterReferensi::query()->firstOrCreate(
+            ['tipe' => 'kewarganegaraan', 'kode' => 'WNI'],
+            ['nama' => 'Warga Negara Indonesia', 'is_active' => true],
+        );
+
+        // Alamat sementara "-" (terisi tapi < 5 karakter) tidak boleh menolak simpan draf langkah lain.
+        $this->postJson('/api/spmb/pendaftaran/biodata', [
+            'nama_lengkap' => $this->application->nama_lengkap,
+            'kewarganegaraan_id' => $wni->id,
+            'alamat' => '-',
+        ])->assertOk();
+    }
 }

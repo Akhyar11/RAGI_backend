@@ -126,9 +126,12 @@ class StoreBiodataRequest extends FormRequest
 
             $identityErrors = app(\App\Services\Spmb\SpmbApplicantIdentityValidator::class)
                 ->errors($this->all(), (string) $reference->kode);
+            // Kolom kelengkapan alamat diperiksa saat finalisasi (SpmbPendaftaranService), bukan saat simpan draf:
+            // draf langkah awal tidak boleh macet karena isian langkah Data Kontak yang belum final (mis. "-").
+            $kelengkapanSaatFinalisasi = ['alamat', 'provinsi', 'kota_kabupaten', 'kecamatan'];
             foreach ($identityErrors as $field => $message) {
                 // Simpan draf: isian yang belum diisi tidak ditolak; kelengkapan diperiksa saat finalisasi.
-                if (! $this->filled($field)) {
+                if (! $this->filled($field) || in_array($field, $kelengkapanSaatFinalisasi, true)) {
                     continue;
                 }
                 $validator->errors()->add($field, $message);
