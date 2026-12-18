@@ -4,7 +4,7 @@
 > **Base URL**: `/api/spmb/cbt`<br>
 > **Autentikasi**: Bearer Token (`auth:api`)<br>
 > **Dibuat**: 2026-12-04
-> **Diperbarui**: 2026-12-05
+> **Diperbarui**: 2026-12-18
 
 ## Daftar Endpoint
 
@@ -16,6 +16,7 @@
 | DELETE | `/api/spmb/cbt/kategori/{id}` | Hapus kategori soal CBT | ✅ `spmb.cbt.manage` |
 | GET | `/api/spmb/cbt/soal` | Daftar bank soal CBT (paginated & filter) | ✅ `spmb.cbt.read` |
 | POST | `/api/spmb/cbt/soal` | Buat soal CBT beserta opsi | ✅ `spmb.cbt.manage` |
+| POST | `/api/spmb/cbt/gambar` | Unggah gambar soal/opsi (JPG/PNG/WebP, maks. 2 MB) | ✅ `spmb.cbt.manage` |
 | GET | `/api/spmb/cbt/soal/{id}` | Detail soal CBT | ✅ `spmb.cbt.read` |
 | PUT | `/api/spmb/cbt/soal/{id}` | Perbarui soal CBT | ✅ `spmb.cbt.manage` |
 | DELETE | `/api/spmb/cbt/soal/{id}` | Hapus soal CBT | ✅ `spmb.cbt.manage` |
@@ -164,6 +165,56 @@
 ```
 
 **404 Not Found** tidak berlaku untuk endpoint daftar ini. Jika filter tidak menemukan soal, endpoint tetap mengembalikan `200 OK` dengan `data: []`.
+
+---
+
+## Format Pertanyaan (WYSIWYG)
+
+`pertanyaan` pada `POST /api/spmb/cbt/soal`, `PUT /api/spmb/cbt/soal/{id}`, dan simpan batch berupa teks biasa atau HTML dari editor WYSIWYG. Server menyaringnya ke daftar putih tag tanpa atribut (`p, div, br, b, strong, i, em, u, s, sub, sup, ul, ol, li, blockquote, span, code, pre`); `script`, `iframe`, `style`, gambar, tautan, dan semua atribut dibuang sebelum disimpan. Respons dan layar ujian mengembalikan HTML yang sudah bersih, dirender frontend persis seperti di editor. Pertanyaan tanpa teks nyata (mis. `<p><br></p>`) ditolak 422. Data lama berupa teks biasa tetap tampil dengan baris barunya.
+
+## [POST] /api/spmb/cbt/gambar
+
+> Gambar disimpan di penyimpanan privat (materi ujian rahasia); `url` berupa Signed URL sementara (bukan URL publik), dibuat ulang setiap soal dimuat. Unggahan dicatat di audit log. Mengunggah satu gambar untuk soal atau opsi. `path` yang dikembalikan dikirim kembali sebagai `gambar_path` pada soal/opsi/batch. Dibatasi 60 permintaan per menit. SVG tidak diterima (dapat memuat skrip).
+
+### Request Body (multipart/form-data)
+
+| Field | Type | Required | Deskripsi |
+|---|---|---|---|
+| `gambar` | file | ✅ | JPG, PNG, atau WebP, maksimal 2 MB |
+
+### Response Sukses
+
+**201 Created**
+```json
+{
+    "status": "success",
+    "message": "Gambar berhasil diunggah.",
+    "data": { "path": "spmb/cbt/2026/12/3f2b8c1e-9d4a-4c8e-b1a7-0f5d6e7a8b9c.png", "url": "https://spmb-new.example.test/api/files/view?path=spmb/cbt/2026/12/3f2b8c1e-9d4a-4c8e-b1a7-0f5d6e7a8b9c.png&expires=1766000000&signature=abc123" }
+}
+```
+
+### Response Error
+
+**401 Unauthorized**
+```json
+{ "status": "error", "message": "Unauthenticated." }
+```
+
+**403 Forbidden**
+```json
+{ "status": "error", "message": "This action is unauthorized." }
+```
+
+**422 Unprocessable Entity**
+```json
+{ "status": "error", "message": "Gambar harus berformat JPG, PNG, atau WebP.", "errors": { "gambar": ["Gambar harus berformat JPG, PNG, atau WebP."] } }
+```
+
+---
+
+## Format Opsi Jawaban
+
+`opsi.*.teks` berupa teks dengan format huruf saja (`b, strong, i, em, u, s, sub, sup, br`); tag lain, atribut, dan skrip dibuang server sebelum disimpan. Opsi boleh hanya berisi gambar (`gambar_path`) dengan teks kosong; opsi tanpa teks nyata dan tanpa gambar ditolak 422. `gambar_path` pada soal dan opsi wajib berupa hasil unggah CBT (diawali `spmb/cbt/`), sehingga tidak dapat merujuk berkas fitur lain.
 
 ---
 

@@ -48,6 +48,7 @@ class TemplateSuratSpmb extends Model
         'nama_penandatangan',
         'jabatan_penandatangan',
         'nip_penandatangan',
+        'penandatangan_pegawai_id',
         'catatan_kaki',
     ];
 
@@ -78,5 +79,22 @@ class TemplateSuratSpmb extends Model
     public function unitSurat()
     {
         return $this->belongsTo(KlasifikasiSurat::class, 'unit_surat_id');
+    }
+
+    public function penandatanganPegawai()
+    {
+        return $this->belongsTo(\App\Models\Simpeg\Pegawai::class, 'penandatangan_pegawai_id');
+    }
+
+    /**
+     * Ringkasan penandatangan untuk API/frontend. Hanya field yang dibutuhkan surat (tanpa data pribadi lain).
+     *
+     * @return array{id:int,nama:string,jabatan:?string,nomor_induk:?string}|null
+     */
+    public function ringkasanPenandatangan(): ?array
+    {
+        $pegawai = $this->penandatanganPegawai;
+
+        return $pegawai ? $pegawai->ringkasanPenandatangan() : null;
     }
 }

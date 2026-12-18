@@ -27,10 +27,12 @@ class SaveCbtBatchRequest extends FormRequest
             'soal.*.tingkat_kesulitan' => ['nullable', 'string', Rule::in(CbtSoal::TINGKAT)],
             'soal.*.bobot' => ['required', 'numeric', 'min:0', 'max:100'],
             'soal.*.pertanyaan' => ['required', 'string'],
+            'soal.*.gambar_path' => CbtSoal::GAMBAR_PATH_RULES,
             'soal.*.kunci_jawaban' => ['nullable', 'string'],
             'soal.*.pembahasan' => ['nullable', 'string'],
             'soal.*.opsi' => ['nullable', 'array', 'max:10'],
-            'soal.*.opsi.*.teks' => ['required', 'string'],
+            'soal.*.opsi.*.teks' => ['nullable', 'string', 'required_without:soal.*.opsi.*.gambar_path'],
+            'soal.*.opsi.*.gambar_path' => CbtSoal::GAMBAR_PATH_RULES,
             'soal.*.opsi.*.is_benar' => ['required', 'boolean'],
         ];
     }
@@ -59,7 +61,7 @@ class SaveCbtBatchRequest extends FormRequest
             'judul.required' => 'Judul batch wajib diisi.',
             'soal.required' => 'Batch minimal berisi 1 soal.',
             'soal.*.pertanyaan.required' => 'Pertanyaan wajib diisi.',
-            'soal.*.opsi.*.teks.required' => 'Teks opsi wajib diisi.',
+            'soal.*.opsi.*.teks.required_without' => 'Isi teks opsi atau unggah gambar opsi.',
         ];
     }
 }

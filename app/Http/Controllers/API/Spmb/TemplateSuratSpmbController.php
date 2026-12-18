@@ -8,6 +8,7 @@ use App\Http\Requests\Spmb\StoreTemplateSuratRequest;
 use App\Http\Requests\Spmb\UpdateTemplateSuratRequest;
 use App\Models\Arsip\RequestNomorSurat;
 use App\Models\Module;
+use App\Models\Simpeg\Pegawai;
 use App\Services\Spmb\SpmbPendaftaranService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
@@ -94,7 +95,7 @@ class TemplateSuratSpmbController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Template surat berhasil dibuat.',
-            'data' => $template,
+            'data' => $this->denganPenandatangan($template),
         ], 201);
     }
 
@@ -110,7 +111,7 @@ class TemplateSuratSpmbController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Detail template surat berhasil diambil.',
-            'data' => $templateSurat,
+            'data' => $this->denganPenandatangan($templateSurat),
         ]);
     }
 
@@ -124,8 +125,54 @@ class TemplateSuratSpmbController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Template surat berhasil diperbarui.',
-            'data' => $template,
+            'data' => $this->denganPenandatangan($template),
         ]);
+    }
+
+    /**
+     * Pegawai SIMPEG aktif untuk dropdown penandatangan surat. Nama bergelar, jabatan, dan NIP/NIDN
+     * diambil dari SIMPEG; hanya ringkasan itu yang dikembalikan (tanpa data pribadi lain).
+     */
+    public function pegawaiOptions(Request $request): JsonResponse
+    {
+        abort_unless($request->user()?->hasPermission('spmb.manage'), 403, 'Akses ditolak.');
+
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'per_page' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $perPage = min(100, (int) $request->integer('per_page', 20));
+        $search = trim((string) ($validated['search'] ?? ''));
+
+        $query = Pegawai::query()
+            ->where('status', Pegawai::STATUS_AKTIF)
+            ->when($search !== '', function ($q) use ($search) {
+                $like = '%'.addcslashes($search, '%_\\').'%';
+                $q->where(fn ($w) => $w->where('nama_lengkap', 'like', $like)
+                    ->orWhere('nip', 'like', $like)
+                    ->orWhere('nidn', 'like', $like));
+            })
+            ->orderBy('nama_lengkap');
+
+        $total = (clone $query)->count();
+        $pegawai = $query->limit($perPage)->get();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Opsi pegawai penandatangan berhasil diambil.',
+            'data' => $pegawai->map(fn (Pegawai $p) => $p->ringkasanPenandatangan())->values(),
+            'meta' => ['total' => $total, 'per_page' => $perPage, 'terpotong' => $total > $pegawai->count()],
+        ]);
+    }
+
+    /** Sisipkan ringkasan penandatangan SIMPEG ke respons tanpa membocorkan data pribadi pegawai. */
+    private function denganPenandatangan(TemplateSuratSpmb $template): TemplateSuratSpmb
+    {
+        $template->load('penandatanganPegawai');
+        $template->setAttribute('penandatangan', $template->ringkasanPenandatangan());
+        $template->unsetRelation('penandatanganPegawai');
+
+        return $template;
     }
 
     /**

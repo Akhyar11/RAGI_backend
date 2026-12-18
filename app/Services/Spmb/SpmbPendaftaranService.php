@@ -784,9 +784,11 @@ class SpmbPendaftaranService
 
         // Pejabat & Tanda Tangan
         $kotaPenetapan = $template?->kota_penetapan ?: 'Surakarta';
-        $namaPenandatangan = $template?->nama_penandatangan ?: ($pendaftaran->verifikator?->name ?? 'Panitia Seleksi SPMB');
-        $jabatanPenandatangan = $template?->jabatan_penandatangan ?: 'Ketua Panitia SPMB / Direktur Admisi';
-        $nipPenandatangan = $template?->nip_penandatangan ?: null;
+        // Penandatangan dipilih dari pegawai SIMPEG; teks manual di templat hanya cadangan untuk templat lama.
+        $pegawaiTtd = $template?->penandatanganPegawai?->ringkasanPenandatangan();
+        $namaPenandatangan = $pegawaiTtd['nama'] ?? ($template?->nama_penandatangan ?: ($pendaftaran->verifikator?->name ?? 'Panitia Seleksi SPMB'));
+        $jabatanPenandatangan = ($pegawaiTtd['jabatan'] ?? null) ?: ($template?->jabatan_penandatangan ?: 'Ketua Panitia SPMB / Direktur Admisi');
+        $nipPenandatangan = $pegawaiTtd ? $pegawaiTtd['nomor_induk'] : ($template?->nip_penandatangan ?: null);
         $catatanKaki = $this->replacePlaceholders($template?->catatan_kaki ?: 'Dokumen ini merupakan bukti kelulusan seleksi SPMB yang sah. Keabsahan dokumen dapat diverifikasi langsung melalui database induk kampus terintegrasi.', $placeholders);
 
         $html = view('spmb.sk-tanda-lulus', [
@@ -818,6 +820,7 @@ class SpmbPendaftaranService
             'prodiDiterimaNama' => $prodiDiterimaNama,
             'jenjangDiterima' => $jenjangDiterima,
             'tanggalPenetapan' => $tanggalPenetapan,
+            'lampiranBiaya' => $hasil === TemplateSuratSpmb::HASIL_DITOLAK ? null : $this->susunLampiranBiayaDaftarUlang($pendaftaran),
         ])->render();
 
         $options = new Options();
@@ -829,6 +832,43 @@ class SpmbPendaftaranService
         $dompdf->render();
 
         return (string) $dompdf->output();
+    }
+
+    /**
+     * Lampiran 2 SK: rincian biaya daftar ulang sesuai Master Biaya SPMB untuk jalur masuk dan program
+     * studi yang diterima. Nominal murni dari master (potongan gelombang/kode diskon dihitung saat daftar ulang).
+     * Pratinjau templat (pendaftaran contoh tanpa data biaya) memakai satu baris placeholder netral agar tata letaknya terlihat.
+     *
+     * @return array{items: array<int, array{nama: string, nominal: float}>, total: float, contoh: bool, jalur: ?string, prodi: ?string}|null
+     */
+    private function susunLampiranBiayaDaftarUlang(PendaftaranCalonMhs $pendaftaran): ?array
+    {
+        $prodiId = $pendaftaran->hasilSeleksi?->program_studi_diterima_id ?? $pendaftaran->program_studi_id;
+        $komponen = app(MasterBiayaService::class)
+            ->getKomponenBeban($pendaftaran->resolveJalurMasukId(), $prodiId ? (int) $prodiId : null, false);
+
+        $items = $komponen->map(fn ($item) => [
+            'nama' => (string) $item->komponenBiaya->nama,
+            'nominal' => (float) $item->nominal,
+        ])->all();
+        $contoh = false;
+
+        if (empty($items)) {
+            if ($pendaftaran->exists) {
+                return null; // Master biaya daftar ulang belum dikonfigurasi: lampiran tidak dicetak.
+            }
+            $contoh = true;
+            // Placeholder netral (bukan meniru data master) agar tata letak pratinjau terlihat.
+            $items = [['nama' => 'Komponen biaya sesuai Master Biaya', 'nominal' => 0.0]];
+        }
+
+        return [
+            'items' => $items,
+            'total' => round(array_sum(array_column($items, 'nominal')), 2),
+            'contoh' => $contoh,
+            'jalur' => $pendaftaran->gelombangPenerimaan?->jalurMasuk?->nama ?? $pendaftaran->jalurMasuk?->nama,
+            'prodi' => $pendaftaran->hasilSeleksi?->programStudiDiterima?->nama ?? $pendaftaran->programStudi?->nama,
+        ];
     }
 
     /**

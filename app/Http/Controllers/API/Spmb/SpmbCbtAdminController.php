@@ -13,12 +13,15 @@ use App\Http\Requests\Spmb\Cbt\StoreCbtUjianRequest;
 use App\Http\Requests\Spmb\Cbt\SyncCbtUjianSoalRequest;
 use App\Http\Requests\Spmb\Cbt\UpdateCbtSoalRequest;
 use App\Http\Requests\Spmb\Cbt\UpdateCbtUjianRequest;
+use App\Http\Requests\Spmb\Cbt\UploadCbtGambarRequest;
 use App\Services\Spmb\SpmbCbtRekapService;
 use App\Services\Spmb\SpmbCbtSoalService;
 use App\Services\Spmb\SpmbCbtUjianService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use App\Services\AuditLogService;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SpmbCbtAdminController extends Controller
@@ -159,6 +162,34 @@ class SpmbCbtAdminController extends Controller
             'message' => 'Detail soal CBT berhasil diambil.',
             'data' => $soal,
         ]);
+    }
+
+    /** Unggah gambar untuk soal atau opsi; path yang dikembalikan dikirim kembali sebagai `gambar_path`. */
+    public function uploadGambar(UploadCbtGambarRequest $request): JsonResponse
+    {
+        Gate::authorize('spmb.cbt.manage');
+
+        $hasil = $this->soalService->unggahGambar($request->file('gambar'));
+
+        try {
+            AuditLogService::record(
+                module: 'SPMB',
+                action: 'upload',
+                tableName: 'spmb_cbt_soal',
+                recordId: null,
+                oldValues: null,
+                newValues: ['path' => $hasil['path'], 'keterangan' => 'Unggah gambar CBT'],
+                request: $request
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log unggah gambar CBT: '.$e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Gambar berhasil diunggah.',
+            'data' => $hasil,
+        ], 201);
     }
 
     public function storeSoal(StoreCbtSoalRequest $request): JsonResponse

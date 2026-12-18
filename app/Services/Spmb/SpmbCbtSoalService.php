@@ -9,6 +9,7 @@ use App\Models\Spmb\CbtSoal;
 use App\Models\Spmb\CbtSoalOpsi;
 use App\Models\Spmb\CbtUjianSoal;
 use App\Services\Storage\FileStorageService;
+use App\Support\RichTextSanitizer;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -16,6 +17,8 @@ use Illuminate\Validation\ValidationException;
 class SpmbCbtSoalService
 {
     public const SORT_KATEGORI = ['id', 'kode', 'nama', 'is_active', 'created_at'];
+
+    public const GAMBAR_URL_MENIT = 240;
 
     public const SORT_SOAL = ['id', 'bobot', 'tipe_soal', 'tingkat_kesulitan', 'is_active', 'created_at'];
 
@@ -175,6 +178,28 @@ class SpmbCbtSoalService
         return $paginator;
     }
 
+    /**
+     * Simpan gambar soal/opsi ke disk privat di bawah `spmb/cbt/` (nama UUID); akses hanya lewat signed URL.
+     *
+     * @return array{path: string, url: string|null}
+     */
+    public function unggahGambar(\Illuminate\Http\UploadedFile $file): array
+    {
+        // Materi ujian bersifat rahasia: disimpan di disk privat dan hanya dibuka lewat URL bertanda tangan.
+        $path = $this->fileStorage->store($file, 'spmb/cbt', private: true);
+
+        return ['path' => $path, 'url' => $this->gambarUrl($path)];
+    }
+
+    /**
+     * URL bertanda tangan gambar soal/opsi. Berlaku GAMBAR_URL_MENIT agar tidak kedaluwarsa di tengah
+     * ujian (bawaan 15 menit terlalu singkat); URL baru dibuat setiap soal dimuat.
+     */
+    public function gambarUrl(?string $path): ?string
+    {
+        return $path ? $this->fileStorage->signedUrl($path, self::GAMBAR_URL_MENIT) : null;
+    }
+
     public function createSoal(array $data, int $userId): CbtSoal
     {
         if (trim(strip_tags((string) ($data['pertanyaan'] ?? ''))) === '') {
@@ -189,7 +214,7 @@ class SpmbCbtSoalService
                 'tipe_soal' => $data['tipe_soal'],
                 'tingkat_kesulitan' => $data['tingkat_kesulitan'] ?? CbtSoal::TINGKAT_SEDANG,
                 'bobot' => $data['bobot'] ?? 10,
-                'pertanyaan' => $data['pertanyaan'],
+                'pertanyaan' => RichTextSanitizer::clean($data['pertanyaan']),
                 'gambar_path' => $data['gambar_path'] ?? null,
                 'kunci_jawaban' => $data['tipe_soal'] === CbtSoal::TIPE_PILIHAN_GANDA ? null : ($data['kunci_jawaban'] ?? null),
                 'pembahasan' => $data['pembahasan'] ?? null,
@@ -225,7 +250,9 @@ class SpmbCbtSoalService
             $payload = [];
             foreach (['kategori_id', 'tipe_soal', 'tingkat_kesulitan', 'bobot', 'pertanyaan', 'gambar_path', 'kunci_jawaban', 'pembahasan', 'is_active'] as $field) {
                 if (array_key_exists($field, $data)) {
-                    $payload[$field] = $data[$field];
+                    $payload[$field] = $field === 'pertanyaan'
+                        ? RichTextSanitizer::clean((string) $data[$field])
+                        : $data[$field];
                 }
             }
             if (($payload['tipe_soal'] ?? $soal->tipe_soal) === CbtSoal::TIPE_PILIHAN_GANDA) {
@@ -274,7 +301,7 @@ class SpmbCbtSoalService
 
             return CbtSoalOpsi::create([
                 'cbt_soal_id' => $soal->id,
-                'teks' => $data['teks'],
+                'teks' => RichTextSanitizer::cleanInline((string) ($data['teks'] ?? '')),
                 'gambar_path' => $data['gambar_path'] ?? null,
                 'is_benar' => (bool) ($data['is_benar'] ?? false),
                 'urutan' => $urutan,
@@ -303,7 +330,7 @@ class SpmbCbtSoalService
             }
 
             $opsi->update([
-                'teks' => $data['teks'] ?? $opsi->teks,
+                'teks' => array_key_exists('teks', $data) ? RichTextSanitizer::cleanInline((string) $data['teks']) : $opsi->teks,
                 'gambar_path' => array_key_exists('gambar_path', $data) ? $data['gambar_path'] : $opsi->gambar_path,
                 'is_benar' => array_key_exists('is_benar', $data) ? (bool) $data['is_benar'] : $opsi->is_benar,
                 'urutan' => $data['urutan'] ?? $opsi->urutan,
@@ -337,11 +364,18 @@ class SpmbCbtSoalService
 
             $current = $existing->get($index);
             $attributes = [
-                'teks' => (string) $row['teks'],
+                'teks' => RichTextSanitizer::cleanInline((string) ($row['teks'] ?? '')),
                 'gambar_path' => array_key_exists('gambar_path', $row) ? $row['gambar_path'] : $current?->gambar_path,
                 'is_benar' => $isBenar,
                 'urutan' => (int) ($row['urutan'] ?? ($index + 1)),
             ];
+
+            // Setelah disaring, opsi harus tetap punya isi: teks nyata atau gambar.
+            if (trim(strip_tags($attributes['teks'])) === '' && empty($attributes['gambar_path'])) {
+                throw ValidationException::withMessages([
+                    'opsi' => ['Opsi '.($index + 1).' kosong: isi teks atau unggah gambar.'],
+                ]);
+            }
 
             $current
                 ? $current->update($attributes)
@@ -390,7 +424,7 @@ class SpmbCbtSoalService
             $opsiBerubah = count($baru) !== $lama->count();
 
             foreach ($opsiBerubah ? [] : $baru as $i => $row) {
-                $teks = (string) $row['teks'];
+                $teks = RichTextSanitizer::cleanInline((string) ($row['teks'] ?? ''));
                 // Teks yang pindah posisi akan mengubah arti pilihan yang sudah tersimpan.
                 $pindah = $teks !== $teksLama[$i] && in_array($teks, $teksLama, true);
                 $opsiBerubah = $opsiBerubah || $pindah || (bool) ($row['is_benar'] ?? false) !== (bool) $lama[$i]->is_benar;
@@ -406,7 +440,7 @@ class SpmbCbtSoalService
 
     private function appendImageUrls(CbtSoal $soal): CbtSoal
     {
-        $soal->setAttribute('gambar_url', $this->fileStorage->url($soal->gambar_path));
+        $soal->setAttribute('gambar_url', $this->gambarUrl($soal->gambar_path));
         $soal->opsi->each(fn (CbtSoalOpsi $opsi) => $this->appendOptionImageUrl($opsi));
 
         return $soal;
@@ -414,7 +448,7 @@ class SpmbCbtSoalService
 
     private function appendOptionImageUrl(CbtSoalOpsi $opsi): CbtSoalOpsi
     {
-        $opsi->setAttribute('gambar_url', $this->fileStorage->url($opsi->gambar_path));
+        $opsi->setAttribute('gambar_url', $this->gambarUrl($opsi->gambar_path));
 
         return $opsi;
     }

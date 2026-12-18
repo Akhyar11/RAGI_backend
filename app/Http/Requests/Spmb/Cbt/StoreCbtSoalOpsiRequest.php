@@ -14,8 +14,8 @@ class StoreCbtSoalOpsiRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'teks' => ['required', 'string'],
-            'gambar_path' => ['nullable', 'string', 'max:255'],
+            'teks' => ['nullable', 'string', 'required_without:gambar_path'],
+            'gambar_path' => \App\Models\Spmb\CbtSoal::GAMBAR_PATH_RULES,
             'is_benar' => ['required', 'boolean'],
             'urutan' => ['nullable', 'integer', 'min:0'],
         ];
@@ -24,7 +24,7 @@ class StoreCbtSoalOpsiRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'teks.required' => 'Teks opsi jawaban wajib diisi.',
+            'teks.required_without' => 'Isi teks opsi atau unggah gambar opsi.',
             'is_benar.required' => 'Penanda kunci jawaban wajib diisi.',
         ];
     }

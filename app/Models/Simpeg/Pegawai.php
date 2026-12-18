@@ -192,6 +192,42 @@ class Pegawai extends Model
         return "{$depan}{$this->nama_lengkap}{$belakang}";
     }
 
+    /**
+     * Jabatan untuk surat: jabatan struktural yang sedang aktif (riwayat jabatan terbaru), lalu jabatan
+     * fungsional pegawai bila tidak ada. Null bila keduanya kosong.
+     */
+    public function jabatanUntukSurat(): ?string
+    {
+        $struktural = $this->riwayatJabatan()
+            ->where('is_active', true)
+            ->whereNotNull('jabatan_id')
+            ->with('jabatan:id,nama')
+            ->orderByDesc('mulai_jabatan')
+            ->orderByDesc('id')
+            ->first()?->jabatan?->nama;
+
+        return $struktural ?: ($this->jabatanFungsional?->nama ?: null);
+    }
+
+    /** NIP bila ada, selain itu NIDN (dosen tanpa NIP). */
+    public function nomorIndukUntukSurat(): ?string
+    {
+        return $this->nip ?: ($this->nidn ?: null);
+    }
+
+    /**
+     * @return array{id:int,nama:string,jabatan:?string,nomor_induk:?string}
+     */
+    public function ringkasanPenandatangan(): array
+    {
+        return [
+            'id' => (int) $this->id,
+            'nama' => $this->nama_gelar,
+            'jabatan' => $this->jabatanUntukSurat(),
+            'nomor_induk' => $this->nomorIndukUntukSurat(),
+        ];
+    }
+
     public function getRoleIdsAttribute(): array
     {
         if ($this->relationLoaded('roles')) {

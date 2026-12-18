@@ -295,13 +295,13 @@ class SpmbCbtRunnerService
                 'bobot' => $us->bobot_override !== null ? (float) $us->bobot_override : (float) $soal->bobot,
                 'pertanyaan' => $soal->pertanyaan,
                 'gambar_path' => $soal->gambar_path,
-                'gambar_url' => $this->fileStorage->url($soal->gambar_path),
+                'gambar_url' => $soal->gambar_path ? $this->fileStorage->signedUrl($soal->gambar_path, SpmbCbtSoalService::GAMBAR_URL_MENIT) : null,
                 'opsi' => $soal->opsi->map(fn (CbtSoalOpsi $opsi) => [
                     'id' => $opsi->id,
                     'cbt_soal_id' => $opsi->cbt_soal_id,
                     'teks' => $opsi->teks,
                     'gambar_path' => $opsi->gambar_path,
-                    'gambar_url' => $this->fileStorage->url($opsi->gambar_path),
+                    'gambar_url' => $opsi->gambar_path ? $this->fileStorage->signedUrl($opsi->gambar_path, SpmbCbtSoalService::GAMBAR_URL_MENIT) : null,
                     'urutan' => $opsi->urutan,
                 ])->values()->all(),
             ];

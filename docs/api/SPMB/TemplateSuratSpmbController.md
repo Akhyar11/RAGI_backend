@@ -23,6 +23,7 @@ Mengelola **Template Surat Keputusan (SK) dan Surat Resmi SPMB** secara dinamis.
 | DELETE | `/api/spmb/template-surat/{id}` | Hapus template surat (soft delete) | ✅ |
 | GET | `/api/spmb/template-surat/{id}/preview` | Pratinjau cetak PDF template surat (dummy data) | ✅ |
 | GET | `/api/spmb/template-surat-arsip-opsi` | Opsi master modul, klasifikasi, dan unit penerbit untuk konfigurasi penomoran SK | ✅ `spmb.manage` |
+| GET | `/api/spmb/template-surat-pegawai-opsi` | Pegawai SIMPEG aktif (dapat dicari) untuk dropdown penandatangan surat | ✅ `spmb.manage` |
 
 > Semua endpoint dilindungi middleware `auth:sanctum` dan izin `can:spmb.manage`. Pengguna tanpa otorisasi akan menerima response `401 Unauthorized` atau `403 Forbidden`.
 
@@ -167,9 +168,14 @@ Membuat template surat baru di database.
     "nama_penandatangan": "Prof. Dr. Ir. Budi Santoso, M.Kom.",
     "jabatan_penandatangan": "Wakil Rektor I / Ketua Panitia SPMB",
     "nip_penandatangan": "197508152000031002",
+    "penandatangan_pegawai_id": 41,
     "catatan_kaki": "SK Kelulusan ini sah dan diterbitkan secara elektronik oleh sistem SPMB kampus terintegrasi."
 }
 ```
+
+> **Lampiran 2 (rincian biaya daftar ulang):** PDF SK yang berhasil (`hasil` = `diterima`) otomatis memuat halaman **Lampiran 2** berisi komponen biaya daftar ulang dari Master Biaya SPMB untuk jalur masuk dan program studi yang diterima, lengkap dengan total. Nominalnya murni dari master; potongan gelombang, kode diskon, atau potongan khusus dihitung saat tagihan daftar ulang. Lampiran tidak dicetak untuk SK `ditolak` atau bila Master Biaya daftar ulang belum dikonfigurasi. Pratinjau templat (`GET /api/spmb/template-surat/{id}/preview`) memakai satu baris contoh netral (nominal 0) yang ditandai sebagai contoh.
+
+> **Penandatangan dari SIMPEG:** `penandatangan_pegawai_id` (opsional, pegawai SIMPEG berstatus `aktif`; selain itu 422) menentukan blok tanda tangan surat. Saat SK diterbitkan, nama bergelar diambil dari pegawai tersebut, **jabatan** dari SIMPEG (jabatan struktural aktif terbaru, lalu jabatan fungsional), dan **NIP/NIDN** (NIP, atau NIDN bila tidak ada NIP). Respons `show`/`store`/`update` menyertakan `penandatangan` (`id`, `nama`, `jabatan`, `nomor_induk`) tanpa data pribadi lain. Kolom teks `nama_penandatangan`, `jabatan_penandatangan`, `nip_penandatangan` hanya cadangan untuk templat lama yang belum memilih pegawai. SK yang sudah terbit tidak berubah.
 
 > **Penerbitan Arsip wajib:** Template aktif harus merujuk ke modul `spmb`, `klasifikasi_surat_id`, dan `unit_surat_id` dari master. Unit penerbit harus berkode `INDO`. SPMB membuat permohonan; nomor final dan urutannya diterbitkan setelah permohonan disetujui Arsip. Formatnya mengikuti `{nomor_urut}/{kode_klasifikasi}/{kode_unit}/{bulan_romawi}/{tahun}`. `format_nomor_surat` hanya dipertahankan untuk kompatibilitas data lama dan tidak digunakan untuk menerbitkan nomor.
 
@@ -200,6 +206,8 @@ Membuat template surat baru di database.
         "nama_penandatangan": "Prof. Dr. Ir. Budi Santoso, M.Kom.",
         "jabatan_penandatangan": "Wakil Rektor I / Ketua Panitia SPMB",
         "nip_penandatangan": "197508152000031002",
+        "penandatangan_pegawai_id": 41,
+        "penandatangan": { "id": 41, "nama": "Prof. Dr. Ir. Budi Santoso, M.Kom.", "jabatan": "Wakil Rektor I", "nomor_induk": "197508152000031002" },
         "catatan_kaki": "SK Kelulusan ini sah dan diterbitkan secara elektronik oleh sistem SPMB kampus terintegrasi.",
         "created_at": "2026-10-01T09:00:00.000000Z",
         "updated_at": "2026-10-01T09:00:00.000000Z"
@@ -281,6 +289,7 @@ Memperbarui data konfigurasi template surat yang sudah ada.
     "nama_penandatangan": "Dr. Ir. H. Ahmad Fauzi, M.T.",
     "jabatan_penandatangan": "Ketua Panitia SPMB",
     "nip_penandatangan": "198001012005011003",
+    "penandatangan_pegawai_id": 41,
     "catatan_kaki": "Dokumen ini sah dan diterbitkan secara digital oleh Sistem Informasi SPMB."
 }
 ```
@@ -382,6 +391,60 @@ Melakukan rendering dan pratinjau langsung template surat ke dalam stream dokume
 **403 Forbidden**
 ```json
 { "status": "error", "message": "Akses ditolak." }
+```
+
+---
+
+## [GET] /api/spmb/template-surat-pegawai-opsi
+
+> Pegawai SIMPEG berstatus `aktif` untuk dropdown penandatangan surat. Hanya ringkasan penandatangan yang dikembalikan (tanpa NIK, rekening, atau data pribadi lain).
+
+### Request Headers
+
+| Header | Nilai |
+|---|---|
+| `Authorization` | `Bearer {token}` |
+| `Accept` | `application/json` |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `search` | string | ❌ | — | Cari nama, NIP, atau NIDN (maks. 100 karakter) |
+| `per_page` | integer | ❌ | 20 | 1–100 (lebih dari 100 dipotong ke 100); respons memuat `meta.total`, `meta.per_page`, `meta.terpotong` |
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "Opsi pegawai penandatangan berhasil diambil.",
+    "data": [
+        { "id": 41, "nama": "Dr. Budi Santoso, M.Kom.", "jabatan": "Direktur", "nomor_induk": "198501012010121001" },
+        { "id": 57, "nama": "Citra Dewi", "jabatan": "Lektor", "nomor_induk": "0611108801" }
+    ],
+    "meta": { "total": 2, "per_page": 20, "terpotong": false }
+}
+```
+
+### Response Error
+
+**401 Unauthorized**
+```json
+{ "status": "error", "message": "Unauthenticated." }
+```
+
+**403 Forbidden**
+```json
+{ "status": "error", "message": "Akses ditolak." }
+```
+
+> Endpoint ini tidak mengembalikan 400/404 (daftar kosong tetap 200 dengan `data: []`).
+
+**422 Unprocessable Entity**
+```json
+{ "status": "error", "message": "The per page field must be at least 1.", "errors": { "per_page": ["The per page field must be at least 1."] } }
 ```
 
 ---

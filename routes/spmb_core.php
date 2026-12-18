@@ -132,6 +132,7 @@ Route::middleware('can:spmb.manage')->group(function () {
 
     // Template Surat SPMB
     Route::get('template-surat-arsip-opsi', [\App\Http\Controllers\API\Spmb\TemplateSuratSpmbController::class, 'arsipOptions']);
+    Route::get('template-surat-pegawai-opsi', [\App\Http\Controllers\API\Spmb\TemplateSuratSpmbController::class, 'pegawaiOptions']);
     Route::get('template-surat/{templateSurat}/preview', [\App\Http\Controllers\API\Spmb\TemplateSuratSpmbController::class, 'preview']);
     Route::apiResource('template-surat', \App\Http\Controllers\API\Spmb\TemplateSuratSpmbController::class)
         ->parameters(['template-surat' => 'templateSurat']);
@@ -167,6 +168,7 @@ Route::prefix('cbt')->group(function () {
     Route::put('kategori/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'updateKategori'])->whereNumber('id');
     Route::delete('kategori/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'destroyKategori'])->whereNumber('id');
 
+    Route::post('gambar', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'uploadGambar'])->middleware('throttle:60,1');
     Route::get('soal', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'listSoal']);
     Route::post('soal', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'storeSoal']);
     Route::get('soal/{id}', [\App\Http\Controllers\API\Spmb\SpmbCbtAdminController::class, 'showSoal'])->whereNumber('id');

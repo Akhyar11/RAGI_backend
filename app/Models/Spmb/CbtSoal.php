@@ -16,6 +16,9 @@ class CbtSoal extends Model
     public const TIPE_ISIAN_SINGKAT = 'isian_singkat';
     public const TIPE_URAIAN = 'uraian';
 
+    /** Gambar soal/opsi hanya boleh merujuk berkas hasil unggah CBT (bukan jalur berkas lain). */
+    public const GAMBAR_PATH_RULES = ['nullable', 'string', 'max:255', 'regex:#^spmb/cbt/[A-Za-z0-9][A-Za-z0-9._/-]*$#', 'not_regex:#\.\.#'];
+
     public const TIPE = [
         self::TIPE_PILIHAN_GANDA,
         self::TIPE_ISIAN_SINGKAT,

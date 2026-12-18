@@ -192,6 +192,51 @@
             margin: 1px 0 0 0;
         }
 
+        /* LAMPIRAN 2: RINCIAN BIAYA DAFTAR ULANG */
+        .lampiran {
+            page-break-before: always;
+        }
+        .lampiran-title {
+            text-align: center;
+            font-weight: bold;
+            margin: 0 0 2px 0;
+        }
+        .lampiran-sub {
+            text-align: center;
+            margin: 0 0 14px 0;
+            font-size: 10.5pt;
+        }
+        .lampiran-info td {
+            padding: 1px 4px 1px 0;
+            vertical-align: top;
+        }
+        .biaya-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 12px;
+        }
+        .biaya-table th,
+        .biaya-table td {
+            border: 1px solid #000000;
+            padding: 5px 8px;
+        }
+        .biaya-table th {
+            background: #eeeeee;
+            text-align: center;
+        }
+        .biaya-table .num {
+            text-align: right;
+            white-space: nowrap;
+        }
+        .biaya-table .no {
+            text-align: center;
+            width: 28px;
+        }
+        .lampiran-note {
+            margin-top: 10px;
+            font-size: 9pt;
+        }
+
         /* FOOTER */
         .footer-note {
             margin-top: 22px;
@@ -240,23 +285,6 @@
             <td class="label-col">Nama Lengkap</td>
             <td class="colon-col">:</td>
             <td class="val-col">{{ strtoupper($pendaftaran->nama_lengkap ?? '-') }}</td>
-        </tr>
-        <tr>
-            <td class="label-col">NIK</td>
-            <td class="colon-col">:</td>
-            <td class="val-col">{{ $pendaftaran->nik ?? '-' }}</td>
-        </tr>
-        <tr>
-            <td class="label-col">Tempat, Tanggal Lahir</td>
-            <td class="colon-col">:</td>
-            <td class="val-col">
-                {{ $pendaftaran->tempat_lahir ?? '-' }}, {{ $pendaftaran->tanggal_lahir ? $pendaftaran->tanggal_lahir->translatedFormat('d F Y') : '-' }}
-            </td>
-        </tr>
-        <tr>
-            <td class="label-col">Asal Sekolah / Institusi</td>
-            <td class="colon-col">:</td>
-            <td class="val-col">{{ $pendaftaran->asal_sekolah ?? $pendaftaran->asal_pt ?? '-' }}</td>
         </tr>
         <tr>
             <td class="label-col">Jalur Masuk</td>
@@ -308,6 +336,50 @@
     <!-- FOOTER RESMI -->
     @if(!empty($catatanKaki))
     <div class="footer-note">{{ $catatanKaki }}</div>
+    @endif
+
+    <!-- LAMPIRAN 2: RINCIAN BIAYA DAFTAR ULANG (dari Master Biaya SPMB) -->
+    @if(!empty($lampiranBiaya))
+    <div class="lampiran">
+        <p class="lampiran-title">LAMPIRAN 2</p>
+        <p class="lampiran-sub">Rincian Biaya Daftar Ulang{{ !empty($nomor_sk) ? ' — Nomor SK: '.$nomor_sk : '' }}</p>
+
+        <table class="lampiran-info">
+            <tr><td>Nomor Pendaftaran</td><td>:</td><td>{{ $pendaftaran->no_pendaftaran }}</td></tr>
+            <tr><td>Nama Lengkap</td><td>:</td><td>{{ strtoupper($pendaftaran->nama_lengkap ?? '-') }}</td></tr>
+            @if(!empty($lampiranBiaya['jalur']))
+                <tr><td>Jalur Masuk</td><td>:</td><td>{{ $lampiranBiaya['jalur'] }}</td></tr>
+            @endif
+            @if(!empty($lampiranBiaya['prodi']))
+                <tr><td>Program Studi</td><td>:</td><td>{{ $lampiranBiaya['prodi'] }}</td></tr>
+            @endif
+        </table>
+
+        <table class="biaya-table">
+            <thead>
+                <tr>
+                    <th class="no">No</th>
+                    <th>Komponen Biaya</th>
+                    <th>Nominal (Rp)</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($lampiranBiaya['items'] as $i => $item)
+                <tr>
+                    <td class="no">{{ $i + 1 }}</td>
+                    <td>{{ $item['nama'] }}</td>
+                    <td class="num">{{ number_format($item['nominal'], 0, ',', '.') }}</td>
+                </tr>
+                @endforeach
+                <tr>
+                    <td colspan="2" style="text-align: right;"><strong>Total</strong></td>
+                    <td class="num"><strong>{{ number_format($lampiranBiaya['total'], 0, ',', '.') }}</strong></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <p class="lampiran-note">Nominal sesuai Master Biaya SPMB. Potongan (gelombang, kode diskon, atau potongan khusus) bila ada diperhitungkan pada tagihan daftar ulang.{{ !empty($lampiranBiaya['contoh']) ? ' Baris pada pratinjau ini hanya contoh.' : '' }}</p>
+    </div>
     @endif
 
 </body>

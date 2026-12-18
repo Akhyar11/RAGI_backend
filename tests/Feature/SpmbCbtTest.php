@@ -689,6 +689,75 @@ class SpmbCbtTest extends TestCase
         return $ujianId;
     }
 
+    public function test_pertanyaan_wysiwyg_disaring_saat_simpan_batch_dan_ubah_soal(): void
+    {
+        Passport::actingAs($this->adminSpmb);
+        $kotor = '<p style="color:red">Air <b onclick="x()">H<sub>2</sub>O</b></p><script>alert(1)</script><img src=x onerror=alert(1)>';
+
+        $batch = $this->buatBatch([$this->payloadSoal(['pertanyaan' => $kotor])]);
+        $soalId = (int) $batch['soal'][0]['id'];
+        $this->assertSame('<p>Air <b>H<sub>2</sub>O</b></p>', CbtSoal::findOrFail($soalId)->pertanyaan);
+
+        $this->putJson("/api/spmb/cbt/soal/{$soalId}", ['pertanyaan' => '<div>Baru <i>miring</i></div><iframe src="x"></iframe>'])
+            ->assertStatus(200);
+        $this->assertSame('<div>Baru <i>miring</i></div>', CbtSoal::findOrFail($soalId)->pertanyaan);
+
+        // Editor kosong (hanya tag) tetap ditolak.
+        $this->putJson("/api/spmb/cbt/soal/{$soalId}", ['pertanyaan' => '<p><br></p>'])->assertStatus(422);
+    }
+
+    public function test_opsi_wysiwyg_disaring_dan_boleh_hanya_gambar(): void
+    {
+        Passport::actingAs($this->adminSpmb);
+        $soal = $this->payloadSoal(['opsi' => [
+            ['teks' => 'H<sub>2</sub>O <b onclick="x()">air</b><script>a()</script>', 'is_benar' => true],
+            ['teks' => '', 'gambar_path' => 'spmb/cbt/2026/12/abc.png', 'is_benar' => false],
+        ]]);
+
+        $batch = $this->buatBatch([$soal]);
+        $opsi = CbtSoal::findOrFail((int) $batch['soal'][0]['id'])->opsi()->orderBy('urutan')->get();
+
+        $this->assertSame('H<sub>2</sub>O <b>air</b>', $opsi[0]->teks);
+        $this->assertSame('', $opsi[1]->teks);
+        $this->assertSame('spmb/cbt/2026/12/abc.png', $opsi[1]->gambar_path);
+
+        // Opsi tanpa teks dan tanpa gambar ditolak; teks berisi tag kosong juga.
+        $this->postJson('/api/spmb/cbt/batch', ['judul' => 'X', 'soal' => [$this->payloadSoal(['opsi' => [
+            ['teks' => 'a', 'is_benar' => true], ['teks' => '', 'is_benar' => false],
+        ]])]])->assertStatus(422);
+        $this->postJson('/api/spmb/cbt/batch', ['judul' => 'X', 'soal' => [$this->payloadSoal(['opsi' => [
+            ['teks' => 'a', 'is_benar' => true], ['teks' => '<b></b>', 'is_benar' => false],
+        ]])]])->assertStatus(422);
+    }
+
+    public function test_unggah_gambar_menyimpan_di_jalur_cbt_dan_menolak_jalur_asing_dan_svg(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        Passport::actingAs($this->adminSpmb);
+
+        $res = $this->postJson('/api/spmb/cbt/gambar', ['gambar' => \Illuminate\Http\UploadedFile::fake()->image('opsi.png', 200, 100)])
+            ->assertStatus(201)->json('data');
+        $this->assertStringStartsWith('spmb/cbt/', $res['path']);
+
+        $this->postJson('/api/spmb/cbt/gambar', ['gambar' => \Illuminate\Http\UploadedFile::fake()->create('x.svg', 1, 'image/svg+xml')])
+            ->assertStatus(422)->assertJsonValidationErrors('gambar');
+        $this->postJson('/api/spmb/cbt/gambar', ['gambar' => \Illuminate\Http\UploadedFile::fake()->image('besar.png')->size(3000)])
+            ->assertStatus(422)->assertJsonValidationErrors('gambar');
+
+        // Jalur berkas milik fitur lain tidak boleh dirujuk sebagai gambar soal.
+        foreach (['spmb/dokumen_pendaftaran/2026/07/ktp.pdf', '../.env', 'spmb/cbt/../../x.png'] as $asing) {
+            $this->postJson('/api/spmb/cbt/batch', ['judul' => 'X', 'soal' => [$this->payloadSoal(['gambar_path' => $asing])]])
+                ->assertStatus(422)->assertJsonValidationErrors('soal.0.gambar_path');
+        }
+        $this->postJson('/api/spmb/cbt/batch', ['judul' => 'OK', 'soal' => [$this->payloadSoal(['gambar_path' => $res['path']])]])->assertStatus(201);
+    }
+
+    public function test_unggah_gambar_wajib_izin_kelola_cbt(): void
+    {
+        Passport::actingAs($this->readerUser);
+        $this->postJson('/api/spmb/cbt/gambar', ['gambar' => \Illuminate\Http\UploadedFile::fake()->image('a.png')])->assertStatus(403);
+    }
+
     public function test_batch_saves_all_questions_or_none(): void
     {
         Passport::actingAs($this->adminSpmb);

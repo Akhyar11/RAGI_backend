@@ -62,12 +62,15 @@
 | `soal.*.id` | integer | Tidak | Diisi untuk soal yang sudah ada (PUT) |
 | `soal.*.tipe_soal` | string | Ya | `pilihan_ganda`, `isian_singkat`, `uraian` |
 | `soal.*.bobot` | number | Ya | 0–100 |
-| `soal.*.pertanyaan` | string | Ya | |
+| `soal.*.pertanyaan` | string | Ya | Teks biasa atau HTML dari editor WYSIWYG. Disaring server ke daftar putih tag tanpa atribut: `p, div, br, b, strong, i, em, u, s, sub, sup, ul, ol, li, blockquote, span, code, pre`. `script`, `iframe`, `style`, gambar, tautan, dan semua atribut dibuang. Pertanyaan yang tidak bersisa teks (mis. `<p><br></p>`) ditolak 422. |
 | `soal.*.kategori_id` | integer | Tidak | |
 | `soal.*.tingkat_kesulitan` | string | Tidak | `mudah`, `sedang`, `sukar` |
 | `soal.*.kunci_jawaban` | string | Tidak | Isian singkat / uraian |
 | `soal.*.pembahasan` | string | Tidak | |
+| `soal.*.gambar_path` | string | Tidak | Path hasil `POST /api/spmb/cbt/gambar` (wajib diawali `spmb/cbt/`; jalur lain atau `..` ditolak 422) |
 | `soal.*.opsi` | array | PG | Minimal 2, maksimal 10, tepat 1 `is_benar` |
+| `soal.*.opsi.*.teks` | string | Ya, kecuali ada `gambar_path` | Teks format huruf saja (tebal, miring, garis bawah, coret, sub/superskrip, baris baru); tag lain dan atribut dibuang server. Opsi tanpa teks nyata dan tanpa gambar ditolak 422 |
+| `soal.*.opsi.*.gambar_path` | string | Tidak | Gambar opsi, aturan path sama dengan `soal.*.gambar_path` |
 
 ```json
 {

@@ -4,6 +4,7 @@ namespace App\Http\Requests\Spmb;
 
 use App\Models\Arsip\RequestNomorSurat;
 use Illuminate\Foundation\Http\FormRequest;
+use App\Models\Simpeg\Pegawai;
 use Illuminate\Validation\Rule;
 
 class UpdateTemplateSuratRequest extends FormRequest
@@ -65,6 +66,7 @@ class UpdateTemplateSuratRequest extends FormRequest
             'nama_penandatangan' => 'nullable|string|max:255',
             'jabatan_penandatangan' => 'nullable|string|max:255',
             'nip_penandatangan' => 'nullable|string|max:100',
+            'penandatangan_pegawai_id' => ['nullable', 'integer', Rule::exists('simpeg_pegawai', 'id')->where('status', Pegawai::STATUS_AKTIF)->whereNull('deleted_at')],
             'catatan_kaki' => 'nullable|string',
         ];
     }
@@ -78,6 +80,7 @@ class UpdateTemplateSuratRequest extends FormRequest
             'klasifikasi_surat_id.exists' => 'Klasifikasi surat harus berasal dari master klasifikasi Arsip.',
             'unit_surat_id.required' => 'Pilih unit penerbit dari master Arsip.',
             'unit_surat_id.exists' => 'Unit penerbit harus berasal dari master unit Arsip yang aktif.',
+            'penandatangan_pegawai_id.exists' => 'Penandatangan harus pegawai SIMPEG yang berstatus aktif.',
         ];
     }
 }
