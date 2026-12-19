@@ -181,6 +181,9 @@ class CalonMahasiswaController extends Controller
         }
 
         $previousKodeDiskon = $existingPendaftaran?->kode_diskon;
+        if (! empty($validated['kode_diskon']) && $validated['kode_diskon'] !== $previousKodeDiskon) {
+            $this->kodeDiskonService->assertKodeTersedia($validated['kode_diskon']);
+        }
         $pendaftaran = $this->pendaftaranService->saveBiodata($user, $validated);
         if (array_key_exists('kode_diskon', $validated) && $previousKodeDiskon !== $pendaftaran->kode_diskon) {
             try {

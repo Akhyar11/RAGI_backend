@@ -542,6 +542,20 @@ class SpmbKodeDiskonService
             ->exists();
     }
 
+    /**
+     * Pastikan kode ada di daftar kode diskon dan masih dapat dipakai. Dipakai saat draft biodata
+     * disimpan, agar kode asal ketik tidak tersimpan dan baru gagal saat tagihan diterbitkan.
+     */
+    public function assertKodeTersedia(string $kode): void
+    {
+        $discountCode = SpmbKodeDiskon::query()->where('kode', Str::upper(trim($kode)))->first();
+        if (! $discountCode) {
+            $this->invalid('Kode diskon tidak ditemukan atau sudah tidak berlaku.');
+        }
+
+        $this->assertCodeIsUsable($discountCode);
+    }
+
     private function invalid(string $message): never
     {
         throw ValidationException::withMessages(['kode_diskon' => $message]);

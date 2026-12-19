@@ -839,4 +839,14 @@ class SpmbPaymentChannelsTest extends TestCase
             'alamat' => '-',
         ])->assertOk();
     }
+
+    public function test_biodata_menolak_kode_diskon_yang_tidak_ada_di_daftar_kode_diskon(): void
+    {
+        $this->postJson('/api/spmb/pendaftaran/biodata', [
+            'nama_lengkap' => $this->application->nama_lengkap,
+            'kode_diskon' => 'ASALKETIK',
+        ])->assertStatus(422)->assertJsonValidationErrors('kode_diskon');
+
+        $this->assertDatabaseMissing('spmb_pendaftaran_calon_mhs', ['id' => $this->application->id, 'kode_diskon' => 'ASALKETIK']);
+    }
 }
