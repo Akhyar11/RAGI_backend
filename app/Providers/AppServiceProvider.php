@@ -191,6 +191,7 @@ class AppServiceProvider extends ServiceProvider
         // Gate siakad.kurikulum.read untuk melihat daftar kurikulum & mata kuliah & master OBE
         Gate::define('siakad.kurikulum.read', function (User $user) {
             return $user->isSuperAdmin()
+                || $user->hasPermission('siakad.kurikulum.read')
                 || $user->hasPermission('siakad.master.manage')
                 || $user->hasPermission('siakad.matakuliah.manage')
                 || $user->hasPermission('siakad.kelas.read')

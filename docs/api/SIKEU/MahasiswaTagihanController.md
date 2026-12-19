@@ -214,3 +214,13 @@ Field `h2h_base_amount`, `h2h_admin_fee`, dan `h2h_total_bridge` merepresentasik
     "message": "Pilih minimal Angkatan, Program Studi, atau daftar mahasiswa."
 }
 ```
+
+---
+
+## Pembaruan Program Khusus & Visibilitas Nominal
+
+- **`GET /api/v1/sikeu/mahasiswa/tagihan-saya` (`myBills`) & `GET /api/v1/sikeu/mahasiswa/riwayat-pembayaran` (`myPaymentHistory`)**:
+  - Menambahkan field `program_khusus_id` (`integer|null`) dan `is_nominal_hidden` (`boolean`).
+  - Apabila `is_nominal_hidden = true`, seluruh field nominal (`total_tagihan`, `total_potongan`, `total_denda`, `total_bayar`, `sisa_bayar`, `jumlah_bayar`, `kode_unik`, `nominal_transfer`, `h2h_*`, serta `details[].nominal/potongan/nominal_bersih`) dikembalikan sebagai `null`.
+- **`GET /api/v1/sikeu/mahasiswa/akses-pembayaran`, `PUT .../akses-pembayaran`, & `POST .../akses-pembayaran/bulk`**:
+  - Mendukung filter & input `program_khusus_id` (`nullable|integer|exists:siakad_program_khusus,id`) dan `is_nominal_hidden` (`boolean`). Mengembalikan `422 Unprocessable Entity` jika `program_khusus_id` tidak ditemukan di `siakad_program_khusus`.

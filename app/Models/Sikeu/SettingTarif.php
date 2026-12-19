@@ -14,6 +14,7 @@ class SettingTarif extends Model
         'program_studi_id',
         'semester',
         'jalur_kelas',
+        'program_khusus_id',
         'nominal',
         'is_active',
         'keterangan',
@@ -26,6 +27,11 @@ class SettingTarif extends Model
         'tahun_angkatan' => 'integer',
         'semester' => 'integer',
     ];
+
+    public function programKhusus()
+    {
+        return $this->belongsTo(\App\Models\Siakad\ProgramKhusus::class, 'program_khusus_id');
+    }
 
     public function masterBiaya()
     {

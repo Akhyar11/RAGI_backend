@@ -36,6 +36,7 @@ class DatabaseSeeder extends Seeder
             \Database\Seeders\Sikeu\UnitKasSeeder::class,
             \Database\Seeders\SiakadAturanSksSeeder::class,
             \Database\Seeders\SiakadRefBiodataSeeder::class,
+            \Database\Seeders\Siakad\ProgramKhususSeeder::class,
             \Database\Seeders\Sikeu\SikeuAdminSeeder::class,
             \Database\Seeders\SiakadSamplePerkuliahanSeeder::class,
             \Database\Seeders\Simpeg\SimpegAnalitikSeeder::class,

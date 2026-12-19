@@ -54,6 +54,19 @@ class SettingTarifController extends Controller
             $query->where('jalur_kelas', $request->jalur_kelas);
         }
 
+        // Filter Program Khusus
+        if ($request->filled('program_khusus_id')) {
+            $pkId = $request->integer('program_khusus_id');
+            if ($request->boolean('include_global', false)) {
+                $query->where(function ($q) use ($pkId) {
+                    $q->where('program_khusus_id', $pkId)
+                      ->orWhereNull('program_khusus_id');
+                });
+            } else {
+                $query->where('program_khusus_id', $pkId);
+            }
+        }
+
         // Filter aktif
         if ($request->has('is_active')) {
             $query->where('is_active', filter_var($request->is_active, FILTER_VALIDATE_BOOLEAN));
@@ -115,6 +128,7 @@ class SettingTarifController extends Controller
             'program_studi_id' => 'nullable|integer',
             'semester' => 'nullable|integer|min:1|max:14',
             'jalur_kelas' => 'required|string|max:50',
+            'program_khusus_id' => 'nullable|integer|exists:siakad_program_khusus,id',
             'nominal' => 'required|numeric|min:0',
             'is_active' => 'nullable|boolean',
             'keterangan' => 'nullable|string|max:500',
@@ -145,6 +159,12 @@ class SettingTarifController extends Controller
             $query->whereNull('semester');
         }
 
+        if ($request->filled('program_khusus_id')) {
+            $query->where('program_khusus_id', $request->integer('program_khusus_id'));
+        } else {
+            $query->whereNull('program_khusus_id');
+        }
+
         $exists = $query->exists();
 
         if ($exists) {
@@ -160,11 +180,25 @@ class SettingTarifController extends Controller
             'program_studi_id' => $request->program_studi_id,
             'semester' => $request->semester,
             'jalur_kelas' => $request->jalur_kelas,
+            'program_khusus_id' => $request->filled('program_khusus_id') ? $request->integer('program_khusus_id') : null,
             'nominal' => $request->nominal,
             'is_active' => $request->boolean('is_active', true),
             'keterangan' => $request->keterangan,
             'created_by' => auth()->id(),
         ]);
+
+        try {
+            \App\Services\AuditLogService::record(
+                action: 'create',
+                module: 'sikeu',
+                tableName: $setting->getTable(),
+                recordId: $setting->id,
+                oldValues: null,
+                newValues: $setting->getAttributes(),
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Audit setting tarif gagal: ' . $e->getMessage());
+        }
 
         return response()->json([
             'status' => 'success',
@@ -187,6 +221,7 @@ class SettingTarifController extends Controller
             'program_studi_id' => 'nullable|integer',
             'semester' => 'nullable|integer|min:1|max:14',
             'jalur_kelas' => 'sometimes|string|max:50',
+            'program_khusus_id' => 'nullable|integer|exists:siakad_program_khusus,id',
             'nominal' => 'sometimes|numeric|min:0',
             'is_active' => 'nullable|boolean',
             'keterangan' => 'nullable|string|max:500',
@@ -202,7 +237,7 @@ class SettingTarifController extends Controller
 
         $data = $request->only([
             'master_biaya_id', 'tahun_angkatan', 'program_studi_id',
-            'semester', 'jalur_kelas', 'nominal', 'is_active', 'keterangan',
+            'semester', 'jalur_kelas', 'program_khusus_id', 'nominal', 'is_active', 'keterangan',
         ]);
 
         // Normalize null for uniqueness fields
@@ -222,6 +257,7 @@ class SettingTarifController extends Controller
         $programStudiId = array_key_exists('program_studi_id', $data) ? $data['program_studi_id'] : $setting->program_studi_id;
         $semester = array_key_exists('semester', $data) ? $data['semester'] : $setting->semester;
         $jalurKelas = $data['jalur_kelas'] ?? $setting->jalur_kelas;
+        $programKhususId = array_key_exists('program_khusus_id', $data) ? $data['program_khusus_id'] : $setting->program_khusus_id;
 
         $query = SettingTarif::where('master_biaya_id', $masterBiayaId)
             ->where('tahun_angkatan', $tahunAngkatan)
@@ -240,6 +276,12 @@ class SettingTarifController extends Controller
             $query->where('semester', $semester);
         }
 
+        if ($programKhususId === null || $programKhususId === '') {
+            $query->whereNull('program_khusus_id');
+        } else {
+            $query->where('program_khusus_id', $programKhususId);
+        }
+
         if ($query->exists()) {
             return response()->json([
                 'status' => 'error',
@@ -247,7 +289,21 @@ class SettingTarifController extends Controller
             ], 422);
         }
 
+        $oldValues = $setting->getOriginal();
         $setting->update($data);
+
+        try {
+            \App\Services\AuditLogService::record(
+                action: 'update',
+                module: 'sikeu',
+                tableName: $setting->getTable(),
+                recordId: $setting->id,
+                oldValues: $oldValues,
+                newValues: $setting->getChanges(),
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Audit update setting tarif gagal: ' . $e->getMessage());
+        }
 
         return response()->json([
             'status' => 'success',

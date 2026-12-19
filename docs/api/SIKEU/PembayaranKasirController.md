@@ -238,3 +238,10 @@
 ## Tahun angkatan calon mahasiswa (2026-12-16)
 
 Untuk calon mahasiswa (`getStudentUnpaidBills`), `angkatan` diambil dari `angkatan` pada pendaftaran SPMB (tahun akhir tahun akademik saat mendaftar). Jika kosong, dipakai tahun akhir tahun akademik aktif. Tahun `created_at` tidak lagi dipakai.
+
+---
+
+## Pembaruan `GET /api/v1/sikeu/pembayaran/tagihan-mahasiswa/{id}` (`getStudentUnpaidBills`)
+
+- Objek `mahasiswa` pada response kini menyertakan `program_khusus_id` (`integer|null`), `program_khusus` (`{ id, kode, nama } | null`), dan `is_nominal_hidden` (`boolean`).
+- Nominal tagihan tetap ditampilkan penuh untuk keperluan pembayaran kasir di backoffice.

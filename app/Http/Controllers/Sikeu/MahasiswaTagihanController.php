@@ -87,6 +87,7 @@ class MahasiswaTagihanController extends Controller
 
             $mhs = $t->mahasiswa;
             $tipeMhs = $t->tipeTagihanMahasiswa;
+            $hideNominal = (bool) ($mhs?->is_nominal_hidden ?? false);
             $pending = $this->pendingVerifikasi($t->id);
             $rejected = $this->lastRejection($t->id);
             $h2hBaseAmount = $t->h2h_billing_id ? (float) ($t->h2h_base_amount ?? $sisa) : null;
@@ -102,11 +103,13 @@ class MahasiswaTagihanController extends Controller
                 'tahun_akademik' => $periode,
                 'periode_label' => $periode,
                 'catatan' => $t->catatan_approval,
-                'total_tagihan' => (float)$t->total_tagihan,
-                'total_potongan' => (float)$t->total_potongan,
-                'total_denda' => (float)$t->total_denda,
-                'total_bayar' => (float)$t->total_bayar,
-                'sisa_bayar' => (float)$sisa,
+                'program_khusus_id' => $mhs?->program_khusus_id,
+                'is_nominal_hidden' => $hideNominal,
+                'total_tagihan' => $hideNominal ? null : (float)$t->total_tagihan,
+                'total_potongan' => $hideNominal ? null : (float)$t->total_potongan,
+                'total_denda' => $hideNominal ? null : (float)$t->total_denda,
+                'total_bayar' => $hideNominal ? null : (float)$t->total_bayar,
+                'sisa_bayar' => $hideNominal ? null : (float)$sisa,
                 'status' => $t->status,
                 'requires_approval' => (bool) $t->requires_approval,
                 'status_approval' => $t->status_approval,
@@ -120,15 +123,15 @@ class MahasiswaTagihanController extends Controller
                 'h2h_billing_id' => $t->h2h_billing_id,
                 'h2h_id_tagihan' => $t->h2h_id_tagihan,
                 'h2h_custid' => $t->h2h_custid,
-                'h2h_base_amount' => $h2hBaseAmount,
-                'h2h_admin_fee' => $h2hAdminFee,
-                'h2h_total_bridge' => $h2hBaseAmount !== null && $h2hAdminFee !== null
+                'h2h_base_amount' => $hideNominal ? null : $h2hBaseAmount,
+                'h2h_admin_fee' => $hideNominal ? null : $h2hAdminFee,
+                'h2h_total_bridge' => $hideNominal ? null : ($h2hBaseAmount !== null && $h2hAdminFee !== null
                     ? $h2hBaseAmount + $h2hAdminFee
-                    : null,
+                    : null),
                 'pending_verification' => $pending ? [
                     'kode_transaksi' => $pending->kode_transaksi,
                     'channel_bayar' => $pending->channel_bayar,
-                    'jumlah_bayar' => (float) $pending->jumlah_bayar,
+                    'jumlah_bayar' => $hideNominal ? null : (float) $pending->jumlah_bayar,
                     'waktu_bayar' => $pending->waktu_bayar ? (string) $pending->waktu_bayar : null,
                 ] : null,
                 'last_rejection' => $rejected ? [
@@ -142,17 +145,17 @@ class MahasiswaTagihanController extends Controller
                     'prodi' => $mhs?->programStudi?->nama ?? $mhs?->programStudi?->nama_prodi ?? '-',
                     'angkatan' => $mhs?->angkatan ?? $tipeMhs?->tahun_angkatan ?? null,
                 ],
-                'details' => $t->details->map(function ($d) {
+                'details' => $t->details->map(function ($d) use ($hideNominal) {
                     return [
                         'id' => $d->id,
                         'nama_biaya' => $d->masterBiaya->nama ?? 'Biaya Kuliah',
                         'keterangan' => $d->keterangan ?? ($d->masterBiaya->nama ?? 'Biaya Kuliah'),
-                        'nominal' => (float)$d->nominal,
-                        'potongan' => (float)$d->potongan,
-                        'nominal_bersih' => (float)$d->nominal_bersih,
+                        'nominal' => $hideNominal ? null : (float)$d->nominal,
+                        'potongan' => $hideNominal ? null : (float)$d->potongan,
+                        'nominal_bersih' => $hideNominal ? null : (float)$d->nominal_bersih,
                     ];
                 }),
-                'dispensasi_aktif' => $t->dispensasis
+                'dispensasi_aktif' => $hideNominal ? [] : $t->dispensasis
                     ->filter(function ($d) {
                         if ($d->status !== 'approved') {
                             return false;
@@ -1037,7 +1040,10 @@ class MahasiswaTagihanController extends Controller
             ->orderBy('id', 'desc')
             ->get();
 
-        $data = $pembayarans->map(function ($p) {
+        $currentMhs = Mahasiswa::find($mahasiswaId);
+        $hideNominal = (bool) ($currentMhs?->is_nominal_hidden ?? false);
+
+        $data = $pembayarans->map(function ($p) use ($hideNominal) {
             $t = $p->tagihan;
             $mhs = $t?->mahasiswa;
             $tipeMhs = $t?->tipeTagihanMahasiswa;
@@ -1054,10 +1060,12 @@ class MahasiswaTagihanController extends Controller
                 'tagihan_id' => $p->tagihan_id,
                 'nomor_tagihan' => $t?->nomor_tagihan ?? '-',
                 'periode_label' => $periode,
-                'rincian_pembayaran' => $rincian,
-                'jumlah_bayar' => (float)$p->jumlah_bayar,
-                'kode_unik' => $p->kode_unik !== null ? (int) $p->kode_unik : null,
-                'nominal_transfer' => (float)$p->jumlah_bayar + (int)($p->kode_unik ?? 0),
+                'rincian_pembayaran' => $hideNominal ? null : $rincian,
+                'program_khusus_id' => $mhs?->program_khusus_id,
+                'is_nominal_hidden' => $hideNominal,
+                'jumlah_bayar' => $hideNominal ? null : (float)$p->jumlah_bayar,
+                'kode_unik' => $hideNominal ? null : ($p->kode_unik !== null ? (int) $p->kode_unik : null),
+                'nominal_transfer' => $hideNominal ? null : ((float)$p->jumlah_bayar + (int)($p->kode_unik ?? 0)),
                 'waktu_bayar' => $p->waktu_bayar ? (is_object($p->waktu_bayar) && method_exists($p->waktu_bayar, 'format') ? $p->waktu_bayar->format('Y-m-d H:i:s') : (string)$p->waktu_bayar) : ($p->created_at ? $p->created_at->format('Y-m-d H:i:s') : date('Y-m-d H:i:s')),
                 'channel_bayar' => $p->channel_bayar,
                 'unit_kas_nama' => $p->unitKas?->nama_kas,
@@ -1070,13 +1078,13 @@ class MahasiswaTagihanController extends Controller
                     'prodi' => $mhs?->programStudi?->nama ?? $mhs?->programStudi?->nama_prodi ?? '-',
                     'angkatan' => $mhs?->angkatan ?? $tipeMhs?->tahun_angkatan ?? null,
                 ],
-                'details' => $t?->details?->map(function ($d) {
+                'details' => $t?->details?->map(function ($d) use ($hideNominal) {
                     return [
                         'nama_biaya' => $d->masterBiaya->nama ?? 'Biaya Kuliah',
                         'keterangan' => $d->keterangan ?? ($d->masterBiaya->nama ?? 'Biaya Kuliah'),
-                        'nominal' => (float)$d->nominal,
-                        'potongan' => (float)$d->potongan,
-                        'nominal_bersih' => (float)$d->nominal_bersih,
+                        'nominal' => $hideNominal ? null : (float)$d->nominal,
+                        'potongan' => $hideNominal ? null : (float)$d->potongan,
+                        'nominal_bersih' => $hideNominal ? null : (float)$d->nominal_bersih,
                     ];
                 }) ?? [],
             ];
@@ -1273,6 +1281,10 @@ class MahasiswaTagihanController extends Controller
             $query->where('program_studi_id', $request->integer('program_studi_id'));
         }
 
+        if ($request->filled('program_khusus_id')) {
+            $query->where('program_khusus_id', $request->integer('program_khusus_id'));
+        }
+
         $data = $query->orderBy('angkatan', 'desc')->orderBy('nim')->paginate($perPage);
 
         return response()->json([
@@ -1290,6 +1302,8 @@ class MahasiswaTagihanController extends Controller
                 ] : null,
                 'batas_semester_bayar' => $m->batas_semester_bayar,
                 'izinkan_bayar_mendatang' => (bool) ($m->izinkan_bayar_mendatang ?? false),
+                'program_khusus_id' => $m->program_khusus_id,
+                'is_nominal_hidden' => (bool) ($m->is_nominal_hidden ?? false),
             ])->values(),
             'meta' => [
                 'current_page' => $data->currentPage(),
@@ -1313,15 +1327,25 @@ class MahasiswaTagihanController extends Controller
         $validated = $request->validate([
             'batas_semester_bayar' => ['nullable', 'integer', 'min:1', 'max:14'],
             'izinkan_bayar_mendatang' => ['required', 'boolean'],
+            'program_khusus_id' => ['nullable', 'integer', 'exists:siakad_program_khusus,id'],
+            'is_nominal_hidden' => ['sometimes', 'boolean'],
         ]);
 
         $mhs = Mahasiswa::findOrFail($id);
         $oldValues = $mhs->getOriginal();
 
-        $mhs->update([
+        $updateData = [
             'batas_semester_bayar' => $validated['batas_semester_bayar'] ?? null,
             'izinkan_bayar_mendatang' => (bool) $validated['izinkan_bayar_mendatang'],
-        ]);
+        ];
+        if (array_key_exists('program_khusus_id', $validated)) {
+            $updateData['program_khusus_id'] = $validated['program_khusus_id'] ?? null;
+        }
+        if (array_key_exists('is_nominal_hidden', $validated)) {
+            $updateData['is_nominal_hidden'] = (bool) $validated['is_nominal_hidden'];
+        }
+
+        $mhs->forceFill($updateData)->save();
 
         try {
             \App\Services\AuditLogService::record(
@@ -1345,6 +1369,8 @@ class MahasiswaTagihanController extends Controller
                 'nama_lengkap' => $mhs->nama_lengkap,
                 'batas_semester_bayar' => $mhs->batas_semester_bayar,
                 'izinkan_bayar_mendatang' => (bool) $mhs->izinkan_bayar_mendatang,
+                'program_khusus_id' => $mhs->program_khusus_id,
+                'is_nominal_hidden' => (bool) $mhs->is_nominal_hidden,
             ],
         ]);
     }
@@ -1364,6 +1390,8 @@ class MahasiswaTagihanController extends Controller
             'mahasiswa_ids.*' => ['integer'],
             'batas_semester_bayar' => ['nullable', 'integer', 'min:1', 'max:14'],
             'izinkan_bayar_mendatang' => ['required', 'boolean'],
+            'program_khusus_id' => ['nullable', 'integer', 'exists:siakad_program_khusus,id'],
+            'is_nominal_hidden' => ['sometimes', 'boolean'],
         ]);
 
         $query = Mahasiswa::query();
@@ -1384,10 +1412,23 @@ class MahasiswaTagihanController extends Controller
             }
         }
 
-        $affected = $query->update([
+        $bulkData = [
             'batas_semester_bayar' => $validated['batas_semester_bayar'] ?? null,
             'izinkan_bayar_mendatang' => (bool) $validated['izinkan_bayar_mendatang'],
-        ]);
+        ];
+        if (array_key_exists('program_khusus_id', $validated)) {
+            $bulkData['program_khusus_id'] = $validated['program_khusus_id'] ?? null;
+        }
+        if (array_key_exists('is_nominal_hidden', $validated)) {
+            $bulkData['is_nominal_hidden'] = (bool) $validated['is_nominal_hidden'];
+        }
+
+        $columns = ['program_khusus_id', 'is_nominal_hidden', 'batas_semester_bayar', 'izinkan_bayar_mendatang'];
+        $before = (clone $query)->get(['id', ...$columns])
+            ->mapWithKeys(fn ($m) => [$m->id => $m->only($columns)])
+            ->all();
+
+        $affected = $query->update($bulkData);
 
         try {
             \App\Services\AuditLogService::record(
@@ -1395,9 +1436,10 @@ class MahasiswaTagihanController extends Controller
                 module: 'sikeu',
                 tableName: 'siakad_mahasiswa',
                 recordId: null,
-                oldValues: null,
+                oldValues: ['mahasiswa_ids' => array_keys($before), 'before' => $before],
                 newValues: [
                     'filter' => $validated,
+                    'changes' => $bulkData,
                     'affected_count' => $affected,
                 ],
             );

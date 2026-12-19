@@ -1126,6 +1126,13 @@ class PembayaranKasirController extends Controller
                     'program_studi' => $prodi,
                     'tahun_angkatan' => $angkatan,
                     'jalur_kelas' => $jalur,
+                    'program_khusus_id' => $isCalon ? null : $mhs?->program_khusus_id,
+                    'program_khusus' => (!$isCalon && $mhs?->programKhusus) ? [
+                        'id' => $mhs->programKhusus->id,
+                        'kode' => $mhs->programKhusus->kode,
+                        'nama' => $mhs->programKhusus->nama,
+                    ] : null,
+                    'is_nominal_hidden' => $isCalon ? false : (bool) ($mhs?->is_nominal_hidden ?? false),
                     'kelompok_ukt' => (int)($tipeMhs?->kelompok_ukt ?? 3),
                 ],
                 'bills' => $mappedBills,

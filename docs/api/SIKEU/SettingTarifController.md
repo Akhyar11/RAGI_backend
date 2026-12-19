@@ -181,3 +181,10 @@
     "message": "Setting tarif berhasil dihapus."
 }
 ```
+
+---
+
+## Pembaruan Program Khusus pada Setting Tarif
+
+- **`GET /api/v1/sikeu/master/setting-tarif` (`index`)**: Mendukung query parameter `program_khusus_id` (dan `include_global=true` untuk menyertakan tarif dengan `program_khusus_id = null`).
+- **`POST` & `PUT /api/v1/sikeu/master/setting-tarif`**: Mendukung field `program_khusus_id` (`nullable|integer|exists:siakad_program_khusus,id`) dan ikut diperhitungkan dalam validasi keunikan kombinasi tarif. Mengembalikan `422 Unprocessable Entity` jika `program_khusus_id` tidak valid.

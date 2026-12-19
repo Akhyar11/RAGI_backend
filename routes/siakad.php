@@ -479,3 +479,9 @@ Route::prefix('ta')->group(function () {
     Route::post('/sidang/{sidangId}/nilai', [TugasAkhirController::class, 'storeNilaiSidang']);
     Route::post('/sidang/{sidangId}/finalize', [TugasAkhirController::class, 'finalizeSidang']);
 });
+
+// --- Master Program Khusus ---
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/program-khusus', [\App\Http\Controllers\API\Siakad\ProgramKhususController::class, 'index'])
+        ->middleware('can:siakad.master.manage');
+});

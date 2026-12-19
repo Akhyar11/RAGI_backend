@@ -2781,3 +2781,9 @@ Menghapus opsi jawaban soal pilihan ganda.
   "meta": { "current_page": 1, "per_page": 15, "total": 4, "last_page": 1 }
 }
 ```
+
+---
+
+## Pembaruan `GET /api/v1/siakad/obe/rps` (`listRps`)
+
+- Jika user adalah Admin OBE prodi tertentu dan juga tercatat sebagai dosen pengampu / anggota tim RPS pada prodi lain, `listRps` tetap menyertakan distribusi lintas prodi milik dosen tersebut (`batasiDistribusiMilikDosen`) tanpa harus mengirim `?saya=1`.

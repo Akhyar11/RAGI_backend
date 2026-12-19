@@ -452,3 +452,8 @@ Authorization: Bearer {access_token}    (endpoint terproteksi)
 |---|---|---|
 | SpmbPaymentController | Opsi kanal komponen, tagihan pribadi, checkout Midtrans/Xendit/H2H | [API Pembayaran SPMB](api/SPMB/SpmbPaymentController.md) |
 | SpmbOnlinePaymentController | Callback invoice Xendit dan pelunasan order checkout | [API Callback Checkout](api/SIKEU/SpmbOnlinePaymentController.md) |
+### SIAKAD — Master Kurikulum
+
+| Controller | Deskripsi | Dokumen |
+|---|---|---|
+| ProgramKhususController | Daftar master program khusus SIAKAD | [API Program Khusus](api/SIAKAD/ProgramKhususController.md) |

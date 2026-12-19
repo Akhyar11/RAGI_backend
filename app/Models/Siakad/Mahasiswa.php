@@ -97,6 +97,7 @@ class Mahasiswa extends Model
         'kelompok_ukt' => 'integer',
         'batas_semester_bayar' => 'integer',
         'izinkan_bayar_mendatang' => 'boolean',
+        'is_nominal_hidden' => 'boolean',
         'penerima_kps' => 'boolean',
         'tanggal_lahir_ayah' => 'date',
         'tanggal_lahir_ibu' => 'date',
@@ -116,6 +117,11 @@ class Mahasiswa extends Model
     public function programStudi()
     {
         return $this->belongsTo(MasterProgramStudi::class, 'program_studi_id');
+    }
+
+    public function programKhusus()
+    {
+        return $this->belongsTo(ProgramKhusus::class, 'program_khusus_id');
     }
 
     public function dosenWali()
