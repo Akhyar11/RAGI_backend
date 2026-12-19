@@ -194,4 +194,17 @@ class SpmbSkLampiranBiayaTest extends TestCase
         $tagihan = app(\App\Services\Spmb\SpmbDaftarUlangBiayaService::class)->susun($this->pendaftaran->fresh(), null, false)['details'];
         $this->assertNotContains('DPI Gratis', array_column($tagihan, 'keterangan'));
     }
+
+    public function test_jalur_masuk_pada_surat_dan_lampiran_mengikuti_jalur_pendaftar_bukan_reguler(): void
+    {
+        $kip = JalurMasuk::create(['kode' => 'KIPK', 'nama' => 'BEASISWA KIP K', 'is_active' => true]);
+        $this->pendaftaran->update(['jalur_masuk_id' => $kip->id]);
+        $this->jalur = $kip; // master biaya dibuat untuk jalur pendaftar
+        $this->isiMasterBiaya();
+
+        $data = $this->dataView(null, $this->pendaftaran->fresh());
+
+        $this->assertSame('BEASISWA KIP K', $data['jalurNama']);
+        $this->assertSame('BEASISWA KIP K', $data['lampiranBiaya']['jalur']);
+    }
 }

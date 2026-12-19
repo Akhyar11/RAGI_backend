@@ -815,6 +815,7 @@ class SpmbPendaftaranService
             'template' => $template,
             'nomorSurat' => $nomorSurat,
             'tampilkanNomor' => $tampilkanNomor,
+            'jalurNama' => $placeholders['jalur'],
             'kopInstitusi' => $kopInstitusi,
             'kopSub' => $kopSub,
             'kopKontak' => $kopKontak,
@@ -889,7 +890,7 @@ class SpmbPendaftaranService
             'total_potongan' => $rincian['total_potongan'],
             'total_bayar' => $rincian['total_bayar'],
             'contoh' => $contoh,
-            'jalur' => $pendaftaran->gelombangPenerimaan?->jalurMasuk?->nama ?? $pendaftaran->jalurMasuk?->nama,
+            'jalur' => $pendaftaran->resolveJalurMasuk()?->nama,
             'prodi' => $pendaftaran->hasilSeleksi?->programStudiDiterima?->nama ?? $pendaftaran->programStudi?->nama,
         ];
     }

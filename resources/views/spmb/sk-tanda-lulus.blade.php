@@ -299,7 +299,7 @@
         <tr>
             <td class="label-col">Jalur Masuk</td>
             <td class="colon-col">:</td>
-            <td class="val-col">{{ $pendaftaran->gelombangPenerimaan?->jalurMasuk?->nama ?? 'Reguler' }}</td>
+            <td class="val-col">{{ $jalurNama ?? ($pendaftaran->resolveJalurMasuk()?->nama ?? config('spmb.label_jalur_default')) }}</td>
         </tr>
         <tr>
             <td class="label-col">Gelombang Pendaftaran</td>
