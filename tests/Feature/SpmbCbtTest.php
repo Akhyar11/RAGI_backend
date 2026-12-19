@@ -545,7 +545,6 @@ class SpmbCbtTest extends TestCase
         [$ujianId, $soalId, $opsiIds] = $this->siapkanAttemptBerjalan();
         $url = "/api/spmb/cbt/soal/{$soalId}";
 
-        $this->putJson($url, $this->payloadSoal(['bobot' => 20]))->assertStatus(422);
         $this->putJson($url, $this->payloadSoal(['opsi' => [
             ['teks' => '2', 'is_benar' => false],
             ['teks' => '3', 'is_benar' => true],
@@ -565,6 +564,20 @@ class SpmbCbtTest extends TestCase
 
         $this->assertDatabaseHas('spmb_cbt_soal', ['id' => $soalId, 'bobot' => 10]);
         $this->assertDatabaseHas('spmb_cbt_soal_opsi', ['id' => $opsiIds[0], 'is_benar' => true, 'teks' => '2']);
+    }
+
+    public function test_bobot_soal_tetap_dapat_diubah_setelah_dikerjakan_dan_nilai_selesai_dihitung_ulang(): void
+    {
+        [, $soalId, , $attemptId] = $this->siapkanAttemptBerjalan();
+        Passport::actingAs($this->camabaA);
+        $this->postJson("/api/spmb/cbt/attempt/{$attemptId}/submit")->assertStatus(200);
+        Passport::actingAs($this->adminSpmb);
+        $this->assertSame(10.0, (float) CbtJawaban::where('attempt_id', $attemptId)->value('skor_diperoleh'));
+
+        $this->putJson("/api/spmb/cbt/soal/{$soalId}", $this->payloadSoal(['bobot' => 20]))->assertStatus(200);
+
+        $this->assertDatabaseHas('spmb_cbt_soal', ['id' => $soalId, 'bobot' => 20]);
+        $this->assertSame(20.0, (float) CbtJawaban::where('attempt_id', $attemptId)->value('skor_diperoleh'));
     }
 
     public function test_unused_question_options_can_still_be_changed(): void
@@ -812,7 +825,7 @@ class SpmbCbtTest extends TestCase
         $url = "/api/spmb/cbt/batch/{$batch['id']}";
         $soal = $batch['soal'][0];
         $this->putJson($url, ['judul' => 'x', 'soal' => [$soal, $this->payloadSoal()]])->assertStatus(422);
-        $this->putJson($url, ['judul' => 'x', 'soal' => [array_merge($soal, ['bobot' => 99])]])->assertStatus(422);
+        $this->putJson($url, ['judul' => 'x', 'soal' => [array_merge($soal, ['bobot' => 99])]])->assertStatus(200);
         $this->putJson($url, ['judul' => 'x', 'soal' => [array_merge($soal, ['pertanyaan' => 'Redaksi baru'])]])->assertStatus(200);
         $this->putJson("/api/spmb/cbt/ujian/{$ujianId}/batch", ['batch_ids' => [$lain['id']]])->assertStatus(422);
         $this->assertDatabaseHas('spmb_cbt_ujian_batch', ['cbt_ujian_id' => $ujianId, 'cbt_batch_id' => $batch['id']]);

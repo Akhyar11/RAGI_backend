@@ -108,7 +108,7 @@
 }
 ```
 
-Penyimpanan bersifat atomik. Soal yang tidak dikirim pada PUT dihapus. Setelah dikerjakan peserta, soal tidak dapat ditambah atau dihapus dan penilaian tidak dapat diubah. Perubahan isi batch disalin ke periode yang memakainya.
+Penyimpanan bersifat atomik. Soal yang tidak dikirim pada PUT dihapus. Setelah dikerjakan peserta, soal tidak dapat ditambah atau dihapus, dan tipe, kunci, serta opsi tidak dapat diubah. Redaksi dan `bobot` tetap dapat diubah pada status apa pun; perubahan bobot menilai ulang sesi yang sudah selesai pada periode yang memakai bobot dasar soal (tanpa `bobot_override`). Perubahan isi batch disalin ke periode yang memakainya.
 
 ## DELETE /api/spmb/cbt/batch/{id}
 

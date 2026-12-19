@@ -242,9 +242,11 @@ class SpmbCbtSoalService
             ]);
         }
 
-        if ($this->sudahDikerjakan($soal->id)) {
+        $sudahDikerjakan = $this->sudahDikerjakan($soal->id);
+        if ($sudahDikerjakan) {
             $this->pastikanPenilaianTidakBerubah($soal, $data);
         }
+        $bobotBerubah = array_key_exists('bobot', $data) && (float) $data['bobot'] !== (float) $soal->bobot;
 
         $soal = DB::transaction(function () use ($soal, $data): CbtSoal {
             $payload = [];
@@ -268,7 +270,34 @@ class SpmbCbtSoalService
             return $soal->fresh()->load(['kategori', 'opsi', 'pembuat:id,name,username,email']);
         });
 
+        // Bobot boleh diubah kapan pun; nilai peserta yang sudah selesai disesuaikan agar rekap konsisten.
+        if ($bobotBerubah && $sudahDikerjakan) {
+            $this->nilaiUlangAttemptTerdampak($soal->id);
+        }
+
         return $this->appendImageUrls($soal);
+    }
+
+    /** Menilai ulang sesi selesai pada periode yang memakai bobot dasar soal ini (tanpa bobot_override). */
+    private function nilaiUlangAttemptTerdampak(int $soalId): void
+    {
+        $ujianIds = CbtUjianSoal::where('cbt_soal_id', $soalId)
+            ->where('is_active', true)
+            ->whereNull('bobot_override')
+            ->pluck('cbt_ujian_id');
+        if ($ujianIds->isEmpty()) {
+            return;
+        }
+
+        $runner = app(SpmbCbtRunnerService::class);
+        CbtAttempt::with(['ujian', 'pendaftaran'])
+            ->whereIn('cbt_ujian_id', $ujianIds)
+            ->where('status', '!=', CbtAttempt::STATUS_BERLANGSUNG)
+            ->chunkById(100, function ($attempts) use ($runner) {
+                foreach ($attempts as $attempt) {
+                    $runner->nilaiUlang($attempt);
+                }
+            });
     }
 
     public function deleteSoal(int $id): void
@@ -411,7 +440,6 @@ class SpmbCbtSoalService
     private function pastikanPenilaianTidakBerubah(CbtSoal $soal, array $data): void
     {
         $tipeBerubah = isset($data['tipe_soal']) && $data['tipe_soal'] !== $soal->tipe_soal;
-        $bobotBerubah = isset($data['bobot']) && (float) $data['bobot'] !== (float) $soal->bobot;
         $kunciBerubah = $soal->tipe_soal !== CbtSoal::TIPE_PILIHAN_GANDA
             && array_key_exists('kunci_jawaban', $data)
             && (string) $data['kunci_jawaban'] !== (string) $soal->kunci_jawaban;
@@ -431,9 +459,9 @@ class SpmbCbtSoalService
             }
         }
 
-        if ($tipeBerubah || $bobotBerubah || $kunciBerubah || $opsiBerubah) {
+        if ($tipeBerubah || $kunciBerubah || $opsiBerubah) {
             throw ValidationException::withMessages([
-                'soal' => ['Soal sudah dikerjakan peserta. Hanya redaksi yang dapat diperbaiki; tipe, bobot, kunci, serta jumlah dan urutan opsi tidak dapat diubah.'],
+                'soal' => ['Soal sudah dikerjakan peserta. Hanya redaksi dan bobot yang dapat diperbaiki; tipe, kunci, serta jumlah dan urutan opsi tidak dapat diubah.'],
             ]);
         }
     }
