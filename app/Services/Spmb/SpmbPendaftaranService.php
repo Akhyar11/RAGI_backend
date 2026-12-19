@@ -863,7 +863,7 @@ class SpmbPendaftaranService
     {
         $contoh = false;
         $hitung = $pendaftaran->exists
-            ? app(SpmbDaftarUlangBiayaService::class)->susun($pendaftaran, $pendaftaran->hasilSeleksi, false)
+            ? app(SpmbDaftarUlangBiayaService::class)->susun($pendaftaran, $pendaftaran->hasilSeleksi, false, true)
             : ['details' => [], 'potongan' => []];
 
         if ($hitung['details'] === []) {

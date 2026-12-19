@@ -178,4 +178,20 @@ class SpmbSkLampiranBiayaTest extends TestCase
         \App\Models\Siakad\TahunAkademik::create(['kode' => '20272', 'nama' => '2027/2028 Genap', 'tahun_mulai' => 2027, 'tahun_selesai' => 2028, 'is_active' => true]);
         $this->assertSame('2028/2029', $service->tahunAkademikPenerimaan());
     }
+
+    public function test_lampiran_memuat_komponen_daftar_ulang_bernominal_nol_tetapi_tagihan_tidak(): void
+    {
+        $this->isiMasterBiaya();
+        $biaya = MasterBiaya::where('jalur_masuk_id', $this->jalur->id)->firstOrFail();
+        $gratis = MasterKomponenBiaya::create(['kode' => 'DPI2', 'nama' => 'DPI Gratis']);
+        MasterBiayaItem::create(['master_biaya_id' => $biaya->id, 'komponen_biaya_id' => $gratis->id, 'nominal' => 0, 'dibebankan_saat_pendaftaran' => false]);
+
+        $lampiran = $this->dataView()['lampiranBiaya'];
+        $this->assertContains('DPI Gratis', array_column($lampiran['items'], 'nama'));
+        $this->assertSame(8000000.0, $lampiran['total']);
+
+        // Tagihan (menu Daftar Ulang) tetap hanya memuat komponen bernominal > 0.
+        $tagihan = app(\App\Services\Spmb\SpmbDaftarUlangBiayaService::class)->susun($this->pendaftaran->fresh(), null, false)['details'];
+        $this->assertNotContains('DPI Gratis', array_column($tagihan, 'keterangan'));
+    }
 }

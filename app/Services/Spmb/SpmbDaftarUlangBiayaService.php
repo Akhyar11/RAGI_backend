@@ -20,9 +20,10 @@ class SpmbDaftarUlangBiayaService
     /**
      * @param  bool  $wajibTerkonfigurasi  true = lempar 422 bila Master Biaya belum diisi (pembuatan tagihan/pratinjau);
      *                                     false = kembalikan daftar kosong (dokumen SK).
+     * @param  bool  $sertakanNominalNol  true = komponen bernominal Rp 0 tetap dimuat (Lampiran 2 SK agar daftar lengkap).
      * @return array{details: array<int, array<string, mixed>>, potongan: array<int, array<string, mixed>>}
      */
-    public function susun(PendaftaranCalonMhs $pendaftaran, ?HasilSeleksi $hasil = null, bool $wajibTerkonfigurasi = true): array
+    public function susun(PendaftaranCalonMhs $pendaftaran, ?HasilSeleksi $hasil = null, bool $wajibTerkonfigurasi = true, bool $sertakanNominalNol = false): array
     {
         $hasil ??= $pendaftaran->hasilSeleksi;
         $prodiId = $hasil?->program_studi_diterima_id ?? $pendaftaran->program_studi_id;
@@ -30,7 +31,7 @@ class SpmbDaftarUlangBiayaService
 
         $details = $wajibTerkonfigurasi
             ? $this->masterBiaya->buildDetailBebanDaftarUlang($jalurId, $prodiId)
-            : $this->masterBiaya->buildDetailTagihan($jalurId, $prodiId ? (int) $prodiId : null, false);
+            : $this->masterBiaya->buildDetailTagihan($jalurId, $prodiId ? (int) $prodiId : null, false, $sertakanNominalNol);
         if ($details === []) {
             return ['details' => [], 'potongan' => []];
         }

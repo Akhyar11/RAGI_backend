@@ -513,7 +513,7 @@ class MasterBiayaService
      *
      * @return Collection<int, MasterBiayaItem>
      */
-    public function getKomponenBeban(?int $jalurMasukId, ?int $programStudiId, bool $saatPendaftaran): Collection
+    public function getKomponenBeban(?int $jalurMasukId, ?int $programStudiId, bool $saatPendaftaran, bool $sertakanNominalNol = false): Collection
     {
         if (! $jalurMasukId || ! $programStudiId) {
             return collect();
@@ -531,7 +531,7 @@ class MasterBiayaService
 
         return $biaya->items
             ->filter(fn ($item) => (bool) $item->dibebankan_saat_pendaftaran === $saatPendaftaran
-                && (float) $item->nominal > 0
+                && ($sertakanNominalNol || (float) $item->nominal > 0)
                 && $item->komponenBiaya)
             ->values();
     }
@@ -541,9 +541,9 @@ class MasterBiayaService
      *
      * @return array<int, array{master_biaya_kode: string, nominal: float, keterangan: string}>
      */
-    public function buildDetailTagihan(?int $jalurMasukId, ?int $programStudiId, bool $saatPendaftaran): array
+    public function buildDetailTagihan(?int $jalurMasukId, ?int $programStudiId, bool $saatPendaftaran, bool $sertakanNominalNol = false): array
     {
-        return $this->getKomponenBeban($jalurMasukId, $programStudiId, $saatPendaftaran)
+        return $this->getKomponenBeban($jalurMasukId, $programStudiId, $saatPendaftaran, $sertakanNominalNol)
             ->map(fn ($item) => [
                 'komponen_biaya_id' => $item->komponen_biaya_id,
                 'payment_gateway_config_id' => $item->komponenBiaya->payment_gateway_config_id,
