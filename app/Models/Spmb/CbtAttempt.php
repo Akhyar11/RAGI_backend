@@ -2,10 +2,13 @@
 
 namespace App\Models\Spmb;
 
+use App\Events\Spmb\CbtRekapBerubah;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class CbtAttempt extends Model
 {
@@ -32,6 +35,22 @@ class CbtAttempt extends Model
     ];
 
     protected $table = 'spmb_cbt_attempt';
+
+    protected static function booted(): void
+    {
+        $siarkan = static function (self $attempt): void {
+            // Gangguan server realtime tidak boleh menggagalkan peserta yang sedang ujian.
+            try {
+                CbtRekapBerubah::dispatch((int) $attempt->getKey());
+            } catch (Throwable $e) {
+                Log::warning('SPMB CBT: gagal menyiarkan perubahan rekap.', ['attempt_id' => $attempt->getKey(), 'error' => $e->getMessage()]);
+            }
+        };
+
+        static::created($siarkan);
+        static::updated($siarkan);
+        static::deleted($siarkan);
+    }
 
     protected $fillable = [
         'cbt_ujian_id',

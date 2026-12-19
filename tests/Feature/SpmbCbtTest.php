@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Events\Spmb\CbtRekapBerubah;
 use App\Models\Menu;
 use App\Models\Permission;
 use App\Models\Role;
@@ -22,6 +23,7 @@ use App\Models\Spmb\CbtSoalOpsi;
 use App\Models\Spmb\CbtJawaban;
 use App\Services\Spmb\SpmbCbtRunnerService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
 use Laravel\Passport\Passport;
 use Tests\TestCase;
@@ -814,5 +816,26 @@ class SpmbCbtTest extends TestCase
         $this->putJson($url, ['judul' => 'x', 'soal' => [array_merge($soal, ['pertanyaan' => 'Redaksi baru'])]])->assertStatus(200);
         $this->putJson("/api/spmb/cbt/ujian/{$ujianId}/batch", ['batch_ids' => [$lain['id']]])->assertStatus(422);
         $this->assertDatabaseHas('spmb_cbt_ujian_batch', ['cbt_ujian_id' => $ujianId, 'cbt_batch_id' => $batch['id']]);
+    }
+
+    public function test_perubahan_attempt_menyiarkan_sinyal_realtime_rekap(): void
+    {
+        [, , , $attemptId] = $this->siapkanAttemptBerjalan();
+
+        Event::fake([CbtRekapBerubah::class]);
+        CbtAttempt::findOrFail($attemptId)->update(['status' => CbtAttempt::STATUS_SELESAI, 'submitted_at' => now()]);
+
+        Event::assertDispatched(CbtRekapBerubah::class, fn (CbtRekapBerubah $e) => $e->broadcastWith() === ['attempt_id' => $attemptId]
+            && $e->broadcastAs() === 'rekap.berubah');
+    }
+
+    public function test_gangguan_siaran_realtime_tidak_menggagalkan_penyimpanan_attempt(): void
+    {
+        [, , , $attemptId] = $this->siapkanAttemptBerjalan();
+
+        Event::listen(CbtRekapBerubah::class, fn () => throw new \RuntimeException('Reverb mati'));
+        CbtAttempt::findOrFail($attemptId)->update(['status' => CbtAttempt::STATUS_SELESAI]);
+
+        $this->assertSame(CbtAttempt::STATUS_SELESAI, CbtAttempt::findOrFail($attemptId)->status);
     }
 }
