@@ -169,20 +169,23 @@
             page-break-inside: avoid;
         }
         .signature-block {
-            width: 62mm;
+            width: 100mm;
             margin-left: auto;
             text-align: center;
         }
         .signature-block .place-date {
+            white-space: nowrap;
             margin: 0 0 2px 0;
         }
         .signature-block .role {
+            white-space: nowrap;
             margin: 0 0 2px 0;
         }
         .signature-space {
             height: 16mm;
         }
         .signature-name {
+            white-space: nowrap;
             font-weight: bold;
             text-decoration: underline;
             margin: 0;

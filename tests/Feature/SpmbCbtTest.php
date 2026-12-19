@@ -413,9 +413,12 @@ class SpmbCbtTest extends TestCase
         $this->getJson("/api/spmb/cbt/rekap?cbt_ujian_id={$ujianId}")
             ->assertStatus(200)
             ->assertJsonPath('summary.total_attempt', 1)
-            ->assertJsonPath('summary.menunggu_evaluasi', 1);
+            ->assertJsonPath('summary.menunggu_evaluasi', 1)
+            ->assertJsonPath('data.0.pendaftaran.jalur_masuk.nama', $this->jalur->nama);
 
-        $detailRes = $this->getJson("/api/spmb/cbt/attempt/{$attemptId}/evaluasi")->assertStatus(200);
+        $detailRes = $this->getJson("/api/spmb/cbt/attempt/{$attemptId}/evaluasi")
+            ->assertStatus(200)
+            ->assertJsonPath('data.pendaftaran.jalur_masuk.nama', $this->jalur->nama);
         $jawabanUraian = collect($detailRes->json('data.jawaban'))->firstWhere('cbt_soal_id', $soalUraianId);
 
         $this->patchJson("/api/spmb/cbt/attempt/{$attemptId}/evaluasi", [
@@ -447,7 +450,10 @@ class SpmbCbtTest extends TestCase
 
         $csvRes = $this->get("/api/spmb/cbt/rekap/export?cbt_ujian_id={$ujianId}&format=csv")
             ->assertStatus(200);
-        $this->assertStringContainsString("'=1+1", $csvRes->streamedContent());
+        $csv = $csvRes->streamedContent();
+        $this->assertStringContainsString("'=1+1", $csv);
+        $this->assertStringContainsString('Jalur Penerimaan', $csv);
+        $this->assertStringContainsString($this->jalur->nama, $csv);
 
         $this->assertDatabaseHas('core_audit_logs', [
             'module' => 'SPMB',

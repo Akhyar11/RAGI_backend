@@ -47,6 +47,8 @@
 
 **Satu sesi aktif:** permintaan mulai yang bersamaan dikunci per pendaftar; `(cbt_ujian_id, pendaftaran_id, attempt_ke)` unik.
 
+**Jalur penerimaan pada rekap:** setiap baris `GET /api/spmb/cbt/rekap` dan detail `GET /api/spmb/cbt/attempt/{id}/evaluasi` memuat `pendaftaran.jalur_masuk` (`id`, `kode`, `nama`). Jalur diambil dari `jalur_masuk_id` pendaftar; bila kosong (data lama) dipakai jalur tunggal dari gelombangnya, dan `null` bila gelombang memetakan beberapa jalur. Ekspor `rekap/export` menamai kolomnya **Jalur Penerimaan** dengan aturan yang sama. Filter `jalur_masuk_id` tidak berubah.
+
 **Kode akses:** setiap periode mendapat `kode_akses` unik 6 karakter saat dibuat dan tidak dapat diubah. Peserta mengirim `{ "kode_akses": "AB23CD" }` ke `/saya/gabung`; kode salah atau periode belum aktif menghasilkan HTTP `422`. Tidak ada lagi penargetan gelombang/jalur/prodi maupun undangan (`gelombang_id`, `jalur_masuk_id`, `program_studi_id`, `mode_peserta` tidak lagi diterima).
 
 ---

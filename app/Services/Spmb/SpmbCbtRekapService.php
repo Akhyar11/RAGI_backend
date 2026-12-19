@@ -126,6 +126,10 @@ class SpmbCbtRekapService
             ->orderBy($sortBy, $sortOrder)
             ->paginate($perPage);
 
+        foreach ($paginator->items() as $attempt) {
+            $this->lengkapiJalurPenerimaan($attempt);
+        }
+
         return [
             'items' => $paginator->items(),
             'meta' => [
@@ -151,7 +155,7 @@ class SpmbCbtRekapService
 
     public function showAttemptEvaluasi(int $attemptId): CbtAttempt
     {
-        return CbtAttempt::query()
+        $attempt = CbtAttempt::query()
             ->with([
                 'ujian:id,kode_ujian,judul,durasi_menit,nilai_ambang_lulus,nilai_ambang_beasiswa',
                 'pendaftaran:id,no_pendaftaran,nama_lengkap,asal_sekolah,status,program_studi_id,gelombang_id,jalur_masuk_id',
@@ -166,6 +170,22 @@ class SpmbCbtRekapService
                 'jawaban.opsiDipilih:id,teks,is_benar',
             ])
             ->findOrFail($attemptId);
+
+        $this->lengkapiJalurPenerimaan($attempt);
+
+        return $attempt;
+    }
+
+    /**
+     * Jalur penerimaan pendaftar: dari `jalur_masuk_id`, atau dari gelombang bila gelombangnya hanya memetakan satu jalur
+     * (data lama belum mengisi `jalur_masuk_id`). Dikirim sebagai relasi `pendaftaran.jalur_masuk`.
+     */
+    private function lengkapiJalurPenerimaan(CbtAttempt $attempt): void
+    {
+        $pendaftaran = $attempt->pendaftaran;
+        if ($pendaftaran && ! $pendaftaran->jalur_masuk_id) {
+            $pendaftaran->setRelation('jalurMasuk', $pendaftaran->resolveJalurMasuk());
+        }
     }
 
     public function updateAttemptEvaluasi(int $attemptId, array $data, int $evaluatorId): CbtAttempt
@@ -234,7 +254,7 @@ class SpmbCbtRekapService
             'Asal Sekolah',
             'Program Studi',
             'Gelombang',
-            'Jalur Masuk',
+            'Jalur Penerimaan',
             'Kode Ujian',
             'Judul Ujian CBT',
             'Status Attempt',
@@ -252,6 +272,7 @@ class SpmbCbtRekapService
         $rowNum = 2;
         $query->chunkById(500, function ($attempts) use ($sheet, &$rowNum): void {
             foreach ($attempts as $attempt) {
+                $this->lengkapiJalurPenerimaan($attempt);
                 $kategoriSummary = '';
                 if (is_array($attempt->skor_per_kategori) && $attempt->skor_per_kategori !== []) {
                     $kategoriSummary = implode('; ', array_map(
