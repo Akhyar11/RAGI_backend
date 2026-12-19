@@ -16,9 +16,9 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class SpmbCheckoutService
 {
-    public function checkout(int $billId): array
+    public function checkout(int $billId, ?float $nominal = null): array
     {
-        $prepared = DB::transaction(function () use ($billId): array {
+        $prepared = DB::transaction(function () use ($billId, $nominal): array {
             $bill = TagihanMahasiswa::findOrFail($billId);
             PendaftaranCalonMhs::whereKey($bill->calon_mahasiswa_id)->lockForUpdate()->firstOrFail();
             $bill = TagihanMahasiswa::query()->lockForUpdate()->findOrFail($billId);
@@ -27,10 +27,30 @@ class SpmbCheckoutService
             if ($bill->status === 'lunas' || $remaining === 0 || $bill->status === 'pending_approval') {
                 throw ValidationException::withMessages(['tagihan' => 'Tagihan sudah lunas atau belum disetujui untuk pembayaran.']);
             }
+            // Daftar ulang boleh dibayar dengan nominal bebas (<= sisa); tahap lain wajib membayar seluruh sisa.
+            $payCents = $remaining;
+            if ($nominal !== null) {
+                $nominalCents = (int) round($nominal * 100);
+                if ($bill->tipe_referensi !== TagihanMahasiswa::TIPE_SPMB_DAFTAR_ULANG) {
+                    if ($nominalCents !== $remaining) {
+                        throw ValidationException::withMessages(['nominal' => 'Nominal bebas hanya berlaku untuk tagihan daftar ulang.']);
+                    }
+                } elseif ($nominalCents < 100 || $nominalCents % 100 !== 0) {
+                    throw ValidationException::withMessages(['nominal' => 'Nominal harus berupa rupiah bulat dan minimal Rp 1.']);
+                } elseif ($nominalCents > $remaining) {
+                    throw ValidationException::withMessages(['nominal' => 'Nominal melebihi sisa tagihan (Rp '.number_format($remaining / 100, 0, ',', '.').').']);
+                } else {
+                    $payCents = $nominalCents;
+                }
+            }
             if (! $bill->payment_gateway_config_id) {
                 $va = $bill->virtualAccount;
                 if (! $va || $va->status !== 'aktif' || $va->expired_at?->isPast()) {
                     throw ValidationException::withMessages(['tagihan' => 'Virtual Account lama tidak tersedia atau kedaluwarsa. Hubungi panitia SPMB.']);
+                }
+
+                if ($payCents !== $remaining) {
+                    throw ValidationException::withMessages(['nominal' => 'Kanal Virtual Account lama hanya mendukung pembayaran penuh.']);
                 }
 
                 return ['response' => ['method' => 'virtual_account', 'gateway_name' => null, 'amount' => $remaining / 100,
@@ -42,6 +62,9 @@ class SpmbCheckoutService
                 throw ValidationException::withMessages(['payment_gateway_config_id' => 'Kanal pembayaran tagihan tidak aktif atau konfigurasinya telah berubah. Hubungi panitia SPMB.']);
             }
             if ($gateway->gateway_name === PaymentGatewayConfig::H2H) {
+                if ($payCents !== $remaining) {
+                    throw ValidationException::withMessages(['nominal' => 'Kanal H2H hanya mendukung pembayaran penuh.']);
+                }
                 try {
                     $billing = BsnH2hService::terbitkanBilling($bill);
                 } catch (\RuntimeException $exception) {
@@ -57,10 +80,10 @@ class SpmbCheckoutService
                 || ($gateway->gateway_name === PaymentGatewayConfig::XENDIT && empty($gateway->webhook_token_encrypted))) {
                 throw ValidationException::withMessages(['payment_gateway_config_id' => 'Kredensial kanal pembayaran belum lengkap. Hubungi panitia SPMB.']);
             }
-            if ($remaining % 100 !== 0) {
+            if ($payCents % 100 !== 0) {
                 throw ValidationException::withMessages(['tagihan' => 'Nominal pembayaran online harus berupa rupiah bulat. Hubungi panitia SPMB.']);
             }
-            $existing = $bill->checkouts()->where('status', 'pending')->where('amount', $remaining / 100)
+            $existing = $bill->checkouts()->where('status', 'pending')->where('amount', $payCents / 100)
                 ->where('expires_at', '>', now())->whereNotNull('redirect_url')->latest('id')->first();
             if ($existing) {
                 return ['response' => $this->checkoutResponse($existing)];
@@ -71,7 +94,7 @@ class SpmbCheckoutService
             $attempt = PaymentCheckout::create([
                 'tagihan_id' => $bill->id, 'payment_gateway_config_id' => $gateway->id,
                 'gateway_name' => $gateway->gateway_name, 'environment' => $gateway->environment,
-                'order_id' => 'SPMB-'.$bill->id.'-'.Str::ulid(), 'amount' => $remaining / 100,
+                'order_id' => 'SPMB-'.$bill->id.'-'.Str::ulid(), 'amount' => $payCents / 100,
                 'status' => 'creating', 'expires_at' => now()->addDay(),
             ]);
 

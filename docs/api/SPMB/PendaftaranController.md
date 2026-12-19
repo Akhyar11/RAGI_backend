@@ -386,6 +386,8 @@ Menangani data pendaftaran calon mahasiswa untuk sisi admin/panitia SPMB dan cal
 
 ## GET /api/spmb/pendaftaran/{id}/sk-lulus
 
+> **Templat tanpa nomor SK:** bila templat yang berlaku memiliki `tampilkan_nomor_sk = false`, unduhan tidak menunggu persetujuan Arsip (tidak ada respons `409` Arsip), dan PDF dibuat tanpa baris `Nomor:`. Dengan `tampilkan_nomor_sk = true` (bawaan) perilaku lama berlaku: `409` selama nomor resmi Arsip belum disetujui.
+
 > Mengunduh berkas Surat Keterangan (SK) Tanda Lulus resmi berformat PDF. Dapat diakses oleh calon mahasiswa pemilik pendaftaran atau panitia/admin SPMB jika pendaftaran telah berstatus `lulus_administrasi` atau `mahasiswa_baru`. Parameter `{id}` juga mendukung nilai `'me'` untuk merujuk pada pendaftaran milik user yang sedang terautentikasi.
 
 ### Headers
@@ -442,6 +444,12 @@ Mengembalikan stream biner berkas PDF (`application/pdf`) dengan header:
 ---
 
 ## POST /api/spmb/pendaftaran/{id}/terbitkan-sk
+
+> **Templat tanpa nomor SK:** bila `tampilkan_nomor_sk = false`, tidak ada permohonan ke Arsip. PDF langsung dibuat dan disimpan, lalu respons `200 OK` berisi `data.status` = `diterbitkan`, `data.arsip_request_id` = `null`, `data.nomor_sk` = `null`, serta `sk_file_path` dan `sk_file_url`. Aksi dicatat di audit log. Contoh:
+>
+> ```json
+> { "status": "success", "message": "Nomor resmi Arsip telah disetujui dan SK berhasil diterbitkan serta diarsipkan.", "data": { "status": "diterbitkan", "arsip_request_id": null, "nomor_sk": null, "sk_file_path": "spmb/sk-tanda-lulus/xxxx.pdf", "sk_file_url": "https://.../xxxx.pdf" } }
+> ```
 
 > Mengajukan nomor SK ke **Arsip** memakai konfigurasi template. Arsip memverifikasi dan menerbitkan nomor; setelah nomor disetujui, pemanggilan endpoint ini membuat PDF dengan nomor tersebut dan menyimpannya pada disk privat. Asal permohonan harus `spmb`; unit penerbit mengikuti ID unit aktif pada template (template penerbitan SPMB dikonfigurasi menggunakan unit `INDO`). Arsip menolak override unit dari nilai yang diminta. Jika nomor sesuai unit permohonan tidak ditemukan setelah persetujuan, SPMB mengembalikan `422` dan tidak membuat permohonan pengganti otomatis. Hanya dapat dipanggil pengguna dengan permission `spmb.manage` dan pendaftaran berstatus lulus.
 

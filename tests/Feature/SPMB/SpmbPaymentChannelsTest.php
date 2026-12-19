@@ -657,6 +657,51 @@ class SpmbPaymentChannelsTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('kode_diskon');
     }
 
+    public function test_daftar_ulang_boleh_dibayar_nominal_bebas_dan_lunas_setelah_sisa_nol(): void
+    {
+        $result = HasilSeleksi::create(['pendaftaran_id' => $this->application->id, 'status' => HasilSeleksi::STATUS_LULUS, 'status_daftar_ulang' => 'menunggu_pembayaran']);
+        $bill = $this->issue([$this->detail($this->midtrans, 300000)], [], true)['tagihan'];
+        $this->fakeMidtrans();
+
+        // Cicilan pertama Rp 100.000: status sebagian, daftar ulang belum lunas.
+        $first = $this->postJson('/api/spmb/pembayaran/'.$bill->id.'/checkout', ['nominal' => 100000])
+            ->assertOk()->assertJsonPath('data.amount', 100000)->json('data');
+        Http::assertSent(fn ($request) => $request['transaction_details']['gross_amount'] === 100000);
+        $this->postJson('/api/v1/sikeu/callback/midtrans', $this->midtransPayload($first['order_id'], 100000))
+            ->assertOk()->assertJsonPath('data.processed', true);
+        $this->assertSame('sebagian', $bill->fresh()->status);
+        $this->assertEquals(100000, $bill->fresh()->total_bayar);
+        $this->assertSame('menunggu_pembayaran', $result->fresh()->status_daftar_ulang);
+        $this->assertDatabaseCount('sikeu_pembayaran', 1);
+
+        // Nominal melebihi sisa ditolak; sisa sekarang Rp 200.000.
+        $this->postJson('/api/spmb/pembayaran/'.$bill->id.'/checkout', ['nominal' => 200001])->assertUnprocessable()->assertJsonValidationErrors('nominal');
+
+        // Tanpa nominal = bayar seluruh sisa dan melunasi.
+        $second = $this->postJson('/api/spmb/pembayaran/'.$bill->id.'/checkout')->assertOk()->assertJsonPath('data.amount', 200000)->json('data');
+        $this->postJson('/api/v1/sikeu/callback/midtrans', $this->midtransPayload($second['order_id'], 200000))
+            ->assertOk()->assertJsonPath('data.processed', true);
+        $this->assertSame('lunas', $bill->fresh()->status);
+        $this->assertEquals(300000, $bill->fresh()->total_bayar);
+        $this->assertSame('lunas', $result->fresh()->status_daftar_ulang);
+        $this->assertDatabaseCount('sikeu_pembayaran', 2);
+    }
+
+    public function test_nominal_bebas_ditolak_untuk_pendaftaran_dan_nominal_tidak_bulat(): void
+    {
+        $registration = $this->issue([$this->detail($this->midtrans, 100000)])['tagihan'];
+        $this->fakeMidtrans();
+        $this->postJson('/api/spmb/pembayaran/'.$registration->id.'/checkout', ['nominal' => 50000])
+            ->assertUnprocessable()->assertJsonValidationErrors('nominal');
+        $this->assertDatabaseCount('sikeu_payment_checkouts', 0);
+
+        $reenrollment = $this->issue([$this->detail($this->midtrans, 300000)], [], true)['tagihan'];
+        $this->postJson('/api/spmb/pembayaran/'.$reenrollment->id.'/checkout', ['nominal' => 1000.5])
+            ->assertUnprocessable()->assertJsonValidationErrors('nominal');
+        $this->postJson('/api/spmb/pembayaran/'.$reenrollment->id.'/checkout', ['nominal' => 0])
+            ->assertUnprocessable()->assertJsonValidationErrors('nominal');
+    }
+
     public function test_zero_cost_component_does_not_unlock_an_unpaid_group_during_issue(): void
     {
         $this->issue([$this->detail($this->midtrans, 100000, 1), $this->detail($this->xendit, 200000, 2)],

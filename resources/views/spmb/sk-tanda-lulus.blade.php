@@ -20,8 +20,8 @@
         }
         body {
             font-family: 'DejaVu Serif', 'Times New Roman', serif;
-            font-size: 11pt;
-            line-height: 1.5;
+            font-size: 10.5pt;
+            line-height: 1.3;
             color: #000000;
             margin: 0;
             padding: 0;
@@ -76,7 +76,7 @@
         /* JUDUL & NOMOR */
         .doc-title-box {
             text-align: center;
-            margin: 0 0 16px 0;
+            margin: 0 0 10px 0;
         }
         .doc-title {
             font-size: 14pt;
@@ -94,21 +94,21 @@
         /* ISI SURAT */
         .intro-text {
             text-align: justify;
-            margin: 0 0 10px 0;
+            margin: 0 0 8px 0;
         }
         .statement {
             text-align: justify;
-            margin: 10px 0 8px 0;
+            margin: 8px 0 6px 0;
         }
         table.biodata-table {
             width: 100%;
             border-collapse: collapse;
-            margin: 0 0 10px 24px;
+            margin: 0 0 6px 24px;
         }
         table.biodata-table td {
             padding: 1.5px 4px;
             vertical-align: top;
-            font-size: 11pt;
+            font-size: 10.5pt;
         }
         table.biodata-table td.label-col {
             width: 30%;
@@ -124,9 +124,9 @@
         /* KEPUTUSAN */
         .decision-box {
             border: 1.5px solid #000000;
-            padding: 10px 14px;
+            padding: 8px 14px;
             text-align: center;
-            margin: 14px 0;
+            margin: 10px 0;
         }
         .decision-box .status-label {
             font-size: 10pt;
@@ -148,8 +148,8 @@
 
         /* PETUNJUK */
         .guidelines-box {
-            margin: 12px 0 18px 0;
-            font-size: 10.5pt;
+            margin: 8px 0 10px 0;
+            font-size: 10pt;
         }
         .guidelines-box h4 {
             font-size: 10.5pt;
@@ -158,15 +158,15 @@
             text-transform: uppercase;
         }
         .guidelines-content {
-            white-space: pre-line;
             text-align: justify;
-            line-height: 1.5;
+            line-height: 1.3;
         }
 
         /* TANDA TANGAN */
         .signature-wrap {
             width: 100%;
-            margin-top: 28px;
+            margin-top: 14px;
+            page-break-inside: avoid;
         }
         .signature-block {
             width: 62mm;
@@ -180,7 +180,7 @@
             margin: 0 0 2px 0;
         }
         .signature-space {
-            height: 22mm;
+            height: 16mm;
         }
         .signature-name {
             font-weight: bold;
@@ -239,7 +239,7 @@
 
         /* FOOTER */
         .footer-note {
-            margin-top: 22px;
+            margin-top: 8px;
             border-top: 1px solid #000000;
             padding-top: 5px;
             font-size: 8.5pt;
@@ -268,7 +268,9 @@
     <!-- JUDUL & NOMOR SURAT -->
     <div class="doc-title-box">
         <h3 class="doc-title">{{ $judulSurat }}</h3>
+        @if(($tampilkanNomor ?? true) && !empty($nomorSurat))
         <p class="doc-nomor">Nomor: {{ $nomorSurat }}</p>
+        @endif
     </div>
 
     <!-- PENGANTAR -->

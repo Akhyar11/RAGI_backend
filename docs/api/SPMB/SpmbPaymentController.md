@@ -90,7 +90,24 @@ Envelope list hanya memakai `status`, `message`, `data`, dan `meta`. Daftar koso
 
 ## POST /api/spmb/pembayaran/{id}/checkout
 
-Pemilik ditentukan melalui relasi `tagihan.calonMahasiswa.user_id`. Petugas dapat menyiapkan checkout dengan permission `sikeu.paymentgateway.manage` atau `sikeu.pembayaran.create`. Request tidak memerlukan body; browser tidak menentukan nominal, provider, maupun status lunas. Field `amount`, `nominal`, dan `payment_gateway_config_id` dilarang.
+> **Nominal bebas (daftar ulang):** body opsional `nominal` (numeric, rupiah bulat, >= 1) hanya berlaku untuk tagihan `spmb_daftar_ulang` berkanal Midtrans/Xendit. Tanpa `nominal` = bayar seluruh sisa. `nominal` > sisa, non-bulat, atau dikirim untuk tagihan pendaftaran, VA lama, atau H2H = `422` (`errors.nominal`). Tanpa nominal minimal dan tanpa jatuh tempo sisa. Tiap checkout yang settle mencatat satu pembayaran sebesar `nominal`; status tagihan menjadi `sebagian` bila `sisa_tagihan` > 0 dan `lunas` bila 0. Daftar ulang baru lunas (NIM/konversi diproses) setelah semua tagihan daftar ulang `lunas`. `amount` dan `payment_gateway_config_id` tetap dilarang.
+
+Pemilik ditentukan melalui relasi `tagihan.calonMahasiswa.user_id`. Petugas dapat menyiapkan checkout dengan permission `sikeu.paymentgateway.manage` atau `sikeu.pembayaran.create`. Body bersifat opsional: tanpa body = bayar seluruh sisa tagihan. Browser tidak menentukan provider maupun status lunas. Field `amount` dan `payment_gateway_config_id` dilarang (`422`). Field `nominal` hanya diizinkan untuk tagihan `spmb_daftar_ulang` berkanal Midtrans/Xendit; untuk tagihan lain, VA lama, atau H2H nilainya harus sama dengan sisa atau ditolak `422`.
+
+**Contoh request (daftar ulang, bayar sebagian):**
+
+```json
+{ "nominal": 100000 }
+```
+
+**422 — nominal melebihi sisa:**
+
+```json
+{
+  "message": "Nominal melebihi sisa tagihan (Rp 200.000).",
+  "errors": { "nominal": ["Nominal melebihi sisa tagihan (Rp 200.000)."] }
+}
+```
 
 **200 — Midtrans Snap popup:**
 

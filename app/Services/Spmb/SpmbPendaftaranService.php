@@ -725,8 +725,9 @@ class SpmbPendaftaranService
             'kota' => $template?->kota_penetapan ?? 'Surakarta',
         ];
 
-        $nomorSurat = trim((string) $pendaftaran->nomor_sk);
-        if ($nomorSurat === '') {
+        $tampilkanNomor = $template?->tampilkan_nomor_sk ?? true;
+        $nomorSurat = $tampilkanNomor ? trim((string) $pendaftaran->nomor_sk) : '';
+        if ($tampilkanNomor && $nomorSurat === '') {
             throw ValidationException::withMessages([
                 'nomor_sk' => 'Nomor SK resmi dari Arsip belum tersedia.',
             ]);
@@ -797,6 +798,7 @@ class SpmbPendaftaranService
             'generatedAt' => now(),
             'template' => $template,
             'nomorSurat' => $nomorSurat,
+            'tampilkanNomor' => $tampilkanNomor,
             'kopInstitusi' => $kopInstitusi,
             'kopSub' => $kopSub,
             'kopKontak' => $kopKontak,
@@ -915,9 +917,20 @@ class SpmbPendaftaranService
     }
 
     /**
+     * Apakah SK pendaftar ini memakai nomor resmi Arsip (mengikuti opsi `tampilkan_nomor_sk` templat yang berlaku).
+     */
+    public function skMemakaiNomor(PendaftaranCalonMhs $pendaftaran): bool
+    {
+        $template = $this->resolveTemplateSurat($pendaftaran->resolveJalurMasukId(), $pendaftaran->gelombang_id, 'sk_lulus');
+
+        return $template?->tampilkan_nomor_sk ?? true;
+    }
+
+    /**
      * Minta nomor ke Arsip, tunggu persetujuan, lalu generate PDF dengan nomor resmi.
+     * Templat dengan `tampilkan_nomor_sk` = false melewati Arsip dan langsung membuat PDF tanpa nomor.
      *
-     * @return array{status: string, arsip_request_id: int, nomor_sk: ?string, sk_file_path: ?string, sk_file_url: ?string}
+     * @return array{status: string, arsip_request_id: ?int, nomor_sk: ?string, sk_file_path: ?string, sk_file_url: ?string}
      */
     public function terbitkanDanArsipkanSk(PendaftaranCalonMhs $pendaftaran, int $userId): array
     {
@@ -925,6 +938,39 @@ class SpmbPendaftaranService
 
         $jalurId = $pendaftaran->resolveJalurMasukId();
         $template = $this->resolveTemplateSurat($jalurId, $pendaftaran->gelombang_id, 'sk_lulus');
+
+        // Templat tanpa nomor SK: terbitkan PDF langsung, tanpa permohonan nomor ke Arsip.
+        if ($template && ! $template->tampilkan_nomor_sk) {
+            $oldValues = $pendaftaran->getOriginal();
+            $pendaftaran->nomor_sk = null;
+            $pdf = $this->generateSkLulusPdf($pendaftaran, $template);
+            $path = $this->fileStorage->storeContents($pdf, 'spmb/sk-tanda-lulus', 'pdf', private: true);
+            $pendaftaran->forceFill([
+                'sk_file_path' => $path,
+                'sk_generated_at' => now(),
+            ])->save();
+            try {
+                AuditLogService::record(
+                    module: 'SPMB',
+                    action: 'update',
+                    tableName: $pendaftaran->getTable(),
+                    recordId: (int) $pendaftaran->id,
+                    oldValues: array_intersect_key($oldValues, ['nomor_sk' => 1, 'sk_file_path' => 1, 'sk_generated_at' => 1]),
+                    newValues: $pendaftaran->getChanges(),
+                    request: request()
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Gagal mencatat audit penerbitan SK tanpa nomor: '.$e->getMessage());
+            }
+
+            return [
+                'status' => 'diterbitkan',
+                'arsip_request_id' => null,
+                'nomor_sk' => null,
+                'sk_file_path' => $path,
+                'sk_file_url' => $this->fileStorage->url($path),
+            ];
+        }
 
         $arsipRequest = $pendaftaran->skArsipRequest()->with('nomorSurat')->first();
         $arsipNumbers = $arsipRequest?->nomorSurat;

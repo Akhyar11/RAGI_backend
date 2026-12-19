@@ -256,14 +256,15 @@ class PendaftaranController extends Controller
             Log::warning('Gagal mencatat audit log: ' . $e->getMessage());
         }
 
-        $arsipRequest = $pendaftaran->skArsipRequest()->with('nomorSurat')->first();
+        $memakaiNomor = $this->pendaftaranService->skMemakaiNomor($pendaftaran);
+        $arsipRequest = $memakaiNomor ? $pendaftaran->skArsipRequest()->with('nomorSurat')->first() : null;
         $nomorArsip = $arsipRequest?->nomorSurat?->first(
             fn ($nomor) => $nomor->status !== 'dibatalkan'
                 && strtoupper(trim((string) $nomor->kode_unit)) === strtoupper(trim((string) $arsipRequest->kode_unit))
                 && $nomor->nomor_surat === $pendaftaran->nomor_sk
         );
 
-        if (! $arsipRequest || $arsipRequest->status !== 'disetujui' || ! $nomorArsip) {
+        if ($memakaiNomor && (! $arsipRequest || $arsipRequest->status !== 'disetujui' || ! $nomorArsip)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'SK belum dapat diunduh karena nomor resminya masih menunggu persetujuan Arsip.',

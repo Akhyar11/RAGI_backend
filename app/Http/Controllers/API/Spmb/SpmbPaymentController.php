@@ -90,7 +90,7 @@ class SpmbPaymentController extends Controller
 
     public function checkout(SpmbCheckoutRequest $request, int $id, SpmbCheckoutService $service): JsonResponse
     {
-        return response()->json(['status' => 'success', 'message' => 'Instruksi pembayaran berhasil disiapkan.', 'data' => $service->checkout($id)]);
+        return response()->json(['status' => 'success', 'message' => 'Instruksi pembayaran berhasil disiapkan.', 'data' => $service->checkout($id, $request->filled('nominal') ? (float) $request->input('nominal') : null)]);
     }
 
     private function paginated(LengthAwarePaginator $items, string $message): JsonResponse

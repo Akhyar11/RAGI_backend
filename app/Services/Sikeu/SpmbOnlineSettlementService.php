@@ -151,7 +151,11 @@ class SpmbOnlineSettlementService
                 $billRemainders[$b->id] = max(0.0, $remCents / 100);
             }
 
-            if ($totalRemainingCents !== (int) round($billPortion * 100)) {
+            $portionCents = (int) round($billPortion * 100);
+            // Pembayaran sebagian hanya sah untuk satu tagihan daftar ulang; selain itu harus melunasi seluruh sisa.
+            $partialAllowed = ! $isBatch && $bills->first()->tipe_referensi === TagihanMahasiswa::TIPE_SPMB_DAFTAR_ULANG
+                && $portionCents > 0 && $portionCents < $totalRemainingCents;
+            if ($totalRemainingCents !== $portionCents && ! $partialAllowed) {
                 throw ValidationException::withMessages(['tagihan' => 'Tagihan telah berubah atau sudah dibayar melalui transaksi lain; pembayaran memerlukan rekonsiliasi.']);
             }
 
@@ -163,7 +167,8 @@ class SpmbOnlineSettlementService
 
             $pembayaranIds = [];
             foreach ($bills as $b) {
-                $amount = $billRemainders[$b->id];
+                $amount = $partialAllowed ? $portionCents / 100 : $billRemainders[$b->id];
+                $lunasSetelah = ! $partialAllowed;
                 $kodeTx = $isBatch ? ($transactionCode.'-'.$b->id) : $transactionCode;
                 if (Pembayaran::where('kode_transaksi', $kodeTx)->exists()) {
                     continue;
@@ -178,9 +183,11 @@ class SpmbOnlineSettlementService
                 if ($unitKas) {
                     $unitKas->increment('saldo_saat_ini', $amount);
                 }
-                $b->update(['total_bayar' => (float) $b->total_bayar + $amount, 'status' => 'lunas']);
+                $b->update(['total_bayar' => (float) $b->total_bayar + $amount, 'status' => $lunasSetelah ? 'lunas' : 'sebagian']);
                 DetailTagihan::alokasikan($b, $amount);
-                VirtualAccount::where('tagihan_id', $b->id)->where('status', 'aktif')->update(['status' => 'dibayar']);
+                if ($lunasSetelah) {
+                    VirtualAccount::where('tagihan_id', $b->id)->where('status', 'aktif')->update(['status' => 'dibayar']);
+                }
                 $journal = AutoJournalService::recordStudentPaymentJournal($b, $amount, $unitKas);
                 if (! $journal) {
                     throw new \RuntimeException('Jurnal pembayaran belum dapat dibukukan. Periksa pemetaan COA dan unit kas kanal pembayaran.');

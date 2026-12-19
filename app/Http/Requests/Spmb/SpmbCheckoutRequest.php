@@ -18,6 +18,7 @@ class SpmbCheckoutRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['amount' => 'prohibited', 'nominal' => 'prohibited', 'payment_gateway_config_id' => 'prohibited'];
+        // `nominal` hanya berlaku untuk tagihan daftar ulang; kelayakannya divalidasi di SpmbCheckoutService.
+        return ['amount' => 'prohibited', 'nominal' => 'nullable|numeric|min:1', 'payment_gateway_config_id' => 'prohibited'];
     }
 }

@@ -31,6 +31,7 @@ class TemplateSuratSpmb extends Model
         'jalur_masuk_id',
         'gelombang_id',
         'is_active',
+        'tampilkan_nomor_sk',
         'kop_nama_institusi',
         'kop_nama_sub',
         'kop_alamat_kontak',
@@ -54,6 +55,7 @@ class TemplateSuratSpmb extends Model
 
     protected $casts = [
         'is_active' => 'boolean',
+        'tampilkan_nomor_sk' => 'boolean',
     ];
 
     public function jalurMasuk()

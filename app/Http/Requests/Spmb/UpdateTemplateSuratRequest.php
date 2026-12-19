@@ -19,7 +19,9 @@ class UpdateTemplateSuratRequest extends FormRequest
         $template = $this->route('templateSurat');
         $id = is_object($template) ? $template->id : $template;
         $activeTemplate = filter_var($this->input('is_active', true), FILTER_VALIDATE_BOOLEAN);
-        $issuanceRequirement = $activeTemplate ? 'required' : 'nullable';
+        // Templat tanpa nomor SK tidak memakai Arsip, sehingga referensi Arsip tidak wajib.
+        $memakaiArsip = filter_var($this->input('tampilkan_nomor_sk', true), FILTER_VALIDATE_BOOLEAN);
+        $issuanceRequirement = ($activeTemplate && $memakaiArsip) ? 'required' : 'nullable';
 
         return [
             'kode' => [
@@ -54,6 +56,7 @@ class UpdateTemplateSuratRequest extends FormRequest
             'jalur_masuk_id' => 'nullable|integer|exists:spmb_jalur_masuk,id',
             'gelombang_id' => 'nullable|integer|exists:spmb_gelombang_penerimaan,id',
             'is_active' => 'nullable|boolean',
+            'tampilkan_nomor_sk' => 'nullable|boolean',
             'kop_nama_institusi' => 'nullable|string|max:255',
             'kop_nama_sub' => 'nullable|string|max:255',
             'kop_alamat_kontak' => 'nullable|string',

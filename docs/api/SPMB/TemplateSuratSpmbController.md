@@ -177,6 +177,8 @@ Membuat template surat baru di database.
 
 > **Penandatangan dari SIMPEG:** `penandatangan_pegawai_id` (opsional, pegawai SIMPEG berstatus `aktif`; selain itu 422) menentukan blok tanda tangan surat. Saat SK diterbitkan, nama bergelar diambil dari pegawai tersebut, **jabatan** dari SIMPEG (jabatan struktural aktif terbaru, lalu jabatan fungsional), dan **NIP/NIDN** (NIP, atau NIDN bila tidak ada NIP). Respons `show`/`store`/`update` menyertakan `penandatangan` (`id`, `nama`, `jabatan`, `nomor_induk`) tanpa data pribadi lain. Kolom teks `nama_penandatangan`, `jabatan_penandatangan`, `nip_penandatangan` hanya cadangan untuk templat lama yang belum memilih pegawai. SK yang sudah terbit tidak berubah.
 
+> **Tanpa nomor SK (`tampilkan_nomor_sk`):** boolean opsional, default `true`. Bila `false`, `POST /api/spmb/pendaftaran/{id}/terbitkan-sk` langsung membuat dan menyimpan PDF (`status` = `diterbitkan`, `nomor_sk` = null) tanpa permohonan ke Arsip, `GET /api/spmb/pendaftaran/{id}/sk-lulus` tidak lagi menunggu persetujuan Arsip, baris `Nomor:` pada PDF tidak dicetak, dan `module_id`/`klasifikasi_surat_id`/`unit_surat_id` tidak wajib. Dipakai selama modul Arsip belum digunakan. Respons `show`/`store`/`update` menyertakan field ini.
+
 > **Penerbitan Arsip wajib:** Template aktif harus merujuk ke modul `spmb`, `klasifikasi_surat_id`, dan `unit_surat_id` dari master. Unit penerbit harus berkode `INDO`. SPMB membuat permohonan; nomor final dan urutannya diterbitkan setelah permohonan disetujui Arsip. Formatnya mengikuti `{nomor_urut}/{kode_klasifikasi}/{kode_unit}/{bulan_romawi}/{tahun}`. `format_nomor_surat` hanya dipertahankan untuk kompatibilitas data lama dan tidak digunakan untuk menerbitkan nomor.
 
 ### Response Sukses

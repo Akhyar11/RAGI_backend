@@ -107,4 +107,30 @@ class SpmbSkLampiranBiayaTest extends TestCase
         $this->assertCount(1, $lampiran['items']);
         $this->assertSame(0.0, $lampiran['total']);
     }
+
+    public function test_templat_tanpa_nomor_sk_menerbitkan_pdf_tanpa_nomor_arsip(): void
+    {
+        $this->pendaftaran->update(['nomor_sk' => null]);
+        $template = TemplateSuratSpmb::create(['kode' => 'SK_TANPA_NO', 'nama' => 'Tanpa Nomor', 'jenis_surat' => 'sk_lulus', 'hasil' => 'diterima', 'is_active' => true, 'tampilkan_nomor_sk' => false]);
+
+        $data = $this->dataView($template);
+
+        $this->assertFalse($data['tampilkanNomor']);
+        $this->assertSame('', $data['nomorSurat']);
+        $this->assertTrue(app(SpmbPendaftaranService::class)->skMemakaiNomor($this->pendaftaran->fresh()) === false);
+
+        $hasil = app(SpmbPendaftaranService::class)->terbitkanDanArsipkanSk($this->pendaftaran->fresh(), 1);
+        $this->assertSame('diterbitkan', $hasil['status']);
+        $this->assertNull($hasil['nomor_sk']);
+        $this->assertNotEmpty($hasil['sk_file_path']);
+        $this->assertDatabaseCount('core_arsip_request_nomor', 0);
+    }
+
+    public function test_templat_dengan_nomor_sk_tetap_menolak_bila_nomor_arsip_belum_ada(): void
+    {
+        $this->pendaftaran->update(['nomor_sk' => null]);
+
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $this->dataView();
+    }
 }
