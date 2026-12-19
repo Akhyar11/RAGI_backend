@@ -849,4 +849,18 @@ class SpmbPaymentChannelsTest extends TestCase
 
         $this->assertDatabaseMissing('spmb_pendaftaran_calon_mhs', ['id' => $this->application->id, 'kode_diskon' => 'ASALKETIK']);
     }
+
+    public function test_pendaftaran_yang_ditandai_lunas_admin_tidak_mendapat_invoice_baru_saat_biodata_diedit(): void
+    {
+        $this->application->update(['status_pembayaran' => PendaftaranCalonMhs::STATUS_PEMBAYARAN_LUNAS]);
+
+        $this->postJson('/api/spmb/pendaftaran/biodata', ['nama_lengkap' => $this->application->nama_lengkap])->assertOk();
+        $this->postJson('/api/spmb/pendaftaran/terbitkan-tagihan')
+            ->assertOk()
+            ->assertJsonPath('message', 'Pendaftaran sudah lunas; invoice baru tidak diterbitkan.')
+            ->assertJsonPath('data.tagihan', null);
+
+        $this->assertDatabaseCount('sikeu_tagihan_mahasiswa', 0);
+        $this->assertSame(PendaftaranCalonMhs::STATUS_PEMBAYARAN_LUNAS, $this->application->fresh()->status_pembayaran);
+    }
 }

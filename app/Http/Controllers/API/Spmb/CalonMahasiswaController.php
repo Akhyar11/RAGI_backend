@@ -234,6 +234,14 @@ class CalonMahasiswaController extends Controller
                 return $billing->envelope($existingBills->all());
             }
 
+            // Admin dapat menandai pendaftaran lunas tanpa membuat tagihan (input manual/impor).
+            // Pendaftaran yang sudah lunas tidak boleh ditagih lagi hanya karena biodatanya diedit.
+            if ($locked->status_pembayaran === PendaftaranCalonMhs::STATUS_PEMBAYARAN_LUNAS) {
+                $alreadyIssued = true;
+
+                return ['tagihan' => null, 'virtual_account' => null, 'tagihan_list' => []];
+            }
+
             $gelombang = $locked->gelombangPenerimaan;
             if (! $gelombang || ! $gelombang->pendaftaran_dibuka) {
                 throw ValidationException::withMessages([
@@ -314,7 +322,9 @@ class CalonMahasiswaController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => $alreadyIssued
-                ? 'Invoice pendaftaran sudah tersedia.'
+                ? (($issued['tagihan'] ?? null) === null && ($issued['tagihan_list'] ?? []) === []
+                    ? 'Pendaftaran sudah lunas; invoice baru tidak diterbitkan.'
+                    : 'Invoice pendaftaran sudah tersedia.')
                 : 'Invoice pendaftaran berhasil diterbitkan dan menunggu pembayaran.',
             'data' => $issued,
         ], $alreadyIssued ? 200 : 201);
