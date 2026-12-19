@@ -28,7 +28,7 @@ class SpmbCbtRekapService
     public function rekapHasil(array $filters): array
     {
         $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 15)));
-        $sortBy = in_array($filters['sort_by'] ?? '', self::SORT_REKAP, true) ? $filters['sort_by'] : 'id';
+        $sortBy = in_array($filters['sort_by'] ?? '', self::SORT_REKAP, true) ? $filters['sort_by'] : 'submitted_at';
         $sortOrder = ($filters['sort_order'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
         $baseQuery = $this->buildFilteredQuery($filters);
@@ -123,7 +123,10 @@ class SpmbCbtRekapService
                 'pendaftaran.gelombangPenerimaan:id,nama',
                 'pendaftaran.jalurMasuk:id,kode,nama',
             ])
+            // Attempt yang belum selesai (submitted_at null) selalu di bawah, apa pun arah urutnya.
+            ->when($sortBy === 'submitted_at', fn ($q) => $q->orderByRaw('submitted_at IS NULL'))
             ->orderBy($sortBy, $sortOrder)
+            ->orderByDesc('id')
             ->paginate($perPage);
 
         foreach ($paginator->items() as $attempt) {
@@ -241,7 +244,9 @@ class SpmbCbtRekapService
                 'pendaftaran.gelombangPenerimaan:id,nama',
                 'pendaftaran.jalurMasuk:id,nama',
             ])
-            ->orderBy('id');
+            ->orderByRaw('submitted_at IS NULL')
+            ->orderByDesc('submitted_at')
+            ->orderByDesc('id');
 
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
