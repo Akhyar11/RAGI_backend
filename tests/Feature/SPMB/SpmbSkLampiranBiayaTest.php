@@ -74,11 +74,12 @@ class SpmbSkLampiranBiayaTest extends TestCase
 
         $lampiran = $this->dataView()['lampiranBiaya'];
 
-        $this->assertSame([
-            ['nama' => 'Uang Gedung', 'nominal' => 5000000.0],
-            ['nama' => 'SPP Semester 1', 'nominal' => 3000000.0],
-        ], $lampiran['items']);
+        $this->assertSame(['Uang Gedung', 'SPP Semester 1'], array_column($lampiran['items'], 'nama'));
+        $this->assertSame([5000000.0, 3000000.0], array_column($lampiran['items'], 'nominal'));
+        $this->assertSame([0.0, 0.0], array_column($lampiran['items'], 'potongan'));
         $this->assertSame(8000000.0, $lampiran['total']);
+        $this->assertSame(0.0, $lampiran['total_potongan']);
+        $this->assertSame(8000000.0, $lampiran['total_bayar']);
         $this->assertFalse($lampiran['contoh']);
         $this->assertSame('Farmasi', $lampiran['prodi']);
         $this->assertSame('Jalur A', $lampiran['jalur']);
@@ -132,5 +133,49 @@ class SpmbSkLampiranBiayaTest extends TestCase
 
         $this->expectException(\Illuminate\Validation\ValidationException::class);
         $this->dataView();
+    }
+
+    public function test_lampiran_memuat_potongan_gelombang_dan_kode_diskon_sama_dengan_menu_daftar_ulang(): void
+    {
+        $this->isiMasterBiaya();
+        // Diskon gelombang 10% hanya untuk komponen yang berlaku_diskon (Uang Gedung).
+        MasterBiayaItem::query()->whereHas('komponenBiaya', fn ($q) => $q->where('kode', 'DPI'))->update(['berlaku_diskon' => true]);
+        $this->pendaftaran->gelombangPenerimaan->update(['potongan_biaya_daftar_ulang' => 10]);
+        // Kode diskon nominal Rp 500.000 untuk SPP.
+        $spp = MasterKomponenBiaya::where('kode', 'SPP')->firstOrFail();
+        $kode = \App\Models\Spmb\SpmbKodeDiskon::create(['kode' => 'HEMAT', 'nama' => 'Hemat', 'is_active' => true]);
+        \App\Models\Spmb\SpmbKodeDiskonPenggunaan::create([
+            'kode_diskon_id' => $kode->id, 'pendaftaran_id' => $this->pendaftaran->id, 'kode_diskon' => 'HEMAT',
+            'subtotal_komponen' => 3000000, 'nominal_diskon' => 500000, 'digunakan_at' => now(),
+            'aturan' => [['komponen_biaya_id' => $spp->id, 'nama' => 'SPP Semester 1', 'tipe_diskon' => 'nominal', 'nilai' => 500000, 'maksimum_potongan' => null]],
+        ]);
+
+        $lampiran = $this->dataView()['lampiranBiaya'];
+
+        $this->assertSame([500000.0, 500000.0], array_column($lampiran['items'], 'potongan'));
+        $this->assertSame([4500000.0, 2500000.0], array_column($lampiran['items'], 'bersih'));
+        $this->assertSame(1000000.0, $lampiran['total_potongan']);
+        $this->assertSame(7000000.0, $lampiran['total_bayar']);
+        $this->assertStringContainsString('Diskon Gelombang 10%', $lampiran['items'][0]['sumber_potongan'][0]['keterangan']);
+        $this->assertStringContainsString('Kode diskon HEMAT', $lampiran['items'][1]['sumber_potongan'][0]['keterangan']);
+
+        // Angka sama persis dengan rincian menu Daftar Ulang.
+        $rincian = app(\App\Services\Spmb\SpmbDaftarUlangBiayaService::class);
+        $hitung = $rincian->susun($this->pendaftaran->fresh(), null, false);
+        $this->assertSame($lampiran['total_bayar'], $rincian->rincian($hitung['details'], $hitung['potongan'])['total_bayar']);
+    }
+
+    public function test_tahun_akademik_surat_naik_satu_tahun_dari_yang_aktif_tanpa_ganjil_genap(): void
+    {
+        $service = app(SpmbPendaftaranService::class);
+        $ta = \App\Models\Siakad\TahunAkademik::create(['kode' => '20261', 'nama' => '2026/2027 Ganjil', 'tahun_mulai' => 2026, 'tahun_selesai' => 2027, 'is_active' => true]);
+
+        $this->assertSame('2027/2028', $service->tahunAkademikPenerimaan());
+        $this->assertSame('2027/2028', $this->dataView()['tahunAkademik']);
+
+        // Otomatis maju bila tahun akademik aktif di SIAKAD berganti (Genap tahun yang sama tidak mengubah hasil).
+        $ta->update(['is_active' => false]);
+        \App\Models\Siakad\TahunAkademik::create(['kode' => '20272', 'nama' => '2027/2028 Genap', 'tahun_mulai' => 2027, 'tahun_selesai' => 2028, 'is_active' => true]);
+        $this->assertSame('2028/2029', $service->tahunAkademikPenerimaan());
     }
 }

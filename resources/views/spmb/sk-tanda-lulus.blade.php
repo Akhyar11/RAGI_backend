@@ -232,6 +232,11 @@
             text-align: center;
             width: 28px;
         }
+        .potongan-ket {
+            font-size: 8.5pt;
+            color: #333333;
+            margin-top: 1px;
+        }
         .lampiran-note {
             margin-top: 10px;
             font-size: 9pt;
@@ -357,30 +362,48 @@
             @endif
         </table>
 
+        @php($adaPotongan = ($lampiranBiaya['total_potongan'] ?? 0) > 0)
         <table class="biaya-table">
             <thead>
                 <tr>
                     <th class="no">No</th>
                     <th>Komponen Biaya</th>
-                    <th>Nominal (Rp)</th>
+                    <th>Biaya (Rp)</th>
+                    @if($adaPotongan)
+                        <th>Potongan (Rp)</th>
+                        <th>Dibayar (Rp)</th>
+                    @endif
                 </tr>
             </thead>
             <tbody>
                 @foreach($lampiranBiaya['items'] as $i => $item)
                 <tr>
                     <td class="no">{{ $i + 1 }}</td>
-                    <td>{{ $item['nama'] }}</td>
+                    <td>
+                        {{ $item['nama'] }}
+                        @foreach($item['sumber_potongan'] ?? [] as $sumber)
+                            <div class="potongan-ket">- {{ $sumber['keterangan'] }}: Rp {{ number_format($sumber['nominal'], 0, ',', '.') }}</div>
+                        @endforeach
+                    </td>
                     <td class="num">{{ number_format($item['nominal'], 0, ',', '.') }}</td>
+                    @if($adaPotongan)
+                        <td class="num">{{ number_format($item['potongan'] ?? 0, 0, ',', '.') }}</td>
+                        <td class="num">{{ number_format($item['bersih'] ?? $item['nominal'], 0, ',', '.') }}</td>
+                    @endif
                 </tr>
                 @endforeach
                 <tr>
                     <td colspan="2" style="text-align: right;"><strong>Total</strong></td>
                     <td class="num"><strong>{{ number_format($lampiranBiaya['total'], 0, ',', '.') }}</strong></td>
+                    @if($adaPotongan)
+                        <td class="num"><strong>{{ number_format($lampiranBiaya['total_potongan'], 0, ',', '.') }}</strong></td>
+                        <td class="num"><strong>{{ number_format($lampiranBiaya['total_bayar'], 0, ',', '.') }}</strong></td>
+                    @endif
                 </tr>
             </tbody>
         </table>
 
-        <p class="lampiran-note">Nominal sesuai Master Biaya SPMB. Potongan (gelombang, kode diskon, atau potongan khusus) bila ada diperhitungkan pada tagihan daftar ulang.{{ !empty($lampiranBiaya['contoh']) ? ' Baris pada pratinjau ini hanya contoh.' : '' }}</p>
+        <p class="lampiran-note">Biaya sesuai Master Biaya SPMB.{{ $adaPotongan ? ' Potongan sesuai diskon gelombang, potongan khusus, dan kode diskon yang berlaku pada rincian Daftar Ulang; total yang dibayar adalah kolom Dibayar.' : ' Tidak ada potongan yang berlaku untuk pendaftar ini.' }}{{ !empty($lampiranBiaya['contoh']) ? ' Baris pada pratinjau ini hanya contoh.' : '' }}</p>
     </div>
     @endif
 

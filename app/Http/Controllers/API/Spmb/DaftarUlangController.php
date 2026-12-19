@@ -8,7 +8,7 @@ use App\Models\Sikeu\TagihanMahasiswa;
 use App\Models\Spmb\HasilSeleksi;
 use App\Models\Spmb\PendaftaranCalonMhs;
 use App\Services\Sikeu\ExternalTagihanService;
-use App\Services\Spmb\MasterBiayaService;
+use App\Services\Spmb\SpmbDaftarUlangBiayaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -92,36 +92,12 @@ class DaftarUlangController extends Controller
 
         ['details' => $details, 'potongan' => $potongan] = $this->susunBiaya($pendaftaran, $hasil);
 
-        $items = array_map(function (array $detail) use ($potongan): array {
-            $nominal = (float) $detail['nominal'];
-            $lines = array_values(array_filter(
-                $potongan,
-                static fn (array $p): bool => (int) ($p['komponen_biaya_id'] ?? 0) === (int) $detail['komponen_biaya_id'],
-            ));
-            $diskon = round(min($nominal, array_sum(array_column($lines, 'nominal_potongan'))), 2);
-
-            return [
-                'komponen_biaya_id' => (int) $detail['komponen_biaya_id'],
-                'nama' => $detail['keterangan'],
-                'nominal' => $nominal,
-                'potongan' => $diskon,
-                'bersih' => round($nominal - $diskon, 2),
-                'sumber_potongan' => array_map(static fn (array $p): array => [
-                    'keterangan' => $p['keterangan'],
-                    'nominal' => (float) $p['nominal_potongan'],
-                ], $lines),
-            ];
-        }, $details);
+        $rincian = app(SpmbDaftarUlangBiayaService::class)->rincian($details, $potongan);
 
         return response()->json([
             'status' => 'success',
             'message' => 'Rincian biaya daftar ulang berhasil dimuat.',
-            'data' => [
-                'items' => $items,
-                'total_biaya' => round(array_sum(array_column($items, 'nominal')), 2),
-                'total_potongan' => round(array_sum(array_column($items, 'potongan')), 2),
-                'total_bayar' => round(array_sum(array_column($items, 'bersih')), 2),
-            ],
+            'data' => $rincian,
         ]);
     }
 
@@ -133,15 +109,7 @@ class DaftarUlangController extends Controller
      */
     private function susunBiaya(PendaftaranCalonMhs $pendaftaran, HasilSeleksi $hasil): array
     {
-        $prodiId = $hasil->program_studi_diterima_id ?? $pendaftaran->program_studi_id;
-        $details = app(MasterBiayaService::class)->buildDetailBebanDaftarUlang($pendaftaran->resolveJalurMasukId(), $prodiId);
-
-        $potongan = app(\App\Services\Spmb\SpmbPotonganCalonService::class)
-            ->buildDaftarUlangPotonganPayload($pendaftaran, $details);
-        $potongan = array_merge($potongan, app(\App\Services\Spmb\SpmbKodeDiskonService::class)
-            ->daftarUlangPotongan($pendaftaran, $details, $potongan));
-
-        return ['details' => $details, 'potongan' => $potongan];
+        return app(SpmbDaftarUlangBiayaService::class)->susun($pendaftaran, $hasil);
     }
 
     public function konfirmasi(Request $request, $pendaftaran_id): JsonResponse

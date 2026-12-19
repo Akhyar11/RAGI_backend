@@ -663,6 +663,27 @@ class SpmbPendaftaranService
     }
 
     /**
+     * Tahun akademik penerimaan untuk surat SPMB, format `YYYY/YYYY` tanpa Ganjil/Genap.
+     * Mahasiswa baru diterima untuk tahun akademik berikutnya, sehingga nilainya = tahun akademik aktif di SIAKAD + 1
+     * (aktif 2026/2027 → 2027/2028) dan otomatis maju mengikuti perubahan tahun akademik aktif.
+     * Tanpa tahun akademik aktif, dasar dihitung dari tanggal hari ini (tahun akademik mulai Juli).
+     */
+    public function tahunAkademikPenerimaan(): string
+    {
+        $aktif = TahunAkademik::query()->where('is_active', true)->orderByDesc('tahun_mulai')->orderByDesc('kode')->first();
+
+        $mulai = $aktif?->tahun_mulai ? (int) $aktif->tahun_mulai : null;
+        if (! $mulai && $aktif && preg_match('/(\d{4})\s*\/\s*(\d{4})/', (string) $aktif->nama, $cocok)) {
+            $mulai = (int) $cocok[1];
+        }
+        if (! $mulai) {
+            $mulai = now()->month >= 7 ? now()->year : now()->year - 1;
+        }
+
+        return ($mulai + 1).'/'.($mulai + 2);
+    }
+
+    /**
      * Generate PDF Surat Keterangan Tanda Lulus (SK Tanda Lulus)
      */
     public function generateSkLulusPdf(PendaftaranCalonMhs $pendaftaran, ?TemplateSuratSpmb $template = null): string
@@ -685,12 +706,7 @@ class SpmbPendaftaranService
             $template = $this->resolveTemplateSurat($jalurId, $gelombangId, 'sk_lulus');
         }
 
-        $tahunAkademik = TahunAkademik::query()
-            ->where('is_active', true)
-            ->orderByDesc('kode')
-            ->first();
-
-        $tahunAkademikNama = $tahunAkademik->nama ?? (date('Y') . '/' . (date('Y') + 1));
+        $tahunAkademikNama = $this->tahunAkademikPenerimaan();
         $prodiDiterimaNama = $pendaftaran->hasilSeleksi?->programStudiDiterima?->nama 
             ?? $pendaftaran->programStudi?->nama 
             ?? 'Program Studi Terpilih';
@@ -837,36 +853,41 @@ class SpmbPendaftaranService
     }
 
     /**
-     * Lampiran 2 SK: rincian biaya daftar ulang sesuai Master Biaya SPMB untuk jalur masuk dan program
-     * studi yang diterima. Nominal murni dari master (potongan gelombang/kode diskon dihitung saat daftar ulang).
+     * Lampiran 2 SK: rincian biaya daftar ulang per komponen beserta potongan (diskon gelombang, potongan khusus,
+     * kode diskon) dengan angka yang sama persis dengan menu Daftar Ulang (SpmbDaftarUlangBiayaService).
      * Pratinjau templat (pendaftaran contoh tanpa data biaya) memakai satu baris placeholder netral agar tata letaknya terlihat.
      *
-     * @return array{items: array<int, array{nama: string, nominal: float}>, total: float, contoh: bool, jalur: ?string, prodi: ?string}|null
+     * @return array{items: array<int, array<string, mixed>>, total: float, total_potongan: float, total_bayar: float, contoh: bool, jalur: ?string, prodi: ?string}|null
      */
     private function susunLampiranBiayaDaftarUlang(PendaftaranCalonMhs $pendaftaran): ?array
     {
-        $prodiId = $pendaftaran->hasilSeleksi?->program_studi_diterima_id ?? $pendaftaran->program_studi_id;
-        $komponen = app(MasterBiayaService::class)
-            ->getKomponenBeban($pendaftaran->resolveJalurMasukId(), $prodiId ? (int) $prodiId : null, false);
-
-        $items = $komponen->map(fn ($item) => [
-            'nama' => (string) $item->komponenBiaya->nama,
-            'nominal' => (float) $item->nominal,
-        ])->all();
         $contoh = false;
+        $hitung = $pendaftaran->exists
+            ? app(SpmbDaftarUlangBiayaService::class)->susun($pendaftaran, $pendaftaran->hasilSeleksi, false)
+            : ['details' => [], 'potongan' => []];
 
-        if (empty($items)) {
+        if ($hitung['details'] === []) {
             if ($pendaftaran->exists) {
                 return null; // Master biaya daftar ulang belum dikonfigurasi: lampiran tidak dicetak.
             }
             $contoh = true;
             // Placeholder netral (bukan meniru data master) agar tata letak pratinjau terlihat.
-            $items = [['nama' => 'Komponen biaya sesuai Master Biaya', 'nominal' => 0.0]];
+            $rincian = [
+                'items' => [[
+                    'komponen_biaya_id' => 0, 'nama' => 'Komponen biaya sesuai Master Biaya', 'nominal' => 0.0,
+                    'potongan' => 0.0, 'bersih' => 0.0, 'sumber_potongan' => [],
+                ]],
+                'total_biaya' => 0.0, 'total_potongan' => 0.0, 'total_bayar' => 0.0,
+            ];
+        } else {
+            $rincian = app(SpmbDaftarUlangBiayaService::class)->rincian($hitung['details'], $hitung['potongan']);
         }
 
         return [
-            'items' => $items,
-            'total' => round(array_sum(array_column($items, 'nominal')), 2),
+            'items' => $rincian['items'],
+            'total' => $rincian['total_biaya'],
+            'total_potongan' => $rincian['total_potongan'],
+            'total_bayar' => $rincian['total_bayar'],
             'contoh' => $contoh,
             'jalur' => $pendaftaran->gelombangPenerimaan?->jalurMasuk?->nama ?? $pendaftaran->jalurMasuk?->nama,
             'prodi' => $pendaftaran->hasilSeleksi?->programStudiDiterima?->nama ?? $pendaftaran->programStudi?->nama,
