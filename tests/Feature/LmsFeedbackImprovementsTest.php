@@ -132,7 +132,7 @@ class LmsFeedbackImprovementsTest extends TestCase
             )
             ->assertJsonPath(
                 'data.rps_status.siakad_rps_list_path',
-                "/siakad/rps?mata_kuliah_id={$this->mk->id}"
+                "/siakad/dosen/rps?mata_kuliah_id={$this->mk->id}"
             );
 
         // Ada RPS namun masih draft

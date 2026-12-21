@@ -98,6 +98,43 @@ class SiakadMenuSeederTest extends TestCase
             ->orderBy('order_index')->pluck('section')->unique()->values()->all());
     }
 
+    public function test_menu_dosen_rps_dan_nilai_dipindah_ke_path_dosen_tanpa_ganti_id_dan_idempoten(): void
+    {
+        $dash = $this->menu('#dashboard_siakad');
+        $rps = $this->menu('/siakad/rps', $dash, ['dosen']);
+        $nilai = $this->menu('/siakad/nilai', $dash, ['dosen']);
+        $dosenId = DB::table('core_roles')->where('slug', 'dosen')->value('id');
+
+        $this->seed(SiakadMenuSeeder::class);
+        $this->seed(SiakadMenuSeeder::class);
+
+        $row = fn (int $id) => DB::table('core_menus')->find($id);
+        $this->assertSame([$dash, '/siakad/dosen/rps'], [$row($rps)->parent_id, $row($rps)->url]);
+        $this->assertSame([$dash, '/siakad/dosen/nilai'], [$row($nilai)->parent_id, $row($nilai)->url]);
+        $this->assertSame(
+            [$rps, $nilai],
+            DB::table('core_menu_role')->where('role_id', $dosenId)->whereIn('menu_id', [$rps, $nilai])->orderBy('menu_id')->pluck('menu_id')->map(fn ($id) => (int) $id)->all()
+        );
+
+        // Tidak ada duplikat URL dosen di grup yang sama, dan URL lama tidak tersisa pada grup tersebut.
+        $this->assertSame(1, DB::table('core_menus')->where('parent_id', $dash)->where('url', '/siakad/dosen/rps')->count());
+        $this->assertSame(1, DB::table('core_menus')->where('parent_id', $dash)->where('url', '/siakad/dosen/nilai')->count());
+        $this->assertSame(0, DB::table('core_menus')->where('parent_id', $dash)->whereIn('url', ['/siakad/rps', '/siakad/nilai'])->count());
+    }
+
+    public function test_baris_lama_disembunyikan_bila_url_dosen_sudah_ada_di_grup_yang_sama(): void
+    {
+        $dash = $this->menu('#dashboard_siakad');
+        $lama = $this->menu('/siakad/rps', $dash, ['dosen']);
+        $baru = $this->menu('/siakad/dosen/rps', $dash, ['dosen']);
+
+        $this->seed(SiakadMenuSeeder::class);
+
+        $this->assertSame('/siakad/rps', DB::table('core_menus')->find($lama)->url);
+        $this->assertFalse((bool) DB::table('core_menus')->find($lama)->is_active);
+        $this->assertTrue((bool) DB::table('core_menus')->find($baru)->is_active);
+    }
+
     public function test_mahasiswa_hanya_dipetakan_ke_kelompoknya_dan_panduan(): void
     {
         $this->seed(MenuSeeder::class);

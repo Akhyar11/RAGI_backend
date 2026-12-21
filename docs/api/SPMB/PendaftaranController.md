@@ -629,7 +629,7 @@ Guard konversi memeriksa status daftar ulang (harus `lunas`; tanpa hasil seleksi
 
 ### Request Body (JSON, semua field opsional)
 
-Daftar lengkap field dan aturan ada di `docs/specs/api-contract.md` bagian "Edit Data Pendaftar (Admin)". Kelompok: pendaftaran (`jalur_masuk_id`, `gelombang_id`, prodi 1/2, info daftar; gelombang harus umum atau memetakan jalur tersebut, selain itu 422 pada `gelombang_id`), identitas dan akun (`email`, `nama_lengkap`, kewarganegaraan/paspor/NIK, data lahir, `status_sipil`, `no_hp`), domisili, pendidikan dan keluarga, serta relasi (`referrer_user_id`, `pihak_ketiga_user_ids`) dan `kode_diskon` (hanya bila masih kosong).
+Daftar lengkap field dan aturan ada di `docs/specs/api-contract.md` bagian "Edit Data Pendaftar (Admin)". Kelompok: pendaftaran (`jalur_masuk_id`, `gelombang_id`, prodi 1/2, info daftar; gelombang harus umum atau memetakan jalur tersebut, selain itu 422 pada `gelombang_id`), identitas dan akun (`email`, `nama_lengkap`, kewarganegaraan/paspor/NIK, data lahir, `status_sipil`, `no_hp`), domisili, pendidikan dan keluarga, serta relasi (`referrer_user_id`, `pihak_ketiga_user_ids`) dan `kode_diskon` (dapat diisi, diganti, atau dikosongkan selama tagihan pendaftaran belum terbit dengan potongan).
 
 ~~~json
 {
@@ -648,7 +648,7 @@ Daftar lengkap field dan aturan ada di `docs/specs/api-contract.md` bagian "Edit
 - `email`, `nama_lengkap`, dan `no_hp` juga memperbarui akun `core_users` pendaftar.
 - `kewarganegaraan_id` mengisi label `kewarganegaraan` otomatis; untuk WNA paspor, negara penerbit, negara kewarganegaraan, dan kode negara wajib dan NIK harus kosong.
 - `referrer_user_id` (diperbarui 2026-12-16) hanya dapat diisi sekali, pada status `draft`, `submitted`, `verified`, atau `lulus_administrasi` (pada status terakhir referral langsung `qualified`). Setelah terisi, mengganti atau menghapusnya menghasilkan 422; `pihak_ketiga_user_ids` menggantikan seluruh daftar pihak ketiga.
-- `kode_diskon` (diperbarui 2026-12-16) hanya dapat diisi bila pendaftaran belum punya kode dan belum ada tagihan pendaftaran; kode diklaim saat disimpan. Setelah terisi tidak dapat diganti: kode lain menghasilkan 422 `errors.kode_diskon` ("Kode diskon sudah diterapkan dan tidak dapat diganti."), kode yang sama diabaikan. Kode tidak valid juga 422 dan tidak ada data yang tersimpan.
+- `kode_diskon` (diperbarui 2026-12-21): admin dapat mengisi, mengganti, atau mengosongkan kode. Mengirim string kosong atau `null` berarti menghapus kode; tidak mengirim field berarti tidak diubah; mengirim kode yang sama dengan yang tersimpan diabaikan. Mengganti atau menghapus kode melepas catatan penggunaan lama (kuota klaim kode kembali, tercatat di audit log aksi `release`), lalu kode baru diklaim dan divalidasi seperti biasa (kode tidak valid = 422 `errors.kode_diskon`, tidak ada data yang tersimpan). Kode terkunci bila tagihan pendaftaran sudah terbit dengan potongan kode tersebut: perubahan apa pun menghasilkan 422 (contoh di bawah). Kode sisa tanpa catatan penggunaan (misalnya kode master sudah di-rename atau dihapus) selalu dapat dikosongkan, bahkan setelah tagihan terbit.
 - Pendaftar berstatus `mahasiswa_baru` dikunci.
 
 ### Response 200
@@ -745,8 +745,8 @@ Kegagalan `kode_diskon` (semuanya 422, dan tidak ada perubahan lain yang tersimp
 ~~~json
 {
   "status": "error",
-  "message": "Kode diskon sudah diterapkan dan tidak dapat diganti.",
-  "errors": { "kode_diskon": ["Kode diskon sudah diterapkan dan tidak dapat diganti."] }
+  "message": "Tagihan pendaftaran sudah terbit dengan potongan kode ini, sehingga kode tidak dapat diubah. Batalkan/terbitkan ulang tagihan lebih dulu.",
+  "errors": { "kode_diskon": ["Tagihan pendaftaran sudah terbit dengan potongan kode ini, sehingga kode tidak dapat diubah. Batalkan/terbitkan ulang tagihan lebih dulu."] }
 }
 ~~~
 

@@ -664,7 +664,7 @@ class LmsService
                 'siakad_rps_path' => $rpsTerbaru
                     ? "/siakad/obe/rps/{$rpsTerbaru->id}?from=/lms/{$kelasId}"
                     : "/siakad/obe/rps/kelola/create?mata_kuliah_id={$kelas->mata_kuliah_id}&from=/lms/{$kelasId}",
-                'siakad_rps_list_path' => "/siakad/rps?mata_kuliah_id={$kelas->mata_kuliah_id}",
+                'siakad_rps_list_path' => "/siakad/dosen/rps?mata_kuliah_id={$kelas->mata_kuliah_id}",
             ],
             'pertemuan_list' => $pertemuanList,
             'progress' => [

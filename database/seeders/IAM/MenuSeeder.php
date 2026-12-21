@@ -204,8 +204,8 @@ $menus = \App\Support\MenuCatalog::definitions();
                 ->whereIn('url', [
                     '#dashboard_siakad',
                     '/siakad',
-                    '/siakad/rps',
-                    '/siakad/nilai',
+                    '/siakad/dosen/rps',
+                    '/siakad/dosen/nilai',
                     '#perkuliahan_siakad',
                     '/siakad/perkuliahan/kelas',
                     '/siakad/panduan',
@@ -220,8 +220,8 @@ $menus = \App\Support\MenuCatalog::definitions();
                     ->whereIn('url', [
                         '#dashboard_siakad',
                         '/siakad',
-                        '/siakad/rps',
-                        '/siakad/nilai',
+                        '/siakad/dosen/rps',
+                        '/siakad/dosen/nilai',
                         '#perkuliahan_siakad',
                         '/siakad/perkuliahan/kelas',
                         '#obe_siakad',

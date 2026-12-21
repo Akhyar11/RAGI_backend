@@ -68,6 +68,7 @@ class SpmbPendaftaranService
         $referrerId = $data['referrer_user_id'] ?? null;
         $hasThirdParty = array_key_exists('pihak_ketiga_user_ids', $data);
         $thirdPartyIds = array_values($data['pihak_ketiga_user_ids'] ?? []);
+        $hasKodeDiskon = array_key_exists('kode_diskon', $data);
         $kodeDiskon = strtoupper(trim((string) ($data['kode_diskon'] ?? '')));
         unset($data['email'], $data['referrer_user_id'], $data['pihak_ketiga_user_ids'], $data['kode_diskon']);
 
@@ -88,7 +89,7 @@ class SpmbPendaftaranService
             'pihak_ketiga_user_ids' => $pendaftaran->pihakKetiga()->pluck('user_id')->map(fn ($v) => (int) $v)->all(),
         ];
 
-        $audit = DB::transaction(function () use ($pendaftaran, $data, $kodeDiskon, $hasEmail, $email, $hasReferrer, $referrerId, $hasThirdParty, $thirdPartyIds, $oldValues, $oldExtra, $request) {
+        $audit = DB::transaction(function () use ($pendaftaran, $data, $kodeDiskon, $hasEmail, $email, $hasReferrer, $referrerId, $hasThirdParty, $thirdPartyIds, $oldValues, $oldExtra, $request, $hasKodeDiskon) {
             $pendaftaran->fill($data);
             app(SpmbGelombangResolver::class)->assertCompatible(
                 $pendaftaran->gelombang_id ? GelombangPenerimaan::query()->find($pendaftaran->gelombang_id) : null,
@@ -129,7 +130,7 @@ class SpmbPendaftaranService
             if ($hasThirdParty) {
                 $this->syncThirdParties($pendaftaran, $thirdPartyIds, $relationChanges);
             }
-            if ($kodeDiskon !== '') {
+            if ($hasKodeDiskon) {
                 $this->klaimKodeDiskon($pendaftaran, $kodeDiskon, $relationChanges);
             }
             foreach ($relationChanges as $key => $value) {
@@ -443,19 +444,31 @@ class SpmbPendaftaranService
     }
 
     /**
-     * Kode diskon hanya dapat diisi bila pendaftaran belum punya kode; setelah terisi tidak dapat diganti.
+     * Admin dapat mengisi, mengganti, atau mengosongkan kode diskon selama tagihan pendaftaran belum terbit.
+     * Setelah tagihan terbit dengan potongan, kode dikunci karena nominal tagihan/VA sudah memuat potongan.
+     * Kode sisa yang tidak punya penggunaan (mis. kode master sudah diubah/dihapus) selalu boleh dikosongkan.
      *
+     * @param  string  $kode  kosong = hapus kode
      * @param  array<string, mixed>  $relationChanges
      */
     private function klaimKodeDiskon(PendaftaranCalonMhs $pendaftaran, string $kode, array &$relationChanges): void
     {
         $existing = strtoupper(trim((string) $pendaftaran->kode_diskon));
-        if ($existing !== '' || $pendaftaran->kodeDiskonUsage()->exists()) {
-            if ($existing === $kode) {
-                return;
-            }
+        $hasUsage = $pendaftaran->kodeDiskonUsage()->exists();
+        if ($existing === $kode) {
+            return;
+        }
 
-            throw ValidationException::withMessages(['kode_diskon' => 'Kode diskon sudah diterapkan dan tidak dapat diganti.']);
+        $service = app(SpmbKodeDiskonService::class);
+        if ($hasUsage) {
+            $service->releaseFromRegistration($pendaftaran);
+        }
+
+        if ($kode === '') {
+            $pendaftaran->update(['kode_diskon' => null]);
+            $relationChanges['kode_diskon'] = null;
+
+            return;
         }
 
         $jalurId = $pendaftaran->resolveJalurMasukId();
@@ -464,7 +477,7 @@ class SpmbPendaftaranService
         }
 
         $details = app(MasterBiayaService::class)->buildDetailTagihan($jalurId, (int) $pendaftaran->program_studi_id, true);
-        app(SpmbKodeDiskonService::class)->applyToRegistration($pendaftaran, $kode, $details);
+        $service->applyToRegistration($pendaftaran, $kode, $details);
         $pendaftaran->update(['kode_diskon' => $kode]);
         $relationChanges['kode_diskon'] = $kode;
     }

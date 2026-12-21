@@ -12,9 +12,9 @@ return [
         'order_index' => 20,
         'children' => [
             ['name' => 'Dashboard', 'url' => '/siakad', 'icon' => 'FaGraduationCap', 'module' => 'siakad', 'permission_slug' => 'siakad.dashboard.read', 'role_slugs' => ['dosen'], 'order_index' => 1],
-            ['name' => 'RPS Saya', 'url' => '/siakad/rps', 'icon' => 'FaFileSignature', 'module' => 'siakad', 'permission_slug' => 'siakad.kurikulum.read', 'role_slugs' => ['dosen'], 'order_index' => 2],
+            ['name' => 'RPS Saya', 'url' => '/siakad/dosen/rps', 'icon' => 'FaFileSignature', 'module' => 'siakad', 'permission_slug' => 'siakad.kurikulum.read', 'role_slugs' => ['dosen'], 'order_index' => 2],
             ['name' => 'Jadwal Mengajar', 'url' => '/siakad/perkuliahan/kelas', 'icon' => 'FaCalendarCheck', 'module' => 'siakad', 'permission_slug' => 'siakad.kelas.read', 'role_slugs' => ['dosen'], 'order_index' => 3],
-            ['name' => 'Input Nilai', 'url' => '/siakad/nilai', 'icon' => 'FaAward', 'module' => 'siakad', 'permission_slug' => 'siakad.nilai.read', 'role_slugs' => ['dosen'], 'order_index' => 4],
+            ['name' => 'Input Nilai', 'url' => '/siakad/dosen/nilai', 'icon' => 'FaAward', 'module' => 'siakad', 'permission_slug' => 'siakad.nilai.read', 'role_slugs' => ['dosen'], 'order_index' => 4],
         ],
     ],
 ];

@@ -34,6 +34,21 @@ class SiakadMenuSeeder extends Seeder
         }
 
         DB::transaction(function () use ($groups): void {
+            // RPS & Input Nilai dosen punya alamat sendiri (/siakad/dosen/*), terpisah dari milik mahasiswa.
+            // Baris lama di grup Dashboard Akademik hanya di-rename (ID tetap) agar mapping role tidak hilang.
+            $dashboardId = $this->find('#dashboard_siakad', null);
+            if ($dashboardId) {
+                foreach (['/siakad/rps' => '/siakad/dosen/rps', '/siakad/nilai' => '/siakad/dosen/nilai'] as $lama => $baru) {
+                    $lamaRow = DB::table('core_menus')->where('module', 'siakad')->where('parent_id', $dashboardId)->where('url', $lama);
+                    if (! DB::table('core_menus')->where('module', 'siakad')->where('parent_id', $dashboardId)->where('url', $baru)->exists()) {
+                        $lamaRow->update(['url' => $baru, 'updated_at' => now()]);
+                    } else {
+                        // URL baru sudah ada di grup yang sama: baris lama disembunyikan agar tidak muncul ganda.
+                        $lamaRow->update(['is_active' => false, 'updated_at' => now()]);
+                    }
+                }
+            }
+
             $targets = array_column($groups, 'url');
             $ids = [];
 

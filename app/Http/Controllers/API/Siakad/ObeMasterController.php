@@ -1304,7 +1304,14 @@ class ObeMasterController extends Controller
                 }
                 $q->with('mataKuliah');
             },
-        ])->withCount(['mahasiswas']);
+        ])->select('siakad_master_kelas.*')->addSelect([
+            // Dihitung lewat subquery berkolom: relasi mahasiswas() memakai program_studi_id instance,
+            // yang null saat dipakai withCount sehingga hasilnya selalu 0.
+            'mahasiswas_count' => \App\Models\Siakad\Mahasiswa::query()
+                ->selectRaw('count(*)')
+                ->whereColumn('siakad_mahasiswa.kelas', 'siakad_master_kelas.nama_kelas')
+                ->whereColumn('siakad_mahasiswa.program_studi_id', 'siakad_master_kelas.program_studi_id'),
+        ]);
 
         if ($request->filled('program_studi_id')) {
             $query->where('program_studi_id', $request->program_studi_id);

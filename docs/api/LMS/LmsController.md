@@ -775,7 +775,7 @@ Mengambil data lengkap kelas perkuliahan, konfigurasi LMS kelas, serta daftar 16
             "is_approved": true,
             "catatan_revisi": null,
             "siakad_rps_path": "/siakad/obe/rps/12?from=/lms/14",
-            "siakad_rps_list_path": "/siakad/rps?mata_kuliah_id=45"
+            "siakad_rps_list_path": "/siakad/dosen/rps?mata_kuliah_id=45"
         }
     }
 }

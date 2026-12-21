@@ -316,6 +316,39 @@ class SpmbKodeDiskonService
         });
     }
 
+    /**
+     * Lepas kode diskon dari pendaftaran (dipakai admin saat mengganti/menghapus kode).
+     * Hanya boleh selama tagihan pendaftaran belum terbit, karena potongan sudah masuk ke tagihan/VA.
+     * Menghapus catatan penggunaan otomatis mengembalikan kuota klaim kode.
+     */
+    public function releaseFromRegistration(PendaftaranCalonMhs $pendaftaran): void
+    {
+        $usage = SpmbKodeDiskonPenggunaan::where('pendaftaran_id', $pendaftaran->id)->first();
+        if (! $usage) {
+            return;
+        }
+
+        if ($usage->tagihan_id || $this->hasRegistrationBill($pendaftaran->id)) {
+            $this->invalid('Tagihan pendaftaran sudah terbit dengan potongan kode ini, sehingga kode tidak dapat diubah. Batalkan/terbitkan ulang tagihan lebih dulu.');
+        }
+
+        $oldValues = $usage->getOriginal();
+        $usage->delete();
+
+        try {
+            AuditLogService::record(
+                module: 'SPMB',
+                action: 'release',
+                tableName: $usage->getTable(),
+                recordId: $usage->id,
+                oldValues: $oldValues,
+                newValues: null,
+            );
+        } catch (\Throwable $exception) {
+            Log::warning('Gagal mencatat audit pelepasan kode diskon: '.$exception->getMessage());
+        }
+    }
+
     public function ensureCodeMatchesRegistration(PendaftaranCalonMhs $pendaftaran, ?string $kode): void
     {
         $usage = SpmbKodeDiskonPenggunaan::where('pendaftaran_id', $pendaftaran->id)->first();
