@@ -86,6 +86,8 @@ Berisi salah satu: email, username, NIM, NIDN/NIP, atau **nomor HP calon mahasis
 }
 ```
 
+> **Unik (2026-12-21):** `email` dan `phone` harus unik di `core_users`. `phone` dinormalisasi ke format digit berawalan 0 (mis. `+62 812-3456-7890` menjadi `081234567890`); nomor yang sudah dipakai menghasilkan 422 `errors.phone`.
+
 > **Catatan:** Setelah register berhasil, sistem akan mengantrekan pengiriman email ke background job (queue). Email berisi link verifikasi dengan token unik.
 
 ---

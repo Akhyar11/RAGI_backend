@@ -5,6 +5,7 @@ namespace App\Models;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -37,6 +38,12 @@ class User extends Authenticatable
      *
      * @return array<string, string>
      */
+    /** Nomor HP selalu disimpan dalam format seragam agar keunikannya bisa dijamin. */
+    protected function phone(): Attribute
+    {
+        return Attribute::make(set: fn (?string $value) => \App\Support\PhoneNumber::normalize($value));
+    }
+
     protected function casts(): array
     {
         return [

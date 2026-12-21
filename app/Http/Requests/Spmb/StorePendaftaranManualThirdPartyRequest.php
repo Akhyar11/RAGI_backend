@@ -16,7 +16,7 @@ class StorePendaftaranManualThirdPartyRequest extends FormRequest
         $this->merge([
             'name' => trim((string) $this->input('name')),
             'email' => strtolower(trim((string) $this->input('email'))),
-            'phone' => trim((string) $this->input('phone')),
+            'phone' => \App\Support\PhoneNumber::normalize($this->input('phone')),
         ]);
     }
 
@@ -25,7 +25,7 @@ class StorePendaftaranManualThirdPartyRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:core_users,email'],
-            'phone' => ['nullable', 'string', 'max:30'],
+            'phone' => ['nullable', 'string', 'max:30', 'unique:core_users,phone'],
         ];
     }
 }

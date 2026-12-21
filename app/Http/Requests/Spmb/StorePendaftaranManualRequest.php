@@ -22,6 +22,7 @@ class StorePendaftaranManualRequest extends FormRequest
 
         $this->merge([
             'email' => strtolower(trim((string) $this->input('email'))),
+            'no_hp' => \App\Support\PhoneNumber::normalize($this->input('no_hp')),
             'nik' => preg_replace('/\s+/', '', (string) $this->input('nik')) ?: null,
             'pihak_ketiga_user_ids' => array_values(array_unique(array_filter($thirdPartyIds))),
         ]);
@@ -59,7 +60,7 @@ class StorePendaftaranManualRequest extends FormRequest
             'status_sipil' => ['required', Rule::in(['menikah', 'belum_menikah'])],
             'kewarganegaraan' => ['nullable', 'string', 'max:50'],
             'negara_domisili' => ['nullable', 'string', 'max:100'],
-            'no_hp' => ['required', 'string', 'max:30'],
+            'no_hp' => ['required', 'string', 'max:30', 'unique:core_users,phone'],
             'alamat' => ['required', 'string', 'max:2000'],
             'provinsi' => ['nullable', 'string', 'max:100'],
             'kota_kabupaten' => ['nullable', 'string', 'max:100'],
