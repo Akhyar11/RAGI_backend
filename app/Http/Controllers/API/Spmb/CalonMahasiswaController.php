@@ -113,6 +113,7 @@ class CalonMahasiswaController extends Controller
                     'kode_diskon' => $pendaftaran->kodeDiskonUsage->kode_diskon,
                     'subtotal_komponen' => (float) $pendaftaran->kodeDiskonUsage->subtotal_komponen,
                     'nominal_diskon' => (float) $pendaftaran->kodeDiskonUsage->nominal_diskon,
+                    'rincian_daftar_ulang' => $this->rincianDiskonDaftarUlang($pendaftaran),
                     'tagihan_id' => $pendaftaran->kodeDiskonUsage->tagihan_id,
                     'digunakan_at' => $pendaftaran->kodeDiskonUsage->digunakan_at,
                 ] : null,
@@ -563,5 +564,38 @@ class CalonMahasiswaController extends Controller
                 'jenis_berkas' => $dokumen->jenis_dokumen,
             ]),
         ]);
+    }
+
+    /**
+     * Potongan kode diskon pada tahap daftar ulang. Kode bisa hanya mencakup komponen daftar ulang,
+     * sehingga potongan pendaftaran Rp 0 tidak berarti kode tidak memberi manfaat.
+     *
+     * @return array{nominal_diskon:float, rincian:list<array<string,mixed>>}
+     */
+    private function rincianDiskonDaftarUlang(\App\Models\Spmb\PendaftaranCalonMhs $pendaftaran): array
+    {
+        $kosong = ['nominal_diskon' => 0.0, 'rincian' => []];
+        $usage = $pendaftaran->kodeDiskonUsage;
+        $jalurId = $pendaftaran->resolveJalurMasukId();
+        if (! $usage || ! $jalurId || ! $pendaftaran->program_studi_id) {
+            return $kosong;
+        }
+
+        try {
+            $preview = $this->kodeDiskonService->preview(
+                $usage->kode_diskon,
+                (int) $jalurId,
+                (int) $pendaftaran->program_studi_id,
+                (int) $pendaftaran->gelombang_id,
+                $pendaftaran,
+            );
+        } catch (\Throwable $e) {
+            return $kosong;
+        }
+
+        return [
+            'nominal_diskon' => (float) ($preview['nominal_diskon_daftar_ulang'] ?? 0),
+            'rincian' => array_values($preview['rincian'] ?? []),
+        ];
     }
 }

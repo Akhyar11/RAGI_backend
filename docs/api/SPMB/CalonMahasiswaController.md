@@ -204,7 +204,7 @@ Jika validasi kode, scope jalur/jenis, kuota, atau Master Biaya gagal, endpoint 
 
 ## Tagihan beberapa kanal (2026-11-11)
 
-Penerbitan invoice membuat beban per kanal yang ditetapkan pada komponen biaya. Respons `data.tagihan` mempertahankan `tagihan/virtual_account` pertama dan menambahkan `tagihan_list[]` (masing-masing berisi `tagihan` dan `virtual_account`). `GET /api/spmb/pendaftaran/me` menambahkan `data.tagihan_list[]` berisi seluruh tagihan SPMB calon dan `data.kode_diskon_usage` (snapshot klaim/nominal/tagihan_id). Nominal total tahap harus dihitung dari semua tagihan, bukan hanya item pertama.
+Penerbitan invoice membuat beban per kanal yang ditetapkan pada komponen biaya. Respons `data.tagihan` mempertahankan `tagihan/virtual_account` pertama dan menambahkan `tagihan_list[]` (masing-masing berisi `tagihan` dan `virtual_account`). `GET /api/spmb/pendaftaran/me` menambahkan `data.tagihan_list[]` berisi seluruh tagihan SPMB calon dan `data.kode_diskon_usage` (snapshot klaim/nominal/tagihan_id, ditambah `rincian_daftar_ulang` { nominal_diskon, rincian[] } berisi estimasi potongan kode pada tahap daftar ulang, karena kode bisa hanya mencakup komponen daftar ulang sehingga potongan pendaftaran tetap Rp 0; ditambahkan 2026-12-21). Nominal total tahap harus dihitung dari semua tagihan, bukan hanya item pertama.
 
 ## Identitas WNI dan WNA
 
