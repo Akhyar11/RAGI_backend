@@ -10,10 +10,6 @@
 
 echo "📚 [Audit 3/3: Docs, Seeders & PDDIKTI Sync] Menilai dokumentasi API, seeder, dan kontrak sync PDDIKTI dengan AI..."
 
-export PATH="$HOME/.local/bin:$HOME/.opencode/bin:/usr/local/bin:$PATH"
-AI_ENGINE="${AI_ENGINE:-agy}"
-OPENCODE_BIN=$(command -v opencode || echo "$HOME/.opencode/bin/opencode")
-MODEL="${OPENCODE_MODEL:-opencode/deepseek-v4.1-flash-free}"
 
 DIFF_PATHS=(
     "app/Http/Controllers/**"
@@ -113,31 +109,9 @@ Format Respon:
   * Solusi / Rekomendasi Perbaikan: (contoh perbaikan konkrit)
 EOF
 
-AI_EXIT_CODE=1
-if command -v agy &> /dev/null; then
-    RESULT=$(timeout "${AGY_TIMEOUT:-180}s" agy --model "${AGY_MODEL:-Gemini 4 Hydrogen (Medium)}" --disable-slash-commands --print "$(cat "$PROMPT_FILE")" < /dev/null 2>&1)
-    AI_EXIT_CODE=$?
-fi
-
-REVIEWER="reviewer utama (agy)"
-if [ $AI_EXIT_CODE -ne 0 ] && [ -x "$OPENCODE_BIN" ]; then
-    # Reviewer utama gagal (kuota habis/timeout): pakai reviewer cadangan. Batas waktu dapat
-    # diatur lewat AUDIT_FALLBACK_TIMEOUT (detik); model cadangan gratis dapat lambat pada diff besar.
-    echo "↪️ [Audit 3/3] Reviewer utama tidak tersedia, memakai reviewer cadangan ($MODEL), batas ${AUDIT_FALLBACK_TIMEOUT:-300}s..."
-    RESULT=$(timeout "${AUDIT_FALLBACK_TIMEOUT:-300}s" "$OPENCODE_BIN" run -m "$MODEL" "$(cat "$PROMPT_FILE")" 2>&1)
-    AI_EXIT_CODE=$?
-    REVIEWER="reviewer cadangan ($MODEL)"
-fi
-
-# Penilai cadangan terakhir: Claude CLI, bila penilai lain gagal (mis. kuota habis) atau tidak memberi putusan.
-if { [ $AI_EXIT_CODE -ne 0 ] || ! echo "$RESULT" | grep -qE "PASSED|REJECTED"; } && command -v claude &> /dev/null; then
-    echo "⚠️ [Audit] Penilai lain gagal, beralih ke Claude (${CLAUDE_AUDIT_MODEL:-sonnet})..."
-    # Tanpa tool, MCP, dan pengaturan proyek: Claude hanya menilai teks prompt.
-    RESULT=$(timeout "${CLAUDE_AUDIT_TIMEOUT:-300}s" claude -p --model "${CLAUDE_AUDIT_MODEL:-sonnet}" --tools "" \
-        --strict-mcp-config --setting-sources "" --disable-slash-commands --no-session-persistence < "$PROMPT_FILE" 2>&1)
-    AI_EXIT_CODE=$?
-    REVIEWER="penilai cadangan (Claude)"
-fi
+# Penilai AI: urutan & model diatur lewat env (lihat .githooks/audits/lib/ai-review.sh dan .env.example).
+source "$(dirname "${BASH_SOURCE[0]}")/lib/ai-review.sh"
+run_ai_review "$PROMPT_FILE" "Audit 3/3"
 
 rm -f "$PROMPT_FILE"
 
