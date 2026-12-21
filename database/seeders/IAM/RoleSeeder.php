@@ -63,6 +63,11 @@ class RoleSeeder extends Seeder
                 'description' => 'Tim penilai desk evaluation & verifikator kelayakan proposal riset serta luaran',
             ],
             [
+                'name' => 'Reviewer Eksternal SIPPM',
+                'slug' => 'reviewer_eksternal_sippm',
+                'description' => 'Reviewer eksternal dari perguruan tinggi luar (Sains / Soshum) untuk evaluasi isi proposal Tahap 3',
+            ],
+            [
                 'name' => 'Mahasiswa',
                 'slug' => 'mahasiswa',
                 'description' => 'Pengguna SSO Portal Mahasiswa (Akses SIAKAD, KRS, KHS, & Portofolio OBE)',

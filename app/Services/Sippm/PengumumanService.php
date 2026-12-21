@@ -82,7 +82,90 @@ class PengumumanService
         $rawDir = $filters['sort_dir'] ?? $filters['sort_order'] ?? 'desc';
         $sortDir = $rawDir === 'asc' ? 'asc' : 'desc';
 
-        return $query->orderBy($sortBy, $sortDir)->paginate($perPage);
+        $paginator = $query->orderBy($sortBy, $sortDir)->paginate($perPage);
+        $lockedIds = $this->getLockedLolosProposalIds();
+        foreach ($paginator->items() as $item) {
+            $item->setAttribute('is_pengumuman_locked', in_array((int) $item->id, $lockedIds, true));
+        }
+
+        return $paginator;
+    }
+
+    /**
+     * Daftar ID proposal lolos yang sudah tercantum pada dokumen Pengumuman Proposal Lolos.
+     *
+     * @return list<int>
+     */
+    public function getLockedLolosProposalIds(): array
+    {
+        return PengumumanHibah::query()
+            ->where('jenis_pengumuman', 'hasil_lolos')
+            ->whereNotNull('lampiran_proposal_ids')
+            ->pluck('lampiran_proposal_ids')
+            ->flatten()
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn (int $id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Ubah anggaran_disetujui proposal lolos khusus pada halaman Pengumuman Hibah,
+     * selama proposal belum diterbitkan dalam dokumen Pengumuman Proposal Lolos.
+     */
+    public function updateProposalAnggaranDisetujui(
+        ProposalKegiatan $proposal,
+        float $anggaranDisetujui,
+        ?User $actor = null
+    ): ProposalKegiatan {
+        if (! in_array($proposal->status, ['lolos', 'disetujui_admin', 'approved'], true)) {
+            abort(422, 'Anggaran disetujui hanya dapat diubah untuk proposal yang sudah dinyatakan lolos.');
+        }
+
+        $lockedIds = $this->getLockedLolosProposalIds();
+        if (in_array((int) $proposal->id, $lockedIds, true)) {
+            abort(422, 'Anggaran disetujui tidak dapat diubah karena dokumen Pengumuman Hibah untuk proposal ini sudah dibuat.');
+        }
+
+        return DB::transaction(function () use ($proposal, $anggaranDisetujui, $actor): ProposalKegiatan {
+            $oldValues = $proposal->only(['anggaran_disetujui']);
+            $proposal->update([
+                'anggaran_disetujui' => $anggaranDisetujui,
+            ]);
+
+            $kontrak = $proposal->kontrak;
+            if ($kontrak) {
+                $kontrak->update(['dana_disetujui' => $anggaranDisetujui]);
+                if (empty($kontrak->file_spk_ttd)) {
+                    $pdfBytes = $this->pdfService->generateKontrakPdf($kontrak->fresh());
+                    $pdfPath = $this->files->storeContents($pdfBytes, 'sippm/kontrak/dokumen', 'pdf', private: true);
+                    if (! empty($kontrak->file_kontrak)) {
+                        $this->files->delete($kontrak->file_kontrak, private: true);
+                    }
+                    $kontrak->update(['file_kontrak' => $pdfPath]);
+                }
+            }
+
+            try {
+                AuditLogService::record(
+                    module: 'SIPPM',
+                    action: 'UPDATE_ANGGARAN_PENGUMUMAN',
+                    tableName: $proposal->getTable(),
+                    recordId: $proposal->id,
+                    oldValues: $oldValues,
+                    newValues: ['anggaran_disetujui' => $anggaranDisetujui],
+                    actorId: $actor?->id
+                );
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log ubah anggaran pengumuman: '.$e->getMessage());
+            }
+
+            $fresh = $proposal->fresh(['skema', 'periode', 'ketuaPegawai.unitKerja', 'programStudi.fakultas']);
+            $fresh?->setAttribute('is_pengumuman_locked', false);
+
+            return $fresh;
+        });
     }
 
     /**

@@ -170,25 +170,38 @@ class ReviewerAndPengumumanPdfTest extends TestCase
         $beforeLolosRes->assertStatus(200);
         $this->assertCount(0, $beforeLolosRes->json('data'));
 
-        // 2. Tahap 2 LPPM: menghasilkan file Form Penilaian Usulan (PDF)
-        $adminRubriks = RubrikIndikator::where('tipe_reviewer', 'admin')->orderBy('id')->get();
-        $this->assertCount(6, $adminRubriks);
-
-        $sampleScores = [7, 6, 6, 5, 7, 7];
-        $scoresPayload = [];
-        foreach ($adminRubriks as $idx => $rubrik) {
-            $scoresPayload[$rubrik->id] = $sampleScores[$idx] ?? 6;
-        }
-
+        // 2. Tahap 2 Administrasi LPPM -> lolos_administrasi (belum terbit Form Penilaian & belum masuk Pengumuman)
         $tahap2Res = $this->actingAs($this->adminLppm, 'api')
             ->postJson("/api/sippm/reviewer/proposals/{$this->proposalPengabdian->id}/evaluate", [
                 'stage' => 'admin',
-                'scores' => $scoresPayload,
-                'anggaran_disetujui' => 3600000,
-                'penilai_nama' => 'Ir. Suci Purwandari, M.M., Ph.D',
+                'kelompok_ilmu' => 'soshum',
+                'catatan' => 'Kelengkapan administrasi dan template sesuai.',
             ]);
 
         $tahap2Res->assertStatus(200)
+            ->assertJsonPath('data.next_status', 'lolos_administrasi');
+
+        $this->proposalPengabdian->refresh();
+        $this->assertNull($this->proposalPengabdian->file_form_penilaian_path);
+
+        // 2B. Tahap 3 Reviewer Eksternal: menghasilkan file Form Penilaian Usulan (PDF)
+        $extRubriks = RubrikIndikator::where('tipe_reviewer', 'eksternal')->orderBy('id')->get();
+        $this->assertCount(6, $extRubriks);
+
+        $sampleScores = [7, 6, 6, 5, 7, 7];
+        $scoresPayload = [];
+        foreach ($extRubriks as $idx => $rubrik) {
+            $scoresPayload[$rubrik->id] = $sampleScores[$idx] ?? 6;
+        }
+
+        $tahap3Res = $this->actingAs($this->adminLppm, 'api')
+            ->postJson("/api/sippm/reviewer/proposals/{$this->proposalPengabdian->id}/evaluate", [
+                'stage' => 'eksternal',
+                'scores' => $scoresPayload,
+                'penilai_nama' => 'Ir. Suci Purwandari, M.M., Ph.D',
+            ]);
+
+        $tahap3Res->assertStatus(200)
             ->assertJsonPath('data.next_status', 'lolos');
 
         $this->proposalPengabdian->refresh();

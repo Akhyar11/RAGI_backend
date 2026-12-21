@@ -96,6 +96,9 @@ $menus = \App\Support\MenuCatalog::definitions();
         foreach ($roles as $role) {
             if (in_array($role->slug, ['superadmin', 'admin'])) {
                 $role->menus()->sync($allMenuIds);
+            } elseif ($role->slug === 'reviewer_eksternal_sippm') {
+                // Akun reviewer eksternal diisolasi agar hanya melihat menu evaluasi review.
+                continue;
             } else {
                 // Ensure profile/security menus are attached for all roles
                 $role->menus()->syncWithoutDetaching($akunKeamananIds);
@@ -518,6 +521,19 @@ $menus = \App\Support\MenuCatalog::definitions();
             ->toArray();
         if ($reviewerSippmRole && !empty($reviewerSippmMenuIds)) {
             $reviewerSippmRole->menus()->syncWithoutDetaching($reviewerSippmMenuIds);
+        }
+
+        // Reviewer Eksternal SIPPM: diisolasi hanya menu Evaluasi Reviewer (/sippm/reviewer)
+        $reviewerEksternalRole = \App\Models\Role::where('slug', 'reviewer_eksternal_sippm')->first();
+        $reviewerEksternalMenuIds = Menu::where('module', 'sippm')
+            ->whereIn('url', [
+                '#proposal_sippm',
+                '/sippm/reviewer',
+            ])
+            ->pluck('id')
+            ->toArray();
+        if ($reviewerEksternalRole && !empty($reviewerEksternalMenuIds)) {
+            $reviewerEksternalRole->menus()->sync($reviewerEksternalMenuIds);
         }
     }
 }

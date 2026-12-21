@@ -61,6 +61,7 @@ class StoreProposalKegiatanRequest extends FormRequest
             'judul' => ['required', 'string', 'min:5'],
             'abstrak' => ['required', 'string', 'min:20'],
             'rumpun_ilmu' => [$isPenelitian ? 'required' : 'nullable', 'string', 'max:150'],
+            'kelompok_ilmu' => ['nullable', 'in:sains,soshum'],
             'sdg_goals' => ['nullable', 'array'],
             'sdg_goals.*' => ['integer', 'min:1', 'max:17'],
             'target_tkt' => ['nullable', 'integer', 'min:1', 'max:9'],

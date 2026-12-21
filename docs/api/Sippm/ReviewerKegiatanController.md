@@ -10,8 +10,9 @@
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
-| GET | `/api/sippm/reviewer/proposals` | Daftar proposal antrean Evaluasi Reviewer (auto-scoped per Prodi bagi Admin SIPPM Prodi) | ✅ Bearer |
-| POST | `/api/sippm/reviewer/proposals/{proposalId}/evaluate` | Menyimpan penilaian rubrik & menghasilkan PDF Form Penilaian Usulan saat disetujui LPPM | ✅ Bearer |
+| GET | `/api/sippm/reviewer/proposals` | Daftar proposal antrean Evaluasi Reviewer (3 tahap: Kaprodi, Admin SIPPM, & Reviewer Eksternal) | ✅ Bearer |
+| POST | `/api/sippm/reviewer/proposals/{proposalId}/assign-external-reviewer` | Plotting/pembagian proposal lolos administrasi ke Reviewer Eksternal spesifik sesuai `kelompok_ilmu` | ✅ Bearer |
+| POST | `/api/sippm/reviewer/proposals/{proposalId}/evaluate` | Menyimpan penilaian rubrik Tahap 1/2/3 & menghasilkan PDF Form Penilaian Usulan saat lolos Tahap 3 (`eksternal`) | ✅ Bearer |
 | GET | `/api/sippm/proposal/{proposalId}/form-penilaian` | Mengunduh/pratinjau PDF Formulir Penilaian Usulan (`F-INDO-PPM-10/11`) | ✅ Bearer |
 | GET | `/api/sippm/reviewer/assigned` | Mengambil daftar usulan yang ditugaskan ke reviewer login | ✅ Bearer |
 | POST | `/api/sippm/reviewer/{id}/penilaian` | Menyimpan penilaian desk evaluation reviewer | ✅ Bearer |
@@ -34,7 +35,7 @@
 
 | Parameter | Type | Required | Default | Deskripsi |
 |---|---|---|---|---|
-| `stage` | string | ❌ | `all` | Filter tahap (`tahap1`, `tahap2`, `revisi`, `tahap3`, `all`) |
+| `stage` | string | ❌ | `all` | Filter tahap (`tahap1`, `tahap2`, `tahap3`, `revisi`, `final`, `all`) |
 | `jenis_kegiatan` | string | ❌ | — | Filter `penelitian` / `pengabdian` |
 | `program_studi_id` | integer | ❌ | — | Filter program studi |
 | `search` | string | ❌ | — | Cari judul, kode proposal, atau ketua |
@@ -412,6 +413,76 @@
   "errors": {
     "status_final": ["Status final wajib berupa lolos atau ditolak."],
     "dana_disetujui": ["Dana disetujui wajib diisi jika proposal dinyatakan lolos."]
+  }
+}
+```
+
+---
+
+## 4. POST /api/sippm/reviewer/proposals/{proposalId}/assign-external-reviewer
+
+> Menetapkan/membagi proposal berstatus `lolos_administrasi` ke Reviewer Eksternal Tahap 3 spesifik sesuai `kelompok_ilmu` (`sains` atau `soshum`).
+
+### Request Body
+
+```json
+{
+  "reviewer_eksternal_id": 2,
+  "kelompok_ilmu": "sains"
+}
+```
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Proposal berhasil dibagi ke Reviewer Eksternal.",
+  "data": {
+    "id": 12,
+    "status": "lolos_administrasi",
+    "kelompok_ilmu": "sains",
+    "reviewer_eksternal_id": 2,
+    "tgl_plot_eksternal": "2026-12-21T07:00:00.000000Z"
+  }
+}
+```
+
+---
+
+## 5. POST /api/sippm/reviewer/proposals/{proposalId}/evaluate
+
+> Menyimpan penilaian 3 tahap:
+> - `kaprodi` (Tahap 1 — Prodi / Roadmap): `diajukan` → `disetujui_kaprodi` (atau `revisi` / `ditolak`)
+> - `admin` (Tahap 2 — Admin SIPPM / Kelengkapan & Template): `disetujui_kaprodi` → `lolos_administrasi` (belum generate Form Penilaian PDF/Kontrak, tanpa input `anggaran_disetujui`)
+> - `eksternal` (Tahap 3 — Reviewer Eksternal / Isi Proposal): `lolos_administrasi` → `lolos` (generate Form Penilaian PDF & auto-create `KontrakKegiatan`, tanpa input `anggaran_disetujui`). Jika `keputusan = "revisi"`, proposal ditandai `revisi_dari_stage = "eksternal"` dan saat dikirim ulang dosen langsung kembali ke Tahap 3 (`lolos_administrasi`).
+
+### Request Body
+
+```json
+{
+  "stage": "eksternal",
+  "scores": {
+    "11": 88,
+    "12": 90
+  },
+  "keputusan": "lanjut",
+  "catatan": "Substansi metodologi dan kebaruan usulan sudah sangat baik."
+}
+```
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Evaluasi tahap Reviewer Eksternal berhasil disimpan.",
+  "data": {
+    "proposal_id": 12,
+    "stage": "eksternal",
+    "next_status": "lolos",
+    "total_score": 89,
+    "form_penilaian_generated": true
   }
 }
 ```

@@ -632,6 +632,12 @@ Route::middleware('auth:api')->prefix('sippm')->group(function () {
         Route::post('reviewers', [App\Http\Controllers\Sippm\SippmReviewerController::class, 'store']);
         Route::delete('reviewers/{userId}', [App\Http\Controllers\Sippm\SippmReviewerController::class, 'destroy'])->whereNumber('userId');
 
+        Route::get('reviewer-eksternal', [App\Http\Controllers\Sippm\SippmReviewerEksternalController::class, 'index']);
+        Route::get('reviewer-eksternal/options', [App\Http\Controllers\Sippm\SippmReviewerEksternalController::class, 'options']);
+        Route::post('reviewer-eksternal', [App\Http\Controllers\Sippm\SippmReviewerEksternalController::class, 'store']);
+        Route::put('reviewer-eksternal/{id}', [App\Http\Controllers\Sippm\SippmReviewerEksternalController::class, 'update'])->whereNumber('id');
+        Route::delete('reviewer-eksternal/{id}', [App\Http\Controllers\Sippm\SippmReviewerEksternalController::class, 'destroy'])->whereNumber('id');
+
         Route::get('{resource}', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'index'])
             ->where('resource', 'tipe-mitra|jenis-mitra|kategori-luaran|jenis-luaran|sumber-dana|template-dokumen');
         Route::delete('{resource}/{id}', [App\Http\Controllers\Sippm\MasterReferensiSippmController::class, 'destroy'])
@@ -679,6 +685,7 @@ Route::middleware('auth:api')->prefix('sippm')->group(function () {
 
     // Reviewer & Final Decision
     Route::get('reviewer/proposals', [App\Http\Controllers\Sippm\ReviewerKegiatanController::class, 'indexProposals']);
+    Route::post('reviewer/proposals/{proposalId}/assign-external-reviewer', [App\Http\Controllers\Sippm\ReviewerKegiatanController::class, 'assignExternalReviewer'])->whereNumber('proposalId');
     Route::post('reviewer/proposals/{proposalId}/evaluate', [App\Http\Controllers\Sippm\ReviewerKegiatanController::class, 'evaluateProposal']);
     Route::get('proposal/{proposalId}/form-penilaian', [App\Http\Controllers\Sippm\ReviewerKegiatanController::class, 'downloadFormPenilaianPdf']);
     Route::get('reviewer/assigned', [App\Http\Controllers\Sippm\ReviewerKegiatanController::class, 'myAssignedProposals']);
@@ -740,6 +747,7 @@ Route::middleware('auth:api')->prefix('sippm')->group(function () {
     // Pengumuman & Periode Hibah Official Announcements
     Route::get('pengumuman/active', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'getActive']);
     Route::get('pengumuman/lolos-proposals', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'lolosProposals']);
+    Route::patch('pengumuman/lolos-proposals/{proposalId}/anggaran', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'updateLolosProposalAnggaran'])->whereNumber('proposalId');
     Route::post('pengumuman/publish-lolos', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'publishLolos']);
     Route::get('pengumuman/{id}/pdf-lolos', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'streamLolosPdf']);
     Route::get('pengumuman', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'index']);

@@ -43,6 +43,35 @@ class PengumumanSippmController extends Controller
     }
 
     /**
+     * Ubah anggaran disetujui proposal lolos sebelum dokumen Pengumuman Hibah dibuat.
+     */
+    public function updateLolosProposalAnggaran(Request $request, int $proposalId): JsonResponse
+    {
+        abort_unless(
+            Gate::any(['sippm.pengumuman.create', 'sippm.pengumuman.update', 'sippm.pengumuman.manage', 'sippm.proposal.finalize']),
+            403,
+            'Anda tidak memiliki hak akses untuk mengubah anggaran disetujui.'
+        );
+
+        $validated = $request->validate([
+            'anggaran_disetujui' => 'required|numeric|min:0',
+        ]);
+
+        $proposal = \App\Models\Sippm\ProposalKegiatan::findOrFail($proposalId);
+        $updated = $this->pengumumanService->updateProposalAnggaranDisetujui(
+            $proposal,
+            (float) $validated['anggaran_disetujui'],
+            $request->user()
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Anggaran disetujui berhasil diperbarui.',
+            'data' => $updated,
+        ]);
+    }
+
+    /**
      * Get active published announcement for lecturers.
      */
     public function getActive(): JsonResponse

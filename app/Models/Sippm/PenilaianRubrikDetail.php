@@ -17,6 +17,7 @@ class PenilaianRubrikDetail extends Model
         'rubrik_id',
         'tipe_reviewer',
         'reviewer_pegawai_id',
+        'reviewer_user_id',
         'skor',
         'catatan',
     ];

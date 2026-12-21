@@ -56,6 +56,7 @@ class UpdateProposalKegiatanRequest extends FormRequest
             'judul' => ['sometimes', 'string', 'min:5'],
             'abstrak' => ['sometimes', 'string', 'min:20'],
             'rumpun_ilmu' => ['nullable', 'string', 'max:150'],
+            'kelompok_ilmu' => ['nullable', 'in:sains,soshum'],
             'sdg_goals' => ['nullable', 'array'],
             'sdg_goals.*' => ['integer', 'min:1', 'max:17'],
             'target_tkt' => ['nullable', 'integer', 'min:1', 'max:9'],

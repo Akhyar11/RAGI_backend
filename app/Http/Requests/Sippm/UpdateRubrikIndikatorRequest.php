@@ -14,7 +14,7 @@ class UpdateRubrikIndikatorRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'tipe_reviewer' => 'sometimes|in:kaprodi,admin',
+            'tipe_reviewer' => 'sometimes|in:kaprodi,admin,eksternal',
             'nama_indikator' => 'sometimes|string|max:255',
             'deskripsi' => 'nullable|string',
             'bobot' => 'sometimes|numeric|min:0|max:100',

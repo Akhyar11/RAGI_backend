@@ -61,6 +61,13 @@ class ProposalService
             return true;
         }
 
+        if ($user->hasRole('reviewer_eksternal_sippm')) {
+            $extId = $user->sippmReviewerEksternal()->where('is_active', true)->value('id');
+            if ($extId && (int) $proposal->reviewer_eksternal_id === (int) $extId && $proposal->status !== 'draft') {
+                return true;
+            }
+        }
+
         if ($user->hasRole('reviewer_sippm') && $proposal->status !== 'draft') {
             return true;
         }
@@ -276,6 +283,7 @@ class ProposalService
                 'judul' => $data['judul'],
                 'abstrak' => $data['abstrak'],
                 'rumpun_ilmu' => $data['rumpun_ilmu'] ?? null,
+                'kelompok_ilmu' => $data['kelompok_ilmu'] ?? null,
                 'sdg_goals' => $sdgGoals,
                 'target_tkt' => $data['target_tkt'] ?? 1,
                 'anggaran_diajukan' => $data['anggaran_diajukan'],
@@ -335,8 +343,8 @@ class ProposalService
             $scalarFields = [
                 'periode_id', 'skema_id', 'ketua_pegawai_id', 'program_studi_id',
                 'mitra_kerjasama_id', 'mata_kuliah_id', 'jenis_kegiatan', 'judul',
-                'abstrak', 'rumpun_ilmu', 'sdg_goals', 'target_tkt', 'anggaran_diajukan',
-                'anggaran_disetujui', 'tgl_mulai', 'tgl_selesai',
+                'abstrak', 'rumpun_ilmu', 'kelompok_ilmu', 'sdg_goals', 'target_tkt', 'anggaran_diajukan',
+                'tgl_mulai', 'tgl_selesai',
                 'tempat_pengabdian', 'alamat_pengabdian', 'provinsi',
                 'kabupaten_kota', 'kecamatan', 'kelurahan_desa', 'status',
             ];
@@ -348,6 +356,17 @@ class ProposalService
                         ? $this->sdgClassifier()->normalizeGoals($data[$field])
                         : $data[$field];
                 }
+            }
+
+            if (
+                $proposal->status === 'revisi'
+                && $proposal->revisi_dari_stage === 'eksternal'
+                && ($updatePayload['status'] ?? null) === 'diajukan'
+            ) {
+                $updatePayload['status'] = 'lolos_administrasi';
+                $updatePayload['revisi_dari_stage'] = null;
+            } elseif (($updatePayload['status'] ?? null) === 'diajukan') {
+                $updatePayload['revisi_dari_stage'] = null;
             }
 
             if ($fileProposal) {
@@ -460,13 +479,21 @@ class ProposalService
     }
 
     /**
-     * Submit proposal from draft/revisi to diajukan (validates completeness).
+     * Submit proposal from draft/revisi.
+     * Revisi dari tahap eksternal langsung kembali ke Tahap 3 (`lolos_administrasi`), bukan mengulang Tahap 1/2.
      */
     public function submitProposal(ProposalKegiatan $proposal): ProposalKegiatan
     {
         $this->validateReadinessForSubmission($proposal);
 
-        $proposal->update(['status' => 'diajukan']);
+        $nextStatus = ($proposal->status === 'revisi' && $proposal->revisi_dari_stage === 'eksternal')
+            ? 'lolos_administrasi'
+            : 'diajukan';
+
+        $proposal->update([
+            'status' => $nextStatus,
+            'revisi_dari_stage' => null,
+        ]);
 
         return $proposal->fresh($this->detailRelations());
     }
@@ -546,6 +573,7 @@ class ProposalService
             'mataKuliahIntegrasi.programStudi',
             'reviewer.reviewerPegawai.user',
             'reviewer.penilaian',
+            'reviewerEksternal.user',
             'kontrak.pencairanDana',
             'kontrak.laporan',
             'publikasi',

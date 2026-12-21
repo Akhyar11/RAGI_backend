@@ -120,18 +120,40 @@ class KontrakAutoGenerationAndScanTest extends TestCase
 
     public function test_passed_proposal_auto_generates_kontrak_and_pdf_and_supports_scan_upload(): void
     {
-        $adminRubriks = RubrikIndikator::where('tipe_reviewer', 'admin')->orderBy('id')->get();
+        $extUser = User::factory()->create(['username' => 'ext_kontrak_test']);
+        $extRole = Role::firstOrCreate(['slug' => 'reviewer_eksternal_sippm'], ['name' => 'Reviewer Eksternal SIPPM', 'is_active' => true]);
+        $extUser->roles()->syncWithoutDetaching([$extRole->id]);
+        $extProfile = \App\Models\Sippm\SippmReviewerEksternal::create([
+            'user_id' => $extUser->id,
+            'nama_lengkap' => 'Prof. Eksternal Penguji',
+            'email' => $extUser->email,
+            'institusi_asal' => 'Universitas Mitra',
+            'kelompok_ilmu' => 'soshum',
+            'is_active' => true,
+        ]);
+
+        // Tahap 2 LPPM -> lolos_administrasi + plotting reviewer eksternal (belum terbit kontrak)
+        $evalTahap2 = $this->actingAs($this->adminLppm, 'api')
+            ->postJson("/api/sippm/reviewer/proposals/{$this->proposal->id}/evaluate", [
+                'stage' => 'admin',
+                'kelompok_ilmu' => 'soshum',
+                'reviewer_eksternal_id' => $extProfile->id,
+            ]);
+
+        $evalTahap2->assertStatus(200)
+            ->assertJsonPath('data.next_status', 'lolos_administrasi');
+
+        $extRubriks = RubrikIndikator::where('tipe_reviewer', 'eksternal')->orderBy('id')->get();
         $scores = [];
-        foreach ($adminRubriks as $rubrik) {
+        foreach ($extRubriks as $rubrik) {
             $scores[$rubrik->id] = 6;
         }
 
-        // Setujui Tahap 2 LPPM -> otomatis buat KontrakKegiatan + PDF + tetap muncul di Pengumuman
+        // Setujui Tahap 3 Reviewer Eksternal -> lolos + otomatis buat KontrakKegiatan + PDF + tetap muncul di Pengumuman
         $evalRes = $this->actingAs($this->adminLppm, 'api')
             ->postJson("/api/sippm/reviewer/proposals/{$this->proposal->id}/evaluate", [
-                'stage' => 'admin',
+                'stage' => 'eksternal',
                 'scores' => $scores,
-                'anggaran_disetujui' => 3600000,
             ]);
 
         $evalRes->assertStatus(200)

@@ -634,6 +634,22 @@ class PermissionSeeder extends Seeder
             }
         }
 
+        // 6d. Reviewer Eksternal SIPPM (khusus evaluasi substansi isi proposal Tahap 3)
+        $reviewerEksternalRole = Role::where('slug', 'reviewer_eksternal_sippm')->first();
+        if ($reviewerEksternalRole) {
+            $reviewerEksternalSlugs = [
+                'sippm.reviewer.read',
+                'sippm.reviewer.evaluate',
+                'sippm.rubrik.read',
+                'sippm.periode.read',
+                'sippm.skema.read',
+            ];
+            $perms = Permission::whereIn('slug', $reviewerEksternalSlugs)->get();
+            foreach ($perms as $p) {
+                RolePermission::firstOrCreate(['role_id' => $reviewerEksternalRole->id, 'permission_id' => $p->id]);
+            }
+        }
+
         // 7. Admin SARPRAS
         if ($adminSarprasRole) {
             $sinapraPerms = Permission::where('module', 'sinapra')->get();

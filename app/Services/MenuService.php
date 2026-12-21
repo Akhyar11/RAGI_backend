@@ -212,10 +212,12 @@ class MenuService
         }
 
         // 4. Menu dasar (Dashboard, Profil, Sesi Perangkat, 2FA) selalu tampil
-        //    untuk role apa pun pada modul yang menaungi menu tersebut, tanpa
-        //    perlu plotting role-menu. Modul ditentukan dari atribut menu di DB.
+        //    untuk role internal apa pun pada modul yang menaungi menu tersebut.
+        //    Reviewer eksternal SIPPM diisolasi penuh hanya di halaman evaluasi.
+        $isIsolatedExternalSippm = $user->hasRole('reviewer_eksternal_sippm')
+            && count($roleIds) === 1;
         $baselineMenus = $this->baselineSsoMenus();
-        if ($baselineMenus->contains(fn ($baselineMenu) => $baselineMenu->module === $module)) {
+        if (! $isIsolatedExternalSippm && $baselineMenus->contains(fn ($baselineMenu) => $baselineMenu->module === $module)) {
             $menus = $this->mergeBaselineMenus($menus, $baselineMenus);
         }
 

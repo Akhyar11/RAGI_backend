@@ -48,7 +48,41 @@ class ReviewerKegiatanController extends Controller
             'stage_counts' => $result['stage_counts'],
             'is_prodi_scoped' => $result['is_prodi_scoped'],
             'scoped_prodis' => $result['scoped_prodis'],
+            'is_external_reviewer' => $result['is_external_reviewer'] ?? false,
+            'external_reviewer' => $result['external_reviewer'] ?? null,
             'filters' => $result['filters'],
+        ], 200);
+    }
+
+    /**
+     * Tugaskan (plotting) proposal ke Reviewer Eksternal tertentu (dibagi per kelompok ilmu Sains / Soshum).
+     */
+    public function assignExternalReviewer(Request $request, int $proposalId)
+    {
+        abort_unless(
+            Gate::any(['sippm.proposal.assign_reviewer', 'sippm.proposal.finalize']),
+            403,
+            'Anda tidak memiliki hak akses untuk membagi/menugaskan Reviewer Eksternal.'
+        );
+
+        $proposal = ProposalKegiatan::findOrFail($proposalId);
+
+        $validated = $request->validate([
+            'reviewer_eksternal_id' => 'required|integer|exists:sippm_reviewer_eksternal,id',
+            'kelompok_ilmu' => 'nullable|in:sains,soshum',
+        ]);
+
+        $updated = $this->reviewerService->assignExternalReviewer(
+            $proposal,
+            (int) $validated['reviewer_eksternal_id'],
+            $validated['kelompok_ilmu'] ?? null,
+            $request->user()
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Proposal berhasil ditugaskan ke Reviewer Eksternal.',
+            'data' => $updated,
         ], 200);
     }
 
@@ -65,20 +99,24 @@ class ReviewerKegiatanController extends Controller
 
         $proposal = ProposalKegiatan::findOrFail($proposalId);
 
-        $scopedProdiIds = $request->user()?->getSippmScopedProdiIds();
-        if ($scopedProdiIds !== null && ! $this->reviewerService->isUnscopedReviewer($request->user())) {
-            if (! $proposal->program_studi_id || ! $scopedProdiIds->contains((int) $proposal->program_studi_id)) {
-                abort(403, 'Anda tidak memiliki izin mengevaluasi proposal di luar Program Studi binaan Anda.');
+        $isExternalOnly = $this->reviewerService->isExternalOnlyReviewer($request->user());
+        if (! $isExternalOnly) {
+            $scopedProdiIds = $request->user()?->getSippmScopedProdiIds();
+            if ($scopedProdiIds !== null && ! $this->reviewerService->isUnscopedReviewer($request->user())) {
+                if (! $proposal->program_studi_id || ! $scopedProdiIds->contains((int) $proposal->program_studi_id)) {
+                    abort(403, 'Anda tidak memiliki izin mengevaluasi proposal di luar Program Studi binaan Anda.');
+                }
             }
         }
 
         $validated = $request->validate([
-            'stage' => 'nullable|in:kaprodi,admin',
+            'stage' => 'nullable|in:kaprodi,admin,eksternal',
             'scores' => 'nullable|array',
             'scores.*' => 'numeric|min:0|max:100',
             'catatan' => 'nullable|string|max:2000',
             'keputusan' => 'nullable|in:lanjut,revisi,ditolak',
-            'anggaran_disetujui' => 'nullable|numeric|min:0',
+            'kelompok_ilmu' => 'nullable|in:sains,soshum',
+            'reviewer_eksternal_id' => 'nullable|integer|exists:sippm_reviewer_eksternal,id',
             'penilai_nama' => 'nullable|string|max:150',
         ]);
 

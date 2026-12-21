@@ -10,7 +10,8 @@
 
 | Method | Endpoint | Fungsi | Auth |
 |---|---|---|---|
-| GET | `/api/sippm/pengumuman/lolos-proposals` | Daftar proposal lolos Tahap 1 & Tahap 2 otomatis | ✅ Bearer (`sippm.pengumuman.read` / `sippm.proposal.read`) |
+| GET | `/api/sippm/pengumuman/lolos-proposals` | Daftar proposal lolos Tahap 1, 2, & 3 (`status = lolos`) beserta status penguncian `is_pengumuman_locked` | ✅ Bearer (`sippm.pengumuman.read` / `sippm.proposal.read`) |
+| PATCH | `/api/sippm/pengumuman/lolos-proposals/{proposalId}/anggaran` | Mengubah `anggaran_disetujui` (sekaligus sinkron kontrak non-TTD) sebelum proposal diterbitkan di dokumen pengumuman | ✅ Admin LPPM (`sippm.pengumuman.create` / `sippm.proposal.finalize`) |
 | POST | `/api/sippm/pengumuman/publish-lolos` | Menerbitkan Pengumuman Proposal Lolos & generate PDF otomatis | ✅ Admin LPPM (`sippm.pengumuman.create` / `sippm.proposal.finalize`) |
 | GET | `/api/sippm/pengumuman/{id}/pdf-lolos` | Mengunduh/pratinjau PDF Pengumuman Proposal Lolos & Lampiran | ✅ Bearer (`sippm.pengumuman.read` / `sippm.proposal.read`) |
 | GET | `/api/sippm/pengumuman/active` | Mengambil pengumuman aktif untuk dosen/tendik | ✅ Bearer (`sippm.pengumuman.read` / `sippm.proposal.read`) |
@@ -59,7 +60,8 @@
       "jenis_kegiatan": "pengabdian",
       "judul": "Pendampingan Digitalisasi Pemasaran UMKM Kuliner",
       "anggaran_disetujui": 4500000,
-      "status": "lolos"
+      "status": "lolos",
+      "is_pengumuman_locked": false
     }
   ],
   "meta": {
@@ -188,5 +190,44 @@
 {
   "status": "error",
   "message": "Pengumuman tidak ditemukan."
+}
+```
+
+---
+
+## 3. PATCH /api/sippm/pengumuman/lolos-proposals/{proposalId}/anggaran
+
+> Mengubah nominal `anggaran_disetujui` proposal berstatus `lolos` langsung dari halaman Pengumuman Hibah Internal (sekaligus menyinkronkan `dana_disetujui` & dokumen kontrak yang belum ditandatangani). Dikunci otomatis (HTTP 422) apabila proposal tersebut sudah masuk ke dokumen `PengumumanHibah` (`hasil_lolos`) yang telah diterbitkan.
+
+### Request Body
+
+```json
+{
+  "anggaran_disetujui": 8500000
+}
+```
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "Anggaran disetujui berhasil diperbarui pada halaman Pengumuman Hibah.",
+  "data": {
+    "id": 12,
+    "kode_proposal": "PPM-2026-012",
+    "anggaran_disetujui": 8500000,
+    "is_pengumuman_locked": false
+  }
+}
+```
+
+### Response Error
+
+**422 Unprocessable Entity (Terkunci Pengumuman)**
+```json
+{
+  "status": "error",
+  "message": "Anggaran disetujui tidak dapat diubah karena proposal sudah tercantum dalam dokumen Pengumuman Hibah yang diterbitkan."
 }
 ```

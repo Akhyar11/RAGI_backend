@@ -9,6 +9,7 @@ use App\Models\Sippm\PenilaianRubrikDetail;
 use App\Models\Sippm\ProposalKegiatan;
 use App\Models\Sippm\ReviewerKegiatan;
 use App\Models\Sippm\RubrikIndikator;
+use App\Models\Sippm\SippmReviewerEksternal;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\Storage\FileStorageService;
@@ -27,9 +28,31 @@ class ReviewerService
     public const STAGE_STATUS_MAP = [
         'tahap1' => ['diajukan', 'submitted', 'plot_reviewer', 'penilaian'],
         'tahap2' => ['disetujui_kaprodi'],
-        'tahap3' => ['disetujui_admin', 'lolos', 'approved', 'rejected', 'ditolak'],
+        'tahap3' => ['lolos_administrasi'],
         'revisi' => ['revisi', 'revision'],
+        'final' => ['lolos', 'disetujui_admin', 'approved', 'rejected', 'ditolak'],
     ];
+
+    public function resolveExternalReviewerProfile(User $user): ?SippmReviewerEksternal
+    {
+        return SippmReviewerEksternal::query()
+            ->where('user_id', $user->id)
+            ->where('is_active', true)
+            ->first();
+    }
+
+    public function isExternalOnlyReviewer(User $user): bool
+    {
+        if ($user->getSippmScopedProdiIds() === null) {
+            return false;
+        }
+
+        if ($user->hasRole('admin_sippm_prodi') || $user->hasRole('kaprodi') || $user->hasRole('wakil_prodi') || $user->hasRole('reviewer_sippm')) {
+            return false;
+        }
+
+        return $user->hasRole('reviewer_eksternal_sippm');
+    }
 
     /**
      * Cek apakah user memiliki wewenang Reviewer SIPPM lintas prodi (tanpa terikat mapping sippm_admin_prodi).
@@ -50,7 +73,11 @@ class ReviewerService
     public function getReviewerProposals(User $user, array $filters = []): array
     {
         $scopedProdiIds = $user->getSippmScopedProdiIds();
-        $isProdiScoped = $scopedProdiIds !== null && ! $this->isUnscopedReviewer($user);
+        $isExternalReviewer = $this->isExternalOnlyReviewer($user);
+        $externalProfile = $user->hasRole('reviewer_eksternal_sippm')
+            ? $this->resolveExternalReviewerProfile($user)
+            : null;
+        $isProdiScoped = $scopedProdiIds !== null && ! $this->isUnscopedReviewer($user) && ! $isExternalReviewer;
 
         $scopedProdis = collect();
         if ($isProdiScoped && $scopedProdiIds->isNotEmpty()) {
@@ -64,7 +91,13 @@ class ReviewerService
         $baseQuery = ProposalKegiatan::query()
             ->where('status', '!=', 'draft');
 
-        if ($isProdiScoped) {
+        if ($isExternalReviewer) {
+            if ($externalProfile) {
+                $baseQuery->where('reviewer_eksternal_id', $externalProfile->id);
+            } else {
+                $baseQuery->whereRaw('1 = 0');
+            }
+        } elseif ($isProdiScoped) {
             if ($scopedProdiIds->isEmpty()) {
                 $baseQuery->whereRaw('1 = 0');
             } else {
@@ -72,6 +105,14 @@ class ReviewerService
             }
         } elseif (! empty($filters['program_studi_id'])) {
             $baseQuery->where('program_studi_id', (int) $filters['program_studi_id']);
+        }
+
+        if (! empty($filters['kelompok_ilmu']) && in_array($filters['kelompok_ilmu'], ['sains', 'soshum'], true)) {
+            $baseQuery->where('kelompok_ilmu', $filters['kelompok_ilmu']);
+        }
+
+        if (! empty($filters['reviewer_eksternal_id'])) {
+            $baseQuery->where('reviewer_eksternal_id', (int) $filters['reviewer_eksternal_id']);
         }
 
         if (! empty($filters['jenis_kegiatan'])) {
@@ -106,24 +147,49 @@ class ReviewerService
             });
         }
 
-        $stageCounts = [
-            'tahap1' => (clone $baseQuery)->whereIn('status', self::STAGE_STATUS_MAP['tahap1'])->count(),
-            'tahap2' => (clone $baseQuery)->whereIn('status', self::STAGE_STATUS_MAP['tahap2'])->count(),
-            'tahap3' => (clone $baseQuery)->whereIn('status', self::STAGE_STATUS_MAP['tahap3'])->count(),
-            'revisi' => (clone $baseQuery)->whereIn('status', self::STAGE_STATUS_MAP['revisi'])->count(),
-        ];
+        if ($isExternalReviewer) {
+            $stageCounts = [
+                'tahap1' => 0,
+                'tahap2' => 0,
+                'tahap3' => (clone $baseQuery)->whereIn('status', self::STAGE_STATUS_MAP['tahap3'])->count(),
+                'revisi' => (clone $baseQuery)
+                    ->whereIn('status', self::STAGE_STATUS_MAP['revisi'])
+                    ->where('revisi_dari_stage', 'eksternal')
+                    ->count(),
+                'final' => (clone $baseQuery)->whereIn('status', self::STAGE_STATUS_MAP['final'])->count(),
+            ];
+        } else {
+            $stageCounts = [
+                'tahap1' => (clone $baseQuery)->whereIn('status', self::STAGE_STATUS_MAP['tahap1'])->count(),
+                'tahap2' => (clone $baseQuery)->whereIn('status', self::STAGE_STATUS_MAP['tahap2'])->count(),
+                'tahap3' => (clone $baseQuery)->whereIn('status', self::STAGE_STATUS_MAP['tahap3'])->count(),
+                'revisi' => (clone $baseQuery)->whereIn('status', self::STAGE_STATUS_MAP['revisi'])->count(),
+                'final' => (clone $baseQuery)->whereIn('status', self::STAGE_STATUS_MAP['final'])->count(),
+            ];
+        }
 
-        $stage = $filters['stage'] ?? 'tahap1';
+        $defaultStage = $isExternalReviewer ? 'tahap3' : 'tahap1';
+        $stage = $filters['stage'] ?? $defaultStage;
+        if ($isExternalReviewer && in_array($stage, ['tahap1', 'tahap2'], true)) {
+            $stage = 'tahap3';
+        }
+
         $dataQuery = (clone $baseQuery)->with([
             'skema',
             'periode',
             'ketuaPegawai.unitKerja',
             'programStudi.fakultas',
+            'reviewerEksternal.user:id,name,email',
             'penilaianRubrikDetails.rubrik',
         ]);
 
         if ($stage !== 'all' && isset(self::STAGE_STATUS_MAP[$stage])) {
             $dataQuery->whereIn('status', self::STAGE_STATUS_MAP[$stage]);
+            if ($isExternalReviewer && $stage === 'revisi') {
+                $dataQuery->where('revisi_dari_stage', 'eksternal');
+            }
+        } elseif ($isExternalReviewer) {
+            $dataQuery->whereIn('status', array_merge(self::STAGE_STATUS_MAP['tahap3'], self::STAGE_STATUS_MAP['final']));
         }
 
         $allowedSort = ['created_at', 'judul', 'anggaran_diajukan', 'status', 'jenis_kegiatan', 'id'];
@@ -142,10 +208,13 @@ class ReviewerService
             'stage_counts' => $stageCounts,
             'is_prodi_scoped' => $isProdiScoped,
             'scoped_prodis' => $scopedProdis,
+            'is_external_reviewer' => $isExternalReviewer,
+            'external_reviewer' => $externalProfile,
             'filters' => [
                 'stage' => $stage,
                 'search' => $filters['search'] ?? null,
                 'jenis_kegiatan' => $filters['jenis_kegiatan'] ?? null,
+                'kelompok_ilmu' => $filters['kelompok_ilmu'] ?? null,
                 'program_studi_id' => $filters['program_studi_id'] ?? null,
                 'sort_by' => $sortBy,
                 'sort_dir' => $sortDir,
@@ -154,24 +223,94 @@ class ReviewerService
     }
 
     /**
-     * Evaluasi proposal pada halaman Evaluasi Reviewer (tahap kaprodi / prodi atau admin LPPM)
-     * menggunakan rubrik indikator aktif dan mencatat audit log.
+     * Tugaskan (plotting) proposal ke Reviewer Eksternal tertentu (dibagi per kelompok ilmu Sains / Soshum).
+     */
+    public function assignExternalReviewer(
+        ProposalKegiatan $proposal,
+        int $reviewerEksternalId,
+        ?string $kelompokIlmu = null,
+        ?User $actor = null
+    ): ProposalKegiatan {
+        $reviewerEksternal = SippmReviewerEksternal::query()
+            ->where('id', $reviewerEksternalId)
+            ->where('is_active', true)
+            ->firstOrFail();
+
+        $resolvedKelompok = $kelompokIlmu ?: ($proposal->kelompok_ilmu ?: $reviewerEksternal->kelompok_ilmu);
+
+        if (
+            $resolvedKelompok
+            && $reviewerEksternal->kelompok_ilmu
+            && $resolvedKelompok !== $reviewerEksternal->kelompok_ilmu
+        ) {
+            abort(422, 'Kelompok ilmu proposal ('.strtoupper($resolvedKelompok).') tidak sesuai dengan kelompok ilmu Reviewer Eksternal ('.strtoupper($reviewerEksternal->kelompok_ilmu).').');
+        }
+
+        $oldValues = $proposal->only(['reviewer_eksternal_id', 'kelompok_ilmu', 'tgl_plot_eksternal']);
+
+        $proposal->update([
+            'reviewer_eksternal_id' => $reviewerEksternal->id,
+            'kelompok_ilmu' => $resolvedKelompok,
+            'tgl_plot_eksternal' => now(),
+        ]);
+
+        try {
+            AuditLogService::record(
+                module: 'SIPPM',
+                action: 'assign_external_reviewer',
+                tableName: 'sippm_proposal_kegiatan',
+                recordId: $proposal->id,
+                oldValues: $oldValues,
+                newValues: $proposal->getChanges(),
+                actorId: $actor?->id
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log plotting reviewer eksternal: '.$e->getMessage());
+        }
+
+        return $proposal->fresh(['skema', 'periode', 'ketuaPegawai.unitKerja', 'programStudi.fakultas', 'reviewerEksternal.user']);
+    }
+
+    /**
+     * Evaluasi proposal 3 tahap:
+     * - Tahap 1 (`kaprodi`): keselarasan roadmap dosen oleh Admin Prodi/Kaprodi -> `disetujui_kaprodi`
+     * - Tahap 2 (`admin`): kelengkapan administrasi & kesesuaian template oleh Admin LPPM -> `lolos_administrasi`
+     * - Tahap 3 (`eksternal`): substansi isi proposal oleh Reviewer Eksternal -> `lolos` + Form Penilaian PDF + Kontrak
      */
     public function evaluateProposal(User $user, ProposalKegiatan $proposal, array $data): array
     {
-        $scopedProdiIds = $user->getSippmScopedProdiIds();
-        if ($scopedProdiIds !== null && ! $this->isUnscopedReviewer($user)) {
-            if (! $proposal->program_studi_id || ! $scopedProdiIds->contains((int) $proposal->program_studi_id)) {
-                abort(403, 'Anda tidak memiliki izin mengevaluasi proposal di luar Program Studi binaan Anda.');
+        $isExternalReviewer = $this->isExternalOnlyReviewer($user);
+        $externalProfile = $user->hasRole('reviewer_eksternal_sippm')
+            ? $this->resolveExternalReviewerProfile($user)
+            : null;
+
+        $stage = in_array($data['stage'] ?? null, ['kaprodi', 'admin', 'eksternal'], true)
+            ? $data['stage']
+            : match (true) {
+                $proposal->status === 'lolos_administrasi' => 'eksternal',
+                $proposal->status === 'revisi' && $proposal->revisi_dari_stage === 'eksternal' => 'eksternal',
+                $proposal->status === 'disetujui_kaprodi' => 'admin',
+                default => 'kaprodi',
+            };
+
+        if ($isExternalReviewer) {
+            if ($stage !== 'eksternal') {
+                abort(403, 'Reviewer Eksternal hanya berwenang melakukan evaluasi Tahap 3 (isi proposal).');
+            }
+            if (! $externalProfile || (int) $proposal->reviewer_eksternal_id !== (int) $externalProfile->id) {
+                abort(403, 'Proposal ini tidak ditugaskan kepada Anda untuk evaluasi Tahap 3.');
+            }
+        } else {
+            $scopedProdiIds = $user->getSippmScopedProdiIds();
+            if ($scopedProdiIds !== null && ! $this->isUnscopedReviewer($user)) {
+                if (! $proposal->program_studi_id || ! $scopedProdiIds->contains((int) $proposal->program_studi_id)) {
+                    abort(403, 'Anda tidak memiliki izin mengevaluasi proposal di luar Program Studi binaan Anda.');
+                }
             }
         }
 
-        $stage = in_array($data['stage'] ?? null, ['kaprodi', 'admin'], true)
-            ? $data['stage']
-            : ($proposal->status === 'disetujui_kaprodi' ? 'admin' : 'kaprodi');
-
-        return DB::transaction(function () use ($user, $proposal, $data, $stage): array {
-            $oldValues = $proposal->only(['status', 'anggaran_disetujui']);
+        return DB::transaction(function () use ($user, $proposal, $data, $stage, $externalProfile): array {
+            $oldValues = $proposal->only(['status', 'revisi_dari_stage', 'kelompok_ilmu', 'reviewer_eksternal_id']);
             $reviewerPegawaiId = $user->pegawai?->id
                 ?? Pegawai::where('user_id', $user->id)->value('id');
 
@@ -188,31 +327,35 @@ class ReviewerService
             $totalWeight = 0.0;
             $weightedPassSum = 0.0;
 
-            foreach ($rubrikItems as $item) {
-                $score = (float) ($scoreMap[$item->id] ?? 0);
-                $weight = (float) $item->bobot;
-                $passMin = (float) $item->skor_minimal_default;
+            $shouldEvaluateRubrik = ! empty($scoreMap) || $stage !== 'admin';
+            if ($shouldEvaluateRubrik) {
+                foreach ($rubrikItems as $item) {
+                    $score = (float) ($scoreMap[$item->id] ?? 0);
+                    $weight = (float) $item->bobot;
+                    $passMin = (float) $item->skor_minimal_default;
 
-                $weightedSum += ($score * $weight);
-                $weightedPassSum += ($passMin * $weight);
-                $totalWeight += $weight;
+                    $weightedSum += ($score * $weight);
+                    $weightedPassSum += ($passMin * $weight);
+                    $totalWeight += $weight;
 
-                PenilaianRubrikDetail::updateOrCreate(
-                    [
-                        'proposal_id' => $proposal->id,
-                        'rubrik_id' => $item->id,
-                        'tipe_reviewer' => $stage,
-                    ],
-                    [
-                        'reviewer_pegawai_id' => $reviewerPegawaiId,
-                        'skor' => round($score, 2),
-                        'catatan' => $catatan,
-                    ]
-                );
+                    PenilaianRubrikDetail::updateOrCreate(
+                        [
+                            'proposal_id' => $proposal->id,
+                            'rubrik_id' => $item->id,
+                            'tipe_reviewer' => $stage,
+                        ],
+                        [
+                            'reviewer_pegawai_id' => $reviewerPegawaiId,
+                            'reviewer_user_id' => $user->id,
+                            'skor' => round($score, 2),
+                            'catatan' => $catatan,
+                        ]
+                    );
+                }
             }
 
             $weightedScore = $totalWeight > 0 ? round($weightedSum / $totalWeight, 2) : 0.0;
-            $passThreshold = $totalWeight > 0 ? round($weightedPassSum / $totalWeight, 2) : 80.0;
+            $passThreshold = $totalWeight > 0 ? round($weightedPassSum / $totalWeight, 2) : ($stage === 'eksternal' ? 4.0 : 80.0);
 
             $keputusan = $data['keputusan'] ?? null;
             if (in_array($keputusan, ['revisi', 'ditolak'], true)) {
@@ -220,24 +363,47 @@ class ReviewerService
             } elseif ($totalWeight > 0 && $weightedScore < $passThreshold) {
                 $nextStatus = 'revisi';
             } else {
-                $nextStatus = $stage === 'kaprodi' ? 'disetujui_kaprodi' : 'lolos';
+                $nextStatus = match ($stage) {
+                    'kaprodi' => 'disetujui_kaprodi',
+                    'admin' => 'lolos_administrasi',
+                    'eksternal' => 'lolos',
+                };
             }
 
-            $updateData = ['status' => $nextStatus];
-            $isLppmApproved = ($stage === 'admin') && in_array($nextStatus, ['lolos', 'disetujui_admin', 'approved'], true);
+            $updateData = [
+                'status' => $nextStatus,
+                'revisi_dari_stage' => $nextStatus === 'revisi' ? $stage : null,
+            ];
 
-            if ($nextStatus === 'lolos') {
-                $updateData['anggaran_disetujui'] = isset($data['anggaran_disetujui'])
-                    ? (float) $data['anggaran_disetujui']
-                    : ((float) $proposal->anggaran_disetujui > 0
-                        ? (float) $proposal->anggaran_disetujui
-                        : (float) $proposal->anggaran_diajukan);
+            if (! empty($data['kelompok_ilmu']) && in_array($data['kelompok_ilmu'], ['sains', 'soshum'], true)) {
+                $updateData['kelompok_ilmu'] = $data['kelompok_ilmu'];
             }
 
-            if ($isLppmApproved) {
+            if ($stage === 'admin' && ! empty($data['reviewer_eksternal_id'])) {
+                $ext = SippmReviewerEksternal::where('id', (int) $data['reviewer_eksternal_id'])
+                    ->where('is_active', true)
+                    ->firstOrFail();
+                $targetKelompok = $updateData['kelompok_ilmu'] ?? $proposal->kelompok_ilmu ?? $ext->kelompok_ilmu;
+                if ($targetKelompok !== $ext->kelompok_ilmu) {
+                    abort(422, 'Reviewer eksternal yang dipilih tidak sesuai dengan kelompok ilmu proposal.');
+                }
+                $updateData['kelompok_ilmu'] = $targetKelompok;
+                $updateData['reviewer_eksternal_id'] = $ext->id;
+                $updateData['tgl_plot_eksternal'] = now();
+            }
+
+            // Kelulusan akhir terjadi pada Tahap 3 (eksternal). Biaya disetujui di-default dari anggaran diajukan
+            // dan HANYA boleh diubah pada halaman Pengumuman Hibah sebelum dokumen pengumuman diterbitkan.
+            $isFinalApproved = ($stage === 'eksternal') && in_array($nextStatus, ['lolos', 'disetujui_admin', 'approved'], true);
+
+            if ($nextStatus === 'lolos' && (float) $proposal->anggaran_disetujui <= 0) {
+                $updateData['anggaran_disetujui'] = (float) $proposal->anggaran_diajukan;
+            }
+
+            if ($isFinalApproved) {
                 $penilaiNama = ! empty($data['penilai_nama'])
                     ? (string) $data['penilai_nama']
-                    : ($user->pegawai?->nama_lengkap ?: ($user->name ?: 'Penilai LPPM'));
+                    : ($externalProfile?->nama_lengkap ?: ($user->pegawai?->nama_lengkap ?: ($user->name ?: 'Reviewer Eksternal SIPPM')));
 
                 $updateData['penilai_lppm_user_id'] = $user->id;
                 $updateData['penilai_lppm_nama'] = $penilaiNama;
@@ -246,10 +412,9 @@ class ReviewerService
 
             $proposal->update($updateData);
 
-            // Tahap 1 (disetujui_kaprodi / Prodi) TIDAK menghasilkan file apapun.
-            // Tahap 2 (disetujui LPPM) menghasilkan file Formulir Penilaian Usulan (PDF)
-            // serta otomatis menerbitkan data & dokumen Surat Perjanjian Kontrak.
-            if ($isLppmApproved) {
+            // Tahap 1 (kaprodi) & Tahap 2 (admin) TIDAK menghasilkan Form Penilaian PDF atau Kontrak.
+            // Tahap 3 (eksternal) yang lolos langsung menghasilkan Form Penilaian Usulan (PDF) & KontrakKegiatan.
+            if ($isFinalApproved) {
                 $pdfBytes = $this->pdfService->generateFormPenilaianPdf($proposal->fresh(), $user);
                 $pdfPath = $this->files->storeContents($pdfBytes, 'sippm/form-penilaian', 'pdf', private: true);
                 $proposal->update(['file_form_penilaian_path' => $pdfPath]);
@@ -279,6 +444,7 @@ class ReviewerService
                 'periode',
                 'ketuaPegawai.unitKerja',
                 'programStudi.fakultas',
+                'reviewerEksternal.user:id,name,email',
                 'penilaianRubrikDetails.rubrik',
             ]);
 

@@ -14,7 +14,7 @@ class StoreRubrikIndikatorRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'tipe_reviewer' => 'required|in:kaprodi,admin',
+            'tipe_reviewer' => 'required|in:kaprodi,admin,eksternal',
             'nama_indikator' => 'required|string|max:255',
             'deskripsi' => 'nullable|string',
             'bobot' => 'required|numeric|min:0|max:100',

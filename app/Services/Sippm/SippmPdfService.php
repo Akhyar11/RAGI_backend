@@ -73,9 +73,18 @@ class SippmPdfService
         $details = PenilaianRubrikDetail::query()
             ->with('rubrik')
             ->where('proposal_id', $proposal->id)
-            ->where('tipe_reviewer', 'admin')
+            ->where('tipe_reviewer', 'eksternal')
             ->orderBy('rubrik_id')
             ->get();
+
+        if ($details->isEmpty()) {
+            $details = PenilaianRubrikDetail::query()
+                ->with('rubrik')
+                ->where('proposal_id', $proposal->id)
+                ->where('tipe_reviewer', 'admin')
+                ->orderBy('rubrik_id')
+                ->get();
+        }
 
         $rows = [];
         $totalBobot = 0.0;
@@ -101,10 +110,18 @@ class SippmPdfService
             }
         } else {
             $rubriks = RubrikIndikator::query()
-                ->where('tipe_reviewer', 'admin')
+                ->where('tipe_reviewer', 'eksternal')
                 ->where('is_active', true)
                 ->orderBy('id')
                 ->get();
+
+            if ($rubriks->isEmpty()) {
+                $rubriks = RubrikIndikator::query()
+                    ->where('tipe_reviewer', 'admin')
+                    ->where('is_active', true)
+                    ->orderBy('id')
+                    ->get();
+            }
 
             foreach ($rubriks as $rubrik) {
                 $bobot = (float) $rubrik->bobot;

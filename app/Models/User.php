@@ -141,6 +141,11 @@ class User extends Authenticatable
         return $this->hasMany(\App\Models\Sippm\SippmAdminProdi::class, 'user_id');
     }
 
+    public function sippmReviewerEksternal()
+    {
+        return $this->hasOne(\App\Models\Sippm\SippmReviewerEksternal::class, 'user_id');
+    }
+
     /**
      * Daftar ID Program Studi yang menjadi wewenang user di SIPPM.
      *

@@ -120,7 +120,7 @@ class SippmDashboardService
         $hkis = $hkiQuery->get();
 
         $lolosStatuses = ['lolos', 'berjalan', 'selesai', 'approved', 'contracted', 'completed', 'disetujui_admin'];
-        $reviewStatuses = ['diajukan', 'plot_reviewer', 'penilaian', 'revisi', 'disetujui_kaprodi', 'submitted', 'under_review', 'revision'];
+        $reviewStatuses = ['diajukan', 'plot_reviewer', 'penilaian', 'revisi', 'disetujui_kaprodi', 'lolos_administrasi', 'submitted', 'under_review', 'revision'];
 
         $totalAnggaranDisetujui = $proposals->sum(function ($p) {
             if ($p->kontrak && (float) $p->kontrak->dana_disetujui > 0) {
@@ -323,7 +323,7 @@ class SippmDashboardService
         $total = max(1, $proposals->count());
         $buckets = [
             ['key' => 'draft', 'label' => 'Draft / Persiapan', 'statuses' => ['draft'], 'color' => '#94a3b8'],
-            ['key' => 'proses_review', 'label' => 'Diajukan & Penilaian', 'statuses' => ['diajukan', 'submitted', 'plot_reviewer', 'penilaian', 'under_review', 'disetujui_kaprodi'], 'color' => '#3b82f6'],
+            ['key' => 'proses_review', 'label' => 'Diajukan & Penilaian', 'statuses' => ['diajukan', 'submitted', 'plot_reviewer', 'penilaian', 'under_review', 'disetujui_kaprodi', 'lolos_administrasi'], 'color' => '#3b82f6'],
             ['key' => 'revisi', 'label' => 'Perlu Revisi', 'statuses' => ['revisi', 'revision'], 'color' => '#f59e0b'],
             ['key' => 'lolos_berjalan', 'label' => 'Lolos & Berjalan', 'statuses' => ['lolos', 'approved', 'disetujui_admin', 'berjalan', 'contracted'], 'color' => '#10b981'],
             ['key' => 'selesai', 'label' => 'Selesai (Tuntas)', 'statuses' => ['selesai', 'completed'], 'color' => '#0d9488'],

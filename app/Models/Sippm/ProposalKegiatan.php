@@ -27,6 +27,7 @@ class ProposalKegiatan extends Model
         'judul',
         'abstrak',
         'rumpun_ilmu',
+        'kelompok_ilmu',
         'sdg_goals',
         'target_tkt',
         'anggaran_diajukan',
@@ -42,9 +43,12 @@ class ProposalKegiatan extends Model
         'file_proposal',
         'file_form_penilaian_path',
         'penilai_lppm_user_id',
+        'reviewer_eksternal_id',
+        'tgl_plot_eksternal',
         'penilai_lppm_nama',
         'tgl_penilaian_lppm',
         'status',
+        'revisi_dari_stage',
     ];
 
     protected $casts = [
@@ -55,6 +59,7 @@ class ProposalKegiatan extends Model
         'tgl_mulai' => 'date:Y-m-d',
         'tgl_selesai' => 'date:Y-m-d',
         'tgl_penilaian_lppm' => 'date:Y-m-d',
+        'tgl_plot_eksternal' => 'datetime',
     ];
 
     protected $appends = ['ketua', 'dana_diusulkan', 'dana_disetujui', 'file_proposal_url', 'file_form_penilaian_url'];
@@ -140,6 +145,11 @@ class ProposalKegiatan extends Model
     public function reviewer()
     {
         return $this->hasMany(ReviewerKegiatan::class, 'proposal_id');
+    }
+
+    public function reviewerEksternal()
+    {
+        return $this->belongsTo(SippmReviewerEksternal::class, 'reviewer_eksternal_id');
     }
 
     public function penilaianRubrikDetails()
