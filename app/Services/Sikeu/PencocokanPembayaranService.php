@@ -14,8 +14,20 @@ use InvalidArgumentException;
 
 class PencocokanPembayaranService
 {
-    public function studentOptions(int $mahasiswaId): array
+    public function studentOptions(int $mahasiswaId, bool $isCalon = false): array
     {
+        $calonIds = $isCalon ? [$mahasiswaId] : [];
+        if (!$isCalon) {
+            try {
+                $calonIds = \App\Models\Spmb\PendaftaranCalonMhs::where('mahasiswa_id', $mahasiswaId)
+                    ->pluck('id')
+                    ->all();
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal memuat relasi calon mahasiswa pada opsi pencocokan pembayaran: ' . $e->getMessage());
+                $calonIds = [];
+            }
+        }
+
         $payments = Pembayaran::query()
             ->where('status', 'success')
             ->where(function ($query) {
@@ -23,7 +35,18 @@ class PencocokanPembayaranService
                     ->orWhere('channel_bayar', 'MIGRASI')
                     ->orWhere('kode_transaksi', 'like', 'C-%');
             })
-            ->whereHas('tagihan', fn ($query) => $query->where('mahasiswa_id', $mahasiswaId))
+            ->whereHas('tagihan', function ($query) use ($mahasiswaId, $calonIds, $isCalon) {
+                $query->where(function ($q) use ($mahasiswaId, $calonIds, $isCalon) {
+                    if ($isCalon) {
+                        $q->where('calon_mahasiswa_id', $mahasiswaId);
+                    } else {
+                        $q->where('mahasiswa_id', $mahasiswaId);
+                        if (!empty($calonIds)) {
+                            $q->orWhereIn('calon_mahasiswa_id', $calonIds);
+                        }
+                    }
+                });
+            })
             ->with([
                 'tagihan:id,mahasiswa_id,nomor_tagihan,total_tagihan,total_bayar,status',
                 'matchingRequests' => fn ($query) => $query->latest('id'),
@@ -53,7 +76,16 @@ class PencocokanPembayaranService
         })->values();
 
         $targetBills = TagihanMahasiswa::query()
-            ->where('mahasiswa_id', $mahasiswaId)
+            ->where(function ($query) use ($mahasiswaId, $calonIds, $isCalon) {
+                if ($isCalon) {
+                    $query->where('calon_mahasiswa_id', $mahasiswaId);
+                } else {
+                    $query->where('mahasiswa_id', $mahasiswaId);
+                    if (!empty($calonIds)) {
+                        $query->orWhereIn('calon_mahasiswa_id', $calonIds);
+                    }
+                }
+            })
             ->whereNotIn('status', ['batal'])
             ->with(['details.masterBiaya'])
             ->orderByDesc('id')

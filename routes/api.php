@@ -1487,6 +1487,8 @@ Route::prefix('v1')->group(function () {
             ->prefix('sikeu/payment-matches')
             ->group(function () {
                 Route::get('/', [App\Http\Controllers\API\Sikeu\PencocokanPembayaranController::class, 'index']);
+                Route::get('/student-options/{mahasiswaId}', [App\Http\Controllers\API\Sikeu\PencocokanPembayaranController::class, 'studentOptions'])->whereNumber('mahasiswaId');
+                Route::post('/direct', [App\Http\Controllers\API\Sikeu\PencocokanPembayaranController::class, 'directReconcile']);
                 Route::post('/batch-approve', [App\Http\Controllers\API\Sikeu\PencocokanPembayaranController::class, 'batchApprove']);
                 Route::post('/batch-reject', [App\Http\Controllers\API\Sikeu\PencocokanPembayaranController::class, 'batchReject']);
             });

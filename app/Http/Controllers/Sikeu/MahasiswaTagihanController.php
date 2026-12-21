@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Sikeu;
 
+use App\Models\Siakad\Mahasiswa;
+
 use App\Http\Controllers\Controller;
 use App\Models\Sikeu\TagihanMahasiswa;
 use App\Models\Sikeu\VirtualAccount;
@@ -1263,7 +1265,7 @@ class MahasiswaTagihanController extends Controller
         \Illuminate\Support\Facades\Gate::authorize('sikeu.tagihan.update');
 
         $perPage = min(100, max(1, $request->integer('per_page', 15)));
-        $query = Mahasiswa::with('programStudi:id,kode,nama');
+        $query = Mahasiswa::with('programStudi');
 
         if ($request->filled('search')) {
             $s = trim((string) $request->search);
@@ -1287,24 +1289,64 @@ class MahasiswaTagihanController extends Controller
 
         $data = $query->orderBy('angkatan', 'desc')->orderBy('nim')->paginate($perPage);
 
+        $items = collect($data->items())->map(fn (Mahasiswa $m) => [
+            'id' => $m->id,
+            'is_calon_mahasiswa' => false,
+            'nim' => $m->nim,
+            'no_pendaftaran' => null,
+            'nama_lengkap' => $m->nama_lengkap,
+            'angkatan' => $m->angkatan,
+            'program_studi' => $m->programStudi ? [
+                'id' => $m->programStudi->id,
+                'kode' => $m->programStudi->kode_prodi ?? $m->programStudi->kode ?? null,
+                'nama' => $m->programStudi->nama ?? $m->programStudi->nama_prodi ?? null,
+            ] : null,
+            'batas_semester_bayar' => $m->batas_semester_bayar,
+            'izinkan_bayar_mendatang' => (bool) ($m->izinkan_bayar_mendatang ?? false),
+            'program_khusus_id' => $m->program_khusus_id,
+            'is_nominal_hidden' => (bool) ($m->is_nominal_hidden ?? false),
+        ])->values();
+
+        if ($request->boolean('include_calon') && $request->filled('search')) {
+            $s = trim((string) $request->search);
+            try {
+                $calons = \App\Models\Spmb\PendaftaranCalonMhs::with('programStudi')
+                    ->where(function ($q) use ($s) {
+                        $q->where('no_pendaftaran', 'like', "%{$s}%")
+                          ->orWhere('nama_lengkap', 'like', "%{$s}%")
+                          ->orWhere('nik', 'like', "%{$s}%");
+                    })
+                    ->limit(10)
+                    ->get();
+
+                foreach ($calons as $c) {
+                    $items->push([
+                        'id' => $c->id,
+                        'is_calon_mahasiswa' => true,
+                        'nim' => $c->no_pendaftaran,
+                        'no_pendaftaran' => $c->no_pendaftaran,
+                        'nama_lengkap' => $c->nama_lengkap . ' (Calon Mhs)',
+                        'angkatan' => $c->angkatan ?? null,
+                        'program_studi' => $c->programStudi ? [
+                            'id' => $c->programStudi->id,
+                            'kode' => $c->programStudi->kode_prodi ?? $c->programStudi->kode ?? null,
+                            'nama' => $c->programStudi->nama ?? $c->programStudi->nama_prodi ?? null,
+                        ] : null,
+                        'batas_semester_bayar' => null,
+                        'izinkan_bayar_mendatang' => false,
+                        'program_khusus_id' => null,
+                        'is_nominal_hidden' => false,
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal memuat data calon mahasiswa pada akses pembayaran: ' . $e->getMessage());
+            }
+        }
+
         return response()->json([
             'status' => 'success',
             'message' => 'Data akses semester pembayaran mahasiswa berhasil dimuat',
-            'data' => collect($data->items())->map(fn (Mahasiswa $m) => [
-                'id' => $m->id,
-                'nim' => $m->nim,
-                'nama_lengkap' => $m->nama_lengkap,
-                'angkatan' => $m->angkatan,
-                'program_studi' => $m->programStudi ? [
-                    'id' => $m->programStudi->id,
-                    'kode' => $m->programStudi->kode,
-                    'nama' => $m->programStudi->nama,
-                ] : null,
-                'batas_semester_bayar' => $m->batas_semester_bayar,
-                'izinkan_bayar_mendatang' => (bool) ($m->izinkan_bayar_mendatang ?? false),
-                'program_khusus_id' => $m->program_khusus_id,
-                'is_nominal_hidden' => (bool) ($m->is_nominal_hidden ?? false),
-            ])->values(),
+            'data' => $items->values(),
             'meta' => [
                 'current_page' => $data->currentPage(),
                 'per_page' => $data->perPage(),

@@ -76,6 +76,78 @@ class PencocokanPembayaranController extends Controller
         return $this->batchResponse($results, 'Proses penolakan batch selesai.');
     }
 
+    public function studentOptions(Request $request, int $mahasiswaId): JsonResponse
+    {
+        Gate::authorize('sikeu.pembayaran.reconcile');
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Opsi tagihan dan pembayaran mahasiswa berhasil dimuat.',
+            'data' => $this->pencocokanService->studentOptions($mahasiswaId, $request->boolean('is_calon')),
+        ]);
+    }
+
+    public function directReconcile(Request $request): JsonResponse
+    {
+        Gate::authorize('sikeu.pembayaran.reconcile');
+
+        $validated = $request->validate([
+            'is_calon' => ['sometimes', 'boolean'],
+            'mahasiswa_id' => ['required', 'integer', Rule::when(
+                !$request->boolean('is_calon'),
+                ['exists:siakad_mahasiswa,id'],
+                ['exists:spmb_pendaftaran_calon_mhs,id'],
+            )],
+            'tagihan_id' => ['required', 'integer', 'exists:sikeu_tagihan_mahasiswa,id'],
+            'pembayaran_id' => ['nullable', 'integer', 'required_without:pembayaran_ids', 'exists:sikeu_pembayaran,id'],
+            'pembayaran_ids' => ['nullable', 'array', 'min:1', 'max:50', 'required_without:pembayaran_id'],
+            'pembayaran_ids.*' => ['integer', 'distinct', 'exists:sikeu_pembayaran,id'],
+            'catatan_keputusan' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $adminId = $request->user()->id;
+        $record = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $adminId) {
+            $submitted = $this->pencocokanService->submit(
+                (int) $validated['mahasiswa_id'],
+                $adminId,
+                [
+                    'tagihan_id' => (int) $validated['tagihan_id'],
+                    'pembayaran_id' => $validated['pembayaran_id'] ?? null,
+                    'pembayaran_ids' => $validated['pembayaran_ids'] ?? null,
+                    'catatan_mahasiswa' => $validated['catatan_keputusan'] ?? 'Koreksi langsung oleh Admin Keuangan',
+                ],
+            );
+
+            return $this->pencocokanService->approve(
+                $submitted->id,
+                $adminId,
+                $validated['catatan_keputusan'] ?? 'Disetujui langsung oleh Admin Keuangan',
+            );
+        });
+
+        try {
+            \App\Services\AuditLogService::record(
+                action: 'sikeu.pembayaran.direct_reconcile',
+                module: 'sikeu',
+                tableName: $record->getTable(),
+                recordId: $record->id,
+                oldValues: null,
+                newValues: ['status' => $record->status, 'tagihan_id' => $validated['tagihan_id']],
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit koreksi pencocokan pembayaran: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Koreksi pencocokan pembayaran berhasil diterapkan langsung.',
+            'data' => [
+                'id' => $record->id,
+                'status' => $record->status,
+            ],
+        ], 201);
+    }
+
     private function batchResponse(array $results, string $message): JsonResponse
     {
         return response()->json([
