@@ -29,7 +29,9 @@
 | POST | `/api/sippm/luaran/sister/sync` | Menarik data Publikasi atau HKI & Paten dari SISTER WS 1.0 + resolusi otomatis index SINTA/Scopus/WoS (`mode=all` khusus Admin LPPM) | ✅ Bearer (`sippm.luaran.create`) |
 | GET | `/api/sippm/luaran/sister/progress/{progressId}` | Memantau progres sinkronisasi batch SISTER milik peminta | ✅ Bearer (`sippm.luaran.create`) |
 | POST | `/api/sippm/luaran/publikasi/{id}/verify` | Memvalidasi dan memverifikasi kelayakan luaran publikasi oleh LPPM | ✅ Admin LPPM |
+| POST | `/api/sippm/luaran/publikasi/bulk-verify` | Memvalidasi atau menolak beberapa luaran publikasi sekaligus (verifikasi massal LPPM) | ✅ Admin LPPM (`sippm.luaran.verify`) |
 | POST | `/api/sippm/luaran/hki/{id}/verify` | Memvalidasi dan memverifikasi sertifikat HKI/paten oleh LPPM | ✅ Admin LPPM |
+| POST | `/api/sippm/luaran/hki/bulk-verify` | Memvalidasi atau menolak beberapa sertifikat HKI/paten/buku sekaligus (verifikasi massal LPPM) | ✅ Admin LPPM (`sippm.luaran.verify`) |
 
 ---
 
@@ -1269,3 +1271,42 @@
 ### Response Error
 
 * **401 Unauthorized**, **403 Forbidden**, **404 Not Found**, **422 Unprocessable Entity**
+
+---
+
+## 20. POST /api/sippm/luaran/publikasi/bulk-verify & /hki/bulk-verify
+
+> Menyetujui (`verified`) atau menolak (`rejected`) verifikasi banyak data luaran Publikasi Ilmiah atau HKI & Paten sekaligus dalam satu transaksi.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ (`sippm.luaran.verify`) |
+| `Accept` | `application/json` | ✅ |
+
+### Request Body
+
+| Field | Type | Required | Validasi | Deskripsi |
+|---|---|---|---|---|
+| `ids` | integer[] | ✅ | `required|array|min:1|max:200` | Daftar ID publikasi atau HKI/buku yang akan diverifikasi massal |
+| `status` | string | ❌ | `in:verified,rejected` | Default `verified` |
+| `catatan_verifikasi` | string | ❌ | `nullable|string|max:1000` | Catatan verifikasi / alasan penolakan LPPM |
+
+### Response Sukses (200 OK)
+
+```json
+{
+  "status": "success",
+  "message": "3 publikasi ilmiah berhasil disetujui dan terverifikasi oleh LPPM.",
+  "data": {
+    "updated_count": 3,
+    "status_verifikasi": "verified",
+    "items": []
+  }
+}
+```
+
+### Response Error
+
+* **401 Unauthorized**, **403 Forbidden**, **422 Unprocessable Entity**

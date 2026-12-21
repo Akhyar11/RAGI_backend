@@ -8,6 +8,7 @@ use App\Services\AuditLogService;
 use App\Services\Storage\FileStorageService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class LuaranService
@@ -320,6 +321,107 @@ class LuaranService
         );
 
         return $hkiDanBuku->fresh($this->detailRelations());
+    }
+
+    /**
+     * Bulk verify or reject publication outputs (LPPM Admin).
+     *
+     * @param  array<int, int|string>  $ids
+     * @return array{updated_count: int, status_verifikasi: string, items: \Illuminate\Database\Eloquent\Collection<int, PublikasiIlmiah>}
+     */
+    public function bulkVerifyPublikasi(
+        array $ids,
+        string $status = 'verified',
+        ?string $catatan = null,
+        ?int $verifierId = null
+    ): array {
+        return $this->performBulkVerify(
+            PublikasiIlmiah::class,
+            $ids,
+            $status,
+            $catatan,
+            $verifierId,
+            'publikasi ilmiah'
+        );
+    }
+
+    /**
+     * Bulk verify or reject HKI or Book outputs (LPPM Admin).
+     *
+     * @param  array<int, int|string>  $ids
+     * @return array{updated_count: int, status_verifikasi: string, items: \Illuminate\Database\Eloquent\Collection<int, HkiDanBuku>}
+     */
+    public function bulkVerifyHkiDanBuku(
+        array $ids,
+        string $status = 'verified',
+        ?string $catatan = null,
+        ?int $verifierId = null
+    ): array {
+        return $this->performBulkVerify(
+            HkiDanBuku::class,
+            $ids,
+            $status,
+            $catatan,
+            $verifierId,
+            'HKI / Buku'
+        );
+    }
+
+    /**
+     * Eksekusi verifikasi/penolakan massal secara transaksional dengan pencatatan audit log per item.
+     *
+     * @template TModel of Model
+     *
+     * @param  class-string<TModel>  $modelClass
+     * @param  array<int, int|string>  $ids
+     * @return array{updated_count: int, status_verifikasi: string, items: \Illuminate\Database\Eloquent\Collection<int, TModel>}
+     */
+    private function performBulkVerify(
+        string $modelClass,
+        array $ids,
+        string $status,
+        ?string $catatan,
+        ?int $verifierId,
+        string $itemLabel
+    ): array {
+        $normalizedStatus = $status === 'rejected' ? 'rejected' : 'verified';
+        $normalizedNote = $catatan !== null && trim($catatan) !== '' ? trim($catatan) : null;
+        $uniqueIds = array_values(array_unique(array_filter(array_map('intval', $ids), fn (int $id) => $id > 0)));
+
+        $items = DB::transaction(function () use ($modelClass, $uniqueIds, $normalizedStatus, $normalizedNote, $verifierId, $itemLabel) {
+            $records = $modelClass::query()
+                ->whereIn('id', $uniqueIds)
+                ->with($this->detailRelations())
+                ->get();
+
+            $now = now();
+            foreach ($records as $record) {
+                $oldValues = $record->getOriginal();
+                $record->update([
+                    'status_verifikasi' => $normalizedStatus,
+                    'is_verified_lppm' => $normalizedStatus === 'verified',
+                    'catatan_verifikasi' => $normalizedNote,
+                    'verified_by' => $verifierId,
+                    'verified_at' => $now,
+                ]);
+
+                $this->recordAudit(
+                    $normalizedStatus === 'verified' ? 'verify' : 'reject',
+                    $record,
+                    $oldValues,
+                    ($normalizedStatus === 'verified' ? 'Menyetujui massal ' : 'Menolak massal ') . "{$itemLabel} ID: {$record->getKey()}",
+                    $record->getChanges()
+                );
+            }
+
+            return $records->fresh($this->detailRelations());
+        });
+
+        return [
+            'updated_count' => $items->count(),
+            'status_verifikasi' => $normalizedStatus,
+            'items' => $items,
+        ];
     }
 
     /**

@@ -219,6 +219,9 @@ class SippmDashboardService
         if ($this->proposalService->isProdiReviewerAdmin($user)) {
             return 'prodi';
         }
+        if ($user->hasRole('reviewer_sippm')) {
+            return 'reviewer';
+        }
         return 'personal';
     }
 
@@ -226,6 +229,16 @@ class SippmDashboardService
     {
         if ($scope === 'global') {
             return $query;
+        }
+
+        if ($scope === 'reviewer') {
+            return $query->where(function (Builder $q) use ($pegawaiId) {
+                $q->where('status', '!=', 'draft');
+                if ($pegawaiId) {
+                    $q->orWhere('ketua_pegawai_id', $pegawaiId)
+                      ->orWhereHas('anggota', fn (Builder $aq) => $aq->where('pegawai_id', $pegawaiId));
+                }
+            });
         }
 
         if ($scope === 'prodi') {
@@ -255,7 +268,7 @@ class SippmDashboardService
 
     private function scopePublikasiQuery(Builder $query, string $scope, ?int $pegawaiId, ?Collection $scopedProdis): Builder
     {
-        if ($scope === 'global') {
+        if ($scope === 'global' || $scope === 'reviewer') {
             return $query;
         }
 
@@ -264,7 +277,7 @@ class SippmDashboardService
             return $query->where(function (Builder $q) use ($prodiIds, $pegawaiId) {
                 if (! empty($prodiIds)) {
                     $q->whereHas('proposal', fn (Builder $pq) => $pq->whereIn('program_studi_id', $prodiIds))
-                      ->orWhereHas('pegawai', fn (Builder $dq) => $dq->whereIn('program_studi_id', $prodiIds));
+                      ->orWhereHas('pegawai.dosen', fn (Builder $dq) => $dq->whereIn('program_studi_id', $prodiIds));
                 }
                 if ($pegawaiId) {
                     $q->orWhere('pegawai_id', $pegawaiId);
@@ -281,7 +294,7 @@ class SippmDashboardService
 
     private function scopeHkiQuery(Builder $query, string $scope, ?int $pegawaiId, ?Collection $scopedProdis): Builder
     {
-        if ($scope === 'global') {
+        if ($scope === 'global' || $scope === 'reviewer') {
             return $query;
         }
 
@@ -290,7 +303,7 @@ class SippmDashboardService
             return $query->where(function (Builder $q) use ($prodiIds, $pegawaiId) {
                 if (! empty($prodiIds)) {
                     $q->whereHas('proposal', fn (Builder $pq) => $pq->whereIn('program_studi_id', $prodiIds))
-                      ->orWhereHas('pegawai', fn (Builder $dq) => $dq->whereIn('program_studi_id', $prodiIds));
+                      ->orWhereHas('pegawai.dosen', fn (Builder $dq) => $dq->whereIn('program_studi_id', $prodiIds));
                 }
                 if ($pegawaiId) {
                     $q->orWhere('pegawai_id', $pegawaiId);

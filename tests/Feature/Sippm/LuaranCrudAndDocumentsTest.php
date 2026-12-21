@@ -360,4 +360,207 @@ class LuaranCrudAndDocumentsTest extends TestCase
             ->assertJsonPath('data.status_verifikasi', 'verified')
             ->assertJsonPath('data.is_verified_lppm', true);
     }
+
+    public function test_bulk_verify_publikasi_and_hki_works_for_lppm_admin_and_rejects_unauthorized(): void
+    {
+        $pubA = PublikasiIlmiah::create([
+            'pegawai_id' => $this->ownerPegawai->id,
+            'proposal_id' => $this->ownerProposal->id,
+            'judul_artikel' => 'Artikel Massal Pertama',
+            'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
+            'nama_jurnal_prosiding' => 'Jurnal A',
+            'indexing' => 'sinta_2',
+            'volume_issue_tahun' => 'Vol. 1 (2026)',
+            'status_verifikasi' => 'pending',
+            'is_verified_lppm' => false,
+        ]);
+        $pubB = PublikasiIlmiah::create([
+            'pegawai_id' => $this->otherPegawai->id,
+            'judul_artikel' => 'Artikel Massal Kedua',
+            'jenis_publikasi' => 'prosiding_internasional',
+            'nama_jurnal_prosiding' => 'Prosiding B',
+            'indexing' => 'scopus_q3',
+            'volume_issue_tahun' => '2026',
+            'status_verifikasi' => 'pending',
+            'is_verified_lppm' => false,
+        ]);
+
+        $hkiA = HkiDanBuku::create([
+            'pegawai_id' => $this->ownerPegawai->id,
+            'proposal_id' => $this->ownerProposal->id,
+            'jenis_luaran' => 'hak_cipta',
+            'judul' => 'HKI Massal Pertama',
+            'nomor_pencatatan_isbn' => 'EC0020261001',
+            'penerbit_lembaga' => 'DJKI',
+            'tgl_terbit_catat' => '2026-06-01',
+            'status_verifikasi' => 'pending',
+            'is_verified_lppm' => false,
+        ]);
+        $hkiB = HkiDanBuku::create([
+            'pegawai_id' => $this->otherPegawai->id,
+            'jenis_luaran' => 'buku_ajar',
+            'judul' => 'Buku Ajar Massal Kedua',
+            'nomor_pencatatan_isbn' => '978-602-0000-01-1',
+            'penerbit_lembaga' => 'Penerbit Kampus',
+            'tgl_terbit_catat' => '2026-06-15',
+            'status_verifikasi' => 'pending',
+            'is_verified_lppm' => false,
+        ]);
+
+        // Dosen tidak memiliki izin bulk verify
+        $this->actingAs($this->ownerUser, 'api')
+            ->postJson('/api/sippm/luaran/publikasi/bulk-verify', [
+                'ids' => [$pubA->id, $pubB->id],
+                'status' => 'verified',
+            ])
+            ->assertStatus(403);
+
+        $this->actingAs($this->ownerUser, 'api')
+            ->postJson('/api/sippm/luaran/hki/bulk-verify', [
+                'ids' => [$hkiA->id, $hkiB->id],
+                'status' => 'verified',
+            ])
+            ->assertStatus(403);
+
+        // Validasi 422 jika ids kosong
+        $this->actingAs($this->adminLppm, 'api')
+            ->postJson('/api/sippm/luaran/publikasi/bulk-verify', [
+                'ids' => [],
+                'status' => 'verified',
+            ])
+            ->assertStatus(422);
+
+        // Admin LPPM menyetujui massal publikasi
+        $this->actingAs($this->adminLppm, 'api')
+            ->postJson('/api/sippm/luaran/publikasi/bulk-verify', [
+                'ids' => [$pubA->id, $pubB->id],
+                'status' => 'verified',
+                'catatan_verifikasi' => 'Validasi batch SINTA & Scopus.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.updated_count', 2)
+            ->assertJsonPath('data.status_verifikasi', 'verified');
+
+        $this->assertDatabaseHas('sippm_publikasi_ilmiah', [
+            'id' => $pubA->id,
+            'status_verifikasi' => 'verified',
+            'is_verified_lppm' => true,
+            'verified_by' => $this->adminLppm->id,
+            'catatan_verifikasi' => 'Validasi batch SINTA & Scopus.',
+        ]);
+        $this->assertDatabaseHas('sippm_publikasi_ilmiah', [
+            'id' => $pubB->id,
+            'status_verifikasi' => 'verified',
+            'is_verified_lppm' => true,
+            'verified_by' => $this->adminLppm->id,
+        ]);
+
+        // Admin LPPM menolak massal HKI
+        $this->actingAs($this->adminLppm, 'api')
+            ->postJson('/api/sippm/luaran/hki/bulk-verify', [
+                'ids' => [$hkiA->id, $hkiB->id],
+                'status' => 'rejected',
+                'catatan_verifikasi' => 'Sertifikat HKI belum terlampir.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.updated_count', 2)
+            ->assertJsonPath('data.status_verifikasi', 'rejected');
+
+        $this->assertDatabaseHas('sippm_hki_dan_buku', [
+            'id' => $hkiA->id,
+            'status_verifikasi' => 'rejected',
+            'is_verified_lppm' => false,
+            'catatan_verifikasi' => 'Sertifikat HKI belum terlampir.',
+        ]);
+        $this->assertDatabaseHas('sippm_hki_dan_buku', [
+            'id' => $hkiB->id,
+            'status_verifikasi' => 'rejected',
+            'is_verified_lppm' => false,
+        ]);
+    }
+
+    public function test_reviewer_sippm_can_view_luaran_and_dashboard_read_only_without_modify_or_verify(): void
+    {
+        $readPerm = Permission::firstOrCreate(
+            ['slug' => 'sippm.luaran.read'],
+            ['name' => 'Lihat Portofolio Luaran', 'module' => 'sippm', 'action' => 'read']
+        );
+        $dashPerm = Permission::firstOrCreate(
+            ['slug' => 'sippm.dashboard.read'],
+            ['name' => 'Lihat Dashboard SIPPM', 'module' => 'sippm', 'action' => 'read']
+        );
+        $propPerm = Permission::firstOrCreate(
+            ['slug' => 'sippm.proposal.read'],
+            ['name' => 'Lihat Proposal Usulan', 'module' => 'sippm', 'action' => 'read']
+        );
+
+        $reviewerRole = Role::firstOrCreate(['slug' => 'reviewer_sippm'], ['name' => 'Reviewer SIPPM', 'is_active' => true]);
+        $reviewerRole->permissions()->syncWithoutDetaching([$readPerm->id, $dashPerm->id, $propPerm->id]);
+
+        $reviewerUser = User::factory()->create(['username' => 'reviewer_luaran_scope']);
+        $reviewerUser->roles()->syncWithoutDetaching([$reviewerRole->id]);
+
+        $this->ownerProposal->update(['status' => 'diajukan']);
+
+        $pub = PublikasiIlmiah::create([
+            'pegawai_id' => $this->ownerPegawai->id,
+            'proposal_id' => $this->ownerProposal->id,
+            'judul_artikel' => 'Artikel Reviewer Read Scope',
+            'jenis_publikasi' => 'jurnal_nasional_terakreditasi',
+            'nama_jurnal_prosiding' => 'Jurnal Scope',
+            'indexing' => 'sinta_2',
+            'volume_issue_tahun' => 'Vol. 2 (2026)',
+        ]);
+        $hki = HkiDanBuku::create([
+            'pegawai_id' => $this->ownerPegawai->id,
+            'proposal_id' => $this->ownerProposal->id,
+            'jenis_luaran' => 'hak_cipta',
+            'judul' => 'HKI Reviewer Read Scope',
+            'nomor_pencatatan_isbn' => 'EC0020262001',
+            'penerbit_lembaga' => 'DJKI',
+            'tgl_terbit_catat' => '2026-07-01',
+        ]);
+
+        // Reviewer dapat melihat list & detail publikasi/HKI serta dashboard reviewer
+        $this->actingAs($reviewerUser, 'api')
+            ->getJson('/api/sippm/luaran/publikasi')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $pub->id]);
+
+        $this->actingAs($reviewerUser, 'api')
+            ->getJson("/api/sippm/luaran/publikasi/{$pub->id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $pub->id);
+
+        $this->actingAs($reviewerUser, 'api')
+            ->getJson('/api/sippm/luaran/hki')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $hki->id]);
+
+        $this->actingAs($reviewerUser, 'api')
+            ->getJson("/api/sippm/luaran/hki/{$hki->id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $hki->id);
+
+        $this->actingAs($reviewerUser, 'api')
+            ->getJson('/api/sippm/luaran/proposal-options')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $this->ownerProposal->id]);
+
+        $this->actingAs($reviewerUser, 'api')
+            ->getJson('/api/sippm/dashboard/analytics')
+            ->assertOk()
+            ->assertJsonPath('data.scope', 'reviewer')
+            ->assertJsonPath('data.summary.total_publikasi', 1)
+            ->assertJsonPath('data.summary.total_hki_buku', 1);
+
+        // Reviewer tetap dilarang memodifikasi, menghapus, atau memverifikasi luaran milik orang lain
+        $this->actingAs($reviewerUser, 'api')
+            ->postJson('/api/sippm/luaran/publikasi/bulk-verify', ['ids' => [$pub->id]])
+            ->assertStatus(403);
+
+        $this->actingAs($reviewerUser, 'api')
+            ->deleteJson("/api/sippm/luaran/publikasi/{$pub->id}")
+            ->assertStatus(403);
+    }
 }

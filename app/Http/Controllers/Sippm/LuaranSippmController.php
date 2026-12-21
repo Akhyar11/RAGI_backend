@@ -592,12 +592,21 @@ class LuaranSippmController extends Controller
             ->orderByDesc('id');
 
         if ($user && ! $this->proposalService->isLppmAdmin($user)) {
+            $isReviewer = $this->isInstitutionReviewer($user);
             $ownPegawaiId = $this->proposalService->resolveUserPegawaiId($user);
             $scopedProdis = $this->proposalService->isProdiReviewerAdmin($user)
                 ? ($user->getSippmScopedProdiIds() ?? collect())
                 : collect();
 
-            if (! $ownPegawaiId && $scopedProdis->isEmpty()) {
+            if ($isReviewer) {
+                $query->where(function ($q) use ($ownPegawaiId) {
+                    $q->where('status', '!=', 'draft');
+                    if ($ownPegawaiId) {
+                        $q->orWhere('ketua_pegawai_id', $ownPegawaiId)
+                            ->orWhereHas('anggota', fn ($aq) => $aq->where('pegawai_id', $ownPegawaiId));
+                    }
+                });
+            } elseif (! $ownPegawaiId && $scopedProdis->isEmpty()) {
                 $query->whereRaw('1 = 0');
             } else {
                 $query->where(function ($q) use ($ownPegawaiId, $scopedProdis) {
@@ -748,6 +757,44 @@ class LuaranSippmController extends Controller
             'status' => 'success',
             'message' => $msg,
             'data' => $verified,
+        ]);
+    }
+
+    public function bulkVerifyPublikasi(Request $request): JsonResponse
+    {
+        return $this->handleBulkVerify($request, 'sippm_publikasi_ilmiah', 'publikasi ilmiah');
+    }
+
+    public function bulkVerifyHki(Request $request): JsonResponse
+    {
+        return $this->handleBulkVerify($request, 'sippm_hki_dan_buku', 'data HKI / Paten');
+    }
+
+    private function handleBulkVerify(Request $request, string $table, string $itemLabel): JsonResponse
+    {
+        Gate::authorize('sippm.luaran.verify');
+
+        $validated = $request->validate([
+            'ids' => 'required|array|min:1|max:200',
+            'ids.*' => "required|integer|distinct|exists:{$table},id",
+            'status' => 'nullable|in:verified,rejected',
+            'catatan_verifikasi' => 'nullable|string|max:1000',
+        ]);
+
+        $status = $validated['status'] ?? 'verified';
+        $catatan = $validated['catatan_verifikasi'] ?? null;
+        $verifierId = $request->user()?->id;
+
+        $result = $table === 'sippm_publikasi_ilmiah'
+            ? $this->luaranService->bulkVerifyPublikasi($validated['ids'], $status, $catatan, $verifierId)
+            : $this->luaranService->bulkVerifyHkiDanBuku($validated['ids'], $status, $catatan, $verifierId);
+
+        $actionLabel = $result['status_verifikasi'] === 'rejected' ? 'ditolak' : 'disetujui dan terverifikasi oleh LPPM';
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "{$result['updated_count']} {$itemLabel} berhasil {$actionLabel}.",
+            'data' => $result,
         ]);
     }
 
@@ -938,9 +985,14 @@ class LuaranSippmController extends Controller
         }
     }
 
+    private function isInstitutionReviewer(User $user): bool
+    {
+        return $user->hasRole('reviewer_sippm');
+    }
+
     private function applyLuaranUserScope(Builder $query, User $user): void
     {
-        if ($this->proposalService->isLppmAdmin($user)) {
+        if ($this->proposalService->isLppmAdmin($user) || $this->isInstitutionReviewer($user)) {
             return;
         }
 
@@ -999,7 +1051,7 @@ class LuaranSippmController extends Controller
             abort(403, 'Anda tidak memiliki hak akses untuk melihat data luaran ini.');
         }
 
-        if ($this->proposalService->isLppmAdmin($user)) {
+        if ($this->proposalService->isLppmAdmin($user) || $this->isInstitutionReviewer($user)) {
             return;
         }
 
