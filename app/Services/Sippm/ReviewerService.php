@@ -284,8 +284,9 @@ class ReviewerService
             ? $this->resolveExternalReviewerProfile($user)
             : null;
 
-        $stage = in_array($data['stage'] ?? null, ['kaprodi', 'admin', 'eksternal'], true)
-            ? $data['stage']
+        $rawStage = ($data['stage'] ?? null) === 'tahap1' ? 'kaprodi' : ($data['stage'] ?? null);
+        $stage = in_array($rawStage, ['kaprodi', 'admin', 'eksternal'], true)
+            ? $rawStage
             : match (true) {
                 $proposal->status === 'lolos_administrasi' => 'eksternal',
                 $proposal->status === 'revisi' && $proposal->revisi_dari_stage === 'eksternal' => 'eksternal',

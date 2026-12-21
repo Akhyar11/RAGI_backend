@@ -453,11 +453,21 @@
 ## 5. POST /api/sippm/reviewer/proposals/{proposalId}/evaluate
 
 > Menyimpan penilaian 3 tahap:
-> - `kaprodi` (Tahap 1 — Prodi / Roadmap): `diajukan` → `disetujui_kaprodi` (atau `revisi` / `ditolak`)
+> - `kaprodi` atau `tahap1` (Tahap 1 — Prodi / Roadmap; `tahap1` dinormalisasi menjadi `kaprodi`): `diajukan` → `disetujui_kaprodi` (atau `revisi` / `ditolak`)
 > - `admin` (Tahap 2 — Admin SIPPM / Kelengkapan & Template): `disetujui_kaprodi` → `lolos_administrasi` (belum generate Form Penilaian PDF/Kontrak, tanpa input `anggaran_disetujui`)
 > - `eksternal` (Tahap 3 — Reviewer Eksternal / Isi Proposal): `lolos_administrasi` → `lolos` (generate Form Penilaian PDF & auto-create `KontrakKegiatan`, tanpa input `anggaran_disetujui`). Jika `keputusan = "revisi"`, proposal ditandai `revisi_dari_stage = "eksternal"` dan saat dikirim ulang dosen langsung kembali ke Tahap 3 (`lolos_administrasi`).
 
 ### Request Body
+
+| Field | Type | Required | Deskripsi |
+|---|---|---|---|
+| `stage` | string | ❌ | Tahap evaluasi: `kaprodi`, `tahap1` (alias Tahap 1), `admin`, atau `eksternal` (otomatis terdeteksi dari status jika kosong) |
+| `scores` | object | ❌ | Peta `{ [rubrik_id]: skor }` (0–100) |
+| `keputusan` | string | ❌ | Override keputusan (`lanjut`, `revisi`, `ditolak`) |
+| `kelompok_ilmu` | string | ❌ | Konfirmasi kelompok ilmu pada Tahap 2 (`sains` / `soshum`) |
+| `reviewer_eksternal_id` | integer | ❌ | Plotting Reviewer Eksternal langsung pada Tahap 2 |
+| `catatan` | string | ❌ | Catatan / umpan balik reviewer (maks. 2000 karakter) |
+| `penilai_nama` | string | ❌ | Nama penilai pada PDF Form Penilaian Usulan |
 
 ```json
 {

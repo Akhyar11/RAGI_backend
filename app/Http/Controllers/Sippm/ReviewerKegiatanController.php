@@ -110,7 +110,7 @@ class ReviewerKegiatanController extends Controller
         }
 
         $validated = $request->validate([
-            'stage' => 'nullable|in:kaprodi,admin,eksternal',
+            'stage' => 'nullable|in:kaprodi,tahap1,admin,eksternal',
             'scores' => 'nullable|array',
             'scores.*' => 'numeric|min:0|max:100',
             'catatan' => 'nullable|string|max:2000',

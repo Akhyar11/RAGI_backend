@@ -11,10 +11,17 @@ class StoreRubrikIndikatorRequest extends FormRequest
         return (bool) $this->user()?->can('sippm.rubrik.create');
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->input('tipe_reviewer') === 'tahap1') {
+            $this->merge(['tipe_reviewer' => 'kaprodi']);
+        }
+    }
+
     public function rules(): array
     {
         return [
-            'tipe_reviewer' => 'required|in:kaprodi,admin,eksternal',
+            'tipe_reviewer' => 'required|in:kaprodi,tahap1,admin,eksternal',
             'nama_indikator' => 'required|string|max:255',
             'deskripsi' => 'nullable|string',
             'bobot' => 'required|numeric|min:0|max:100',
