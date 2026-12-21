@@ -19,12 +19,15 @@ class SimpegAnalitikSeeder extends Seeder
 
         // 2. Daftarkan Menu "Analitik Pegawai" di bawah MANAJEMEN KEPEGAWAIAN
         $parentMenu = Menu::where('module', 'simpeg')
-            ->where('name', 'MANAJEMEN KEPEGAWAIAN')
+            ->where(function ($q) {
+                $q->where('url', '#kepegawaian_simpeg')
+                    ->orWhere('name', 'MANAJEMEN KEPEGAWAIAN');
+            })
             ->first();
 
         $parentId = $parentMenu ? $parentMenu->id : null;
 
-        Menu::updateOrCreate(
+        $menu = Menu::updateOrCreate(
             [
                 'module' => 'simpeg',
                 'url' => '/simpeg/analitik',
@@ -34,9 +37,18 @@ class SimpegAnalitikSeeder extends Seeder
                 'name' => 'Analitik Pegawai',
                 'icon' => 'FaChartPie',
                 'permission_id' => $readPerm?->id,
-                'order_index' => 3,
+                'order_index' => 2,
                 'is_active' => true,
             ]
         );
+
+        // 3. Pastikan role pengelola SDM & admin tetap terhubung ke menu Analitik Pegawai
+        $roleIds = Role::whereIn('slug', ['superadmin', 'admin', 'admin_simpeg', 'operator_sdm'])
+            ->pluck('id')
+            ->all();
+
+        if (! empty($roleIds)) {
+            $menu->roles()->syncWithoutDetaching($roleIds);
+        }
     }
 }
