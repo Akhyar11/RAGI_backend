@@ -334,7 +334,8 @@ class PermissionSeeder extends Seeder
             ['name' => 'Kelola Master Klasifikasi Surat', 'slug' => 'arsip.master.manage', 'module' => 'arsip', 'action' => 'update', 'description' => 'Mengelola kode unit dan kode klasifikasi surat'],
             ['name' => 'Lihat Surat Masuk', 'slug' => 'arsip.surat_masuk.read', 'module' => 'arsip', 'action' => 'read', 'description' => 'Melihat daftar dan detail surat eksternal yang masuk ke kampus'],
             ['name' => 'Tambah Surat Masuk', 'slug' => 'arsip.surat_masuk.create', 'module' => 'arsip', 'action' => 'create', 'description' => 'Mencatat surat eksternal baru ke dalam agenda surat masuk'],
-            ['name' => 'Ubah & Disposisi Surat Masuk', 'slug' => 'arsip.surat_masuk.update', 'module' => 'arsip', 'action' => 'update', 'description' => 'Mengubah data surat masuk dan menunjuk pegawai penerima disposisi'],
+            ['name' => 'Ubah Surat Masuk', 'slug' => 'arsip.surat_masuk.update', 'module' => 'arsip', 'action' => 'update', 'description' => 'Mengubah metadata surat masuk arsip'],
+            ['name' => 'Disposisi Surat Masuk', 'slug' => 'arsip.surat_masuk.disposisi', 'module' => 'arsip', 'action' => 'update', 'description' => 'Menunjuk pegawai dan memberikan instruksi disposisi surat masuk (khusus Pimpinan)'],
             ['name' => 'Hapus Surat Masuk', 'slug' => 'arsip.surat_masuk.delete', 'module' => 'arsip', 'action' => 'delete', 'description' => 'Menghapus data surat masuk arsip'],
 
             // ── MODUL LMS (FORUM DISKUSI) ─────────────────────────
@@ -731,6 +732,9 @@ class PermissionSeeder extends Seeder
                 'sikeu.pengajuan.reject',
                 'sikeu.lpj.verify',
                 'sikeu.laporan.read',
+                'arsip.dashboard.read',
+                'arsip.surat_masuk.read',
+                'arsip.surat_masuk.disposisi',
             ];
             $perms = Permission::whereIn('slug', $pimpinanSlugs)->get();
             foreach ($perms as $p) {
@@ -850,7 +854,9 @@ class PermissionSeeder extends Seeder
             ]
         );
         if ($adminArsipRole) {
-            $arsipPerms = Permission::where('module', 'arsip')->get();
+            $arsipPerms = Permission::where('module', 'arsip')
+                ->where('slug', '!=', 'arsip.surat_masuk.disposisi')
+                ->get();
             foreach ($arsipPerms as $p) {
                 RolePermission::firstOrCreate(['role_id' => $adminArsipRole->id, 'permission_id' => $p->id]);
             }

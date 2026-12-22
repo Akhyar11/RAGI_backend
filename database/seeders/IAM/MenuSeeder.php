@@ -317,6 +317,16 @@ $menus = \App\Support\MenuCatalog::definitions();
                 ->pluck('id')
                 ->toArray();
             $pimpinanRole->menus()->syncWithoutDetaching($pimpinanSikeuMenuIds);
+
+            $pimpinanArsipMenuIds = Menu::where('module', 'arsip')
+                ->whereIn('url', [
+                    '/arsip',
+                    '#persuratan_arsip',
+                    '/arsip/surat-masuk',
+                ])
+                ->pluck('id')
+                ->toArray();
+            $pimpinanRole->menus()->syncWithoutDetaching($pimpinanArsipMenuIds);
         }
 
         // Admin Keuangan Akuntansi: jurnal, buku besar, COA, laporan, kas & pajak.

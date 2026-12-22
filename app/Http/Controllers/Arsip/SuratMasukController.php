@@ -22,6 +22,16 @@ class SuratMasukController extends Controller
         protected FileStorageService $fileStorage
     ) {}
 
+    private function canDisposisi($user): bool
+    {
+        return (bool) $user && (
+            $user->hasRole('pimpinan')
+            || $user->hasPermission('arsip.surat_masuk.disposisi')
+            || $user->isSuperAdmin()
+            || $user->hasRole('admin')
+        );
+    }
+
     /**
      * Daftar surat masuk eksternal dengan filter & pagination.
      */
@@ -87,8 +97,10 @@ class SuratMasukController extends Controller
             ! $user->hasPermission('arsip.surat_masuk.read')
             && ! $user->hasPermission('arsip.surat_masuk.create')
             && ! $user->hasPermission('arsip.surat_masuk.update')
+            && ! $user->hasPermission('arsip.surat_masuk.disposisi')
             && ! $user->hasPermission('arsip.nomor_surat.read')
             && ! $user->hasPermission('arsip.nomor_surat.create')
+            && ! $user->hasRole('pimpinan')
             && ! $user->isAdmin()
         )) {
             return response()->json([
@@ -154,7 +166,11 @@ class SuratMasukController extends Controller
             ? $request->file('file_surat')
             : null;
 
-        $created = $this->service->create($request->validated(), $user->id, $file);
+        $payload = $request->validated();
+        // Penunjukan pegawai disposisi hanya dilakukan oleh Pimpinan pada tahap disposisi terpisah.
+        unset($payload['disposisi_pegawai_id'], $payload['disposisi_catatan']);
+
+        $created = $this->service->create($payload, $user->id, $file);
 
         return response()->json([
             'status' => 'success',
@@ -209,7 +225,12 @@ class SuratMasukController extends Controller
             ? $request->file('file_surat')
             : null;
 
-        $updated = $this->service->update($id, $request->validated(), $user->id, $file);
+        $payload = $request->validated();
+        if (! $this->canDisposisi($user)) {
+            unset($payload['disposisi_pegawai_id'], $payload['disposisi_catatan']);
+        }
+
+        $updated = $this->service->update($id, $payload, $user->id, $file);
 
         return response()->json([
             'status' => 'success',
@@ -224,10 +245,10 @@ class SuratMasukController extends Controller
     public function disposisi(DisposisiSuratMasukRequest $request, int $id): JsonResponse
     {
         $user = $request->user();
-        if (! $user || (! $user->hasPermission('arsip.surat_masuk.update') && ! $user->isAdmin())) {
+        if (! $this->canDisposisi($user)) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Anda tidak memiliki hak akses untuk melakukan disposisi surat masuk.',
+                'message' => 'Hanya Pimpinan yang memiliki hak akses untuk melakukan disposisi surat masuk.',
             ], 403);
         }
 
@@ -248,7 +269,7 @@ class SuratMasukController extends Controller
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Disposisi surat masuk berhasil dikirim ke pegawai bersangkutan.',
+            'message' => 'Disposisi surat masuk berhasil ditetapkan dan dikirim ke Admin Arsip serta pegawai bersangkutan.',
             'data' => $updated,
         ]);
     }

@@ -17,6 +17,7 @@ class ArsipSuratMasukTest extends TestCase
     use RefreshDatabase;
 
     protected User $adminArsip;
+    protected User $pimpinan;
     protected User $dosenUser1;
     protected User $dosenUser2;
     protected Pegawai $pegawai1;
@@ -30,6 +31,7 @@ class ArsipSuratMasukTest extends TestCase
         $this->seed(\Database\Seeders\IAM\PermissionSeeder::class);
 
         $adminArsipRole = Role::where('slug', 'admin_arsip')->firstOrFail();
+        $pimpinanRole = Role::where('slug', 'pimpinan')->firstOrFail();
         $dosenRole = Role::where('slug', 'dosen')->firstOrFail();
 
         // Pastikan permission simpeg.nomor_surat.read terpasang ke dosen (seperti migration 2026_10_13_150700)
@@ -44,6 +46,13 @@ class ArsipSuratMasukTest extends TestCase
             'username' => 'admin_arsip_sm',
         ]);
         $this->adminArsip->roles()->attach($adminArsipRole);
+
+        $this->pimpinan = User::factory()->create([
+            'name' => 'Direktur Kampus',
+            'email' => 'direktur.sm@test.com',
+            'username' => 'direktur_sm',
+        ]);
+        $this->pimpinan->roles()->attach($pimpinanRole);
 
         $this->dosenUser1 = User::factory()->create([
             'name' => 'Dr. Andi Dosen',
@@ -119,22 +128,51 @@ class ArsipSuratMasukTest extends TestCase
         ]);
     }
 
-    public function test_admin_arsip_can_assign_disposisi_and_pegawai_sees_it_on_simpeg_tab(): void
+    public function test_admin_arsip_cannot_disposisi_and_pimpinan_disposisi_notifies_admin_and_pegawai(): void
     {
-        $surat = SuratMasuk::create([
-            'nomor_agenda' => 'SM/ARSIP/2026/0001',
-            'nomor_surat_asal' => '456/KEMENDIKBUD/2026',
-            'asal_surat' => 'Kemendikbudristek',
-            'tanggal_surat' => '2026-12-08',
-            'tanggal_terima' => '2026-12-09',
-            'perihal' => 'Penugasan Asesor BKD',
-            'sifat_surat' => 'segera',
-            'status_disposisi' => 'belum_disposisi',
-            'created_by' => $this->adminArsip->id,
+        $createResponse = $this->actingAs($this->adminArsip, 'api')
+            ->postJson('/api/arsip/surat-masuk', [
+                'nomor_surat_asal' => '456/KEMENDIKBUD/2026',
+                'asal_surat' => 'Kemendikbudristek',
+                'tanggal_surat' => '2026-12-08',
+                'tanggal_terima' => '2026-12-09',
+                'perihal' => 'Penugasan Asesor BKD',
+                'sifat_surat' => 'segera',
+                // Sekalipun dikirim manual via API, admin_arsip tidak bisa langsung menetapkan disposisi
+                'disposisi_pegawai_id' => $this->pegawai1->id,
+                'disposisi_catatan' => 'Bypass test',
+            ]);
+
+        $createResponse->assertStatus(201)
+            ->assertJsonPath('data.status_disposisi', 'belum_disposisi')
+            ->assertJsonPath('data.disposisi_pegawai_id', null);
+
+        $suratId = (int) $createResponse->json('data.id');
+        $surat = SuratMasuk::findOrFail($suratId);
+
+        // Pimpinan menerima notifikasi bahwa ada surat masuk menunggu disposisi
+        $this->assertDatabaseHas('core_notifications', [
+            'user_id' => $this->pimpinan->id,
+            'type' => 'surat_masuk_menunggu_disposisi',
+            'entity_type' => 'surat_masuk',
+            'entity_id' => $surat->id,
         ]);
 
-        // 1. Admin Arsip menunjuk pegawai 1 untuk disposisi
-        $disposisiResponse = $this->actingAs($this->adminArsip, 'api')
+        // Admin Arsip ditolak (403) jika mencoba memanggil endpoint disposisi langsung
+        $this->actingAs($this->adminArsip, 'api')
+            ->postJson("/api/arsip/surat-masuk/{$surat->id}/disposisi", [
+                'disposisi_pegawai_id' => $this->pegawai1->id,
+                'disposisi_catatan' => 'Tidak boleh dari admin arsip',
+            ])
+            ->assertStatus(403);
+
+        // 1. Pimpinan mengambil daftar pegawai & menunjuk pegawai 1 untuk disposisi
+        $this->actingAs($this->pimpinan, 'api')
+            ->getJson('/api/arsip/surat-masuk/pegawai-options?search=Andi')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'data');
+
+        $disposisiResponse = $this->actingAs($this->pimpinan, 'api')
             ->postJson("/api/arsip/surat-masuk/{$surat->id}/disposisi", [
                 'disposisi_pegawai_id' => $this->pegawai1->id,
                 'disposisi_catatan' => 'Mohon segera ditindaklanjuti sesuai jadwal terlampir.',
@@ -142,7 +180,22 @@ class ArsipSuratMasukTest extends TestCase
 
         $disposisiResponse->assertStatus(200)
             ->assertJsonPath('data.disposisi_pegawai_id', $this->pegawai1->id)
+            ->assertJsonPath('data.disposisi_by.id', $this->pimpinan->id)
             ->assertJsonPath('data.status_disposisi', 'didisposisikan');
+
+        // Notifikasi kembali ke Admin Arsip dan ke Pegawai yang ditunjuk
+        $this->assertDatabaseHas('core_notifications', [
+            'user_id' => $this->adminArsip->id,
+            'type' => 'disposisi_surat_masuk_selesai',
+            'entity_type' => 'surat_masuk',
+            'entity_id' => $surat->id,
+        ]);
+        $this->assertDatabaseHas('core_notifications', [
+            'user_id' => $this->dosenUser1->id,
+            'type' => 'disposisi_surat_masuk',
+            'entity_type' => 'surat_masuk',
+            'entity_id' => $surat->id,
+        ]);
 
         // 2. Pegawai 1 melihat disposisi di halaman SIMPEG Penomoran Surat (tab Surat Masuk)
         $pegawai1List = $this->actingAs($this->dosenUser1, 'api')
@@ -219,7 +272,8 @@ class ArsipSuratMasukTest extends TestCase
             ])
             ->assertStatus(200)
             ->assertJsonPath('data.perihal', 'Perihal Revisi Undangan')
-            ->assertJsonPath('data.status_disposisi', 'didisposisikan');
+            ->assertJsonPath('data.status_disposisi', 'belum_disposisi')
+            ->assertJsonPath('data.disposisi_pegawai_id', null);
 
         $this->actingAs($this->adminArsip, 'api')
             ->deleteJson("/api/arsip/surat-masuk/{$surat->id}")

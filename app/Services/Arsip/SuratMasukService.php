@@ -4,6 +4,7 @@ namespace App\Services\Arsip;
 
 use App\Models\Arsip\SuratMasuk;
 use App\Models\Module;
+use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\Notification\MobilePushService;
 use App\Services\Notifications\SystemNotificationService;
@@ -179,6 +180,9 @@ class SuratMasukService
 
             if ($hasDisposisi) {
                 $this->scheduleDisposisiNotification($surat->id);
+                $this->scheduleDisposisiCompletedToAdminArsip($surat->id);
+            } else {
+                $this->schedulePendingDisposisiToPimpinan($surat->id);
             }
 
             return $surat->load([
@@ -283,6 +287,7 @@ class SuratMasukService
 
             if ($pegawaiAssignedOrChanged) {
                 $this->scheduleDisposisiNotification($surat->id);
+                $this->scheduleDisposisiCompletedToAdminArsip($surat->id);
             }
 
             return $surat->load([
@@ -337,6 +342,7 @@ class SuratMasukService
 
             $this->recordAudit('disposisi_surat_masuk', $surat->id, $oldValues, $newValues);
             $this->scheduleDisposisiNotification($surat->id);
+            $this->scheduleDisposisiCompletedToAdminArsip($surat->id);
 
             return $surat->load([
                 'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
@@ -405,6 +411,111 @@ class SuratMasukService
             $surat->delete();
 
             $this->recordAudit('delete_surat_masuk', $id, $oldValues, ['deleted_by' => $actorId]);
+        });
+    }
+
+    private function schedulePendingDisposisiToPimpinan(int $suratId): void
+    {
+        DB::afterCommit(function () use ($suratId): void {
+            try {
+                $surat = SuratMasuk::with('pembuat')->find($suratId);
+                if (! $surat) {
+                    return;
+                }
+
+                $pimpinanUsers = User::query()
+                    ->where('is_active', true)
+                    ->whereHas('roles', fn ($q) => $q->where('slug', 'pimpinan'))
+                    ->get();
+
+                if ($pimpinanUsers->isEmpty()) {
+                    return;
+                }
+
+                $moduleId = Module::query()->where('code', 'arsip')->value('id');
+                $priority = in_array($surat->sifat_surat, [SuratMasuk::SIFAT_PENTING, SuratMasuk::SIFAT_SEGERA, SuratMasuk::SIFAT_RAHASIA], true)
+                    ? 'high'
+                    : 'normal';
+
+                $penginput = $surat->pembuat?->name ?: 'Admin Arsip';
+                $title = "Surat Masuk Menunggu Disposisi: {$surat->perihal}";
+                $message = "Surat masuk baru No. {$surat->nomor_surat_asal} dari {$surat->asal_surat} (Agenda {$surat->nomor_agenda}) telah dicatat oleh {$penginput} dan menunggu disposisi Pimpinan.";
+
+                $notifService = app(SystemNotificationService::class);
+                foreach ($pimpinanUsers as $pimpinanUser) {
+                    $notifService->create($pimpinanUser, [
+                        'module_id' => $moduleId,
+                        'type' => 'surat_masuk_menunggu_disposisi',
+                        'title' => $title,
+                        'message' => $message,
+                        'url' => "/arsip/surat-masuk/{$surat->id}",
+                        'entity_type' => 'surat_masuk',
+                        'entity_id' => $surat->id,
+                        'priority' => $priority,
+                        'dedup_key' => "sm_pending_disposisi_{$surat->id}_{$pimpinanUser->id}",
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Gagal mengirim notifikasi surat masuk ke pimpinan: ' . $e->getMessage());
+            }
+        });
+    }
+
+    private function scheduleDisposisiCompletedToAdminArsip(int $suratId): void
+    {
+        DB::afterCommit(function () use ($suratId): void {
+            try {
+                $surat = SuratMasuk::with(['disposisiPegawai', 'disposisiBy', 'pembuat'])->find($suratId);
+                if (! $surat || ! $surat->disposisiPegawai) {
+                    return;
+                }
+
+                $adminArsipUsers = User::query()
+                    ->where('is_active', true)
+                    ->where(function ($q) use ($surat) {
+                        $q->whereHas('roles', fn ($rq) => $rq->where('slug', 'admin_arsip'));
+                        if ($surat->created_by) {
+                            $q->orWhere('id', $surat->created_by);
+                        }
+                    })
+                    ->get()
+                    ->unique('id');
+
+                if ($adminArsipUsers->isEmpty()) {
+                    return;
+                }
+
+                $moduleId = Module::query()->where('code', 'arsip')->value('id');
+                $priority = in_array($surat->sifat_surat, [SuratMasuk::SIFAT_PENTING, SuratMasuk::SIFAT_SEGERA, SuratMasuk::SIFAT_RAHASIA], true)
+                    ? 'high'
+                    : 'normal';
+
+                $pimpinanName = $surat->disposisiBy?->name ?: 'Pimpinan';
+                $pegawaiName = $surat->disposisiPegawai->nama_lengkap;
+                $title = "Disposisi Ditetapkan: {$surat->nomor_agenda}";
+                $message = "{$pimpinanName} telah mendisposisikan surat \"{$surat->perihal}\" kepada {$pegawaiName}." .
+                    (! empty($surat->disposisi_catatan) ? " Catatan: {$surat->disposisi_catatan}" : '');
+
+                $notifService = app(SystemNotificationService::class);
+                foreach ($adminArsipUsers as $adminUser) {
+                    if ((int) $adminUser->id === (int) $surat->disposisi_by) {
+                        continue;
+                    }
+                    $notifService->create($adminUser, [
+                        'module_id' => $moduleId,
+                        'type' => 'disposisi_surat_masuk_selesai',
+                        'title' => $title,
+                        'message' => $message,
+                        'url' => "/arsip/surat-masuk/{$surat->id}",
+                        'entity_type' => 'surat_masuk',
+                        'entity_id' => $surat->id,
+                        'priority' => $priority,
+                        'dedup_key' => "disposisi_sm_arsip_{$surat->id}_{$adminUser->id}_" . ($surat->disposisi_at?->timestamp ?? time()),
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Gagal mengirim notifikasi balik disposisi ke Admin Arsip: ' . $e->getMessage());
+            }
         });
     }
 

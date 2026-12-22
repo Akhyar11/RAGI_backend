@@ -4,20 +4,20 @@
 > **Base URL**: `/api/arsip/surat-masuk`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-12-09  
-> **Diperbarui**: 2026-12-09  
+> **Diperbarui**: 2026-12-22
 
-Controller ini mengelola pencatatan surat eksternal yang masuk ke kampus Politeknik Indonusa Surakarta beserta mekanisme penunjukan disposisi/tugas kepada 1 pegawai/dosen SIMPEG dan penyimpanan berkas scan dokumen surat pada disk privat.
+Controller ini mengelola pencatatan surat eksternal yang masuk ke kampus Politeknik Indonusa Surakarta dengan workflow 2 tahap: Admin ARSIP mencatat surat masuk tanpa input disposisi (notifikasi dikirim ke Pimpinan), lalu role **Pimpinan** menunjuk 1 pegawai/dosen SIMPEG penerima disposisi (notifikasi dikirim kembali ke Admin ARSIP dan ke pegawai yang ditunjuk pada modul SIMPEG).
 
 ## Daftar Endpoint
 
 | Method | Endpoint | Fungsi | Auth / Permission |
 |---|---|---|---|
 | GET | `/api/arsip/surat-masuk` | Daftar surat masuk eksternal (filter, sort, pagination) | ✅ `arsip.surat_masuk.read` |
-| GET | `/api/arsip/surat-masuk/pegawai-options` | Opsi pegawai SIMPEG untuk penunjukan disposisi & penerbitan nomor surat | ✅ `arsip.surat_masuk.read` / `arsip.nomor_surat.create` |
-| POST | `/api/arsip/surat-masuk` | Tambah surat masuk eksternal baru | ✅ `arsip.surat_masuk.create` |
+| GET | `/api/arsip/surat-masuk/pegawai-options` | Opsi pegawai SIMPEG untuk penunjukan disposisi & penerbitan nomor surat | ✅ `arsip.surat_masuk.read` / `arsip.surat_masuk.disposisi` / `pimpinan` |
+| POST | `/api/arsip/surat-masuk` | Tambah surat masuk eksternal baru (oleh Admin ARSIP, tanpa field disposisi) | ✅ `arsip.surat_masuk.create` |
 | GET | `/api/arsip/surat-masuk/{id}` | Detail surat masuk & riwayat disposisi | ✅ `arsip.surat_masuk.read` |
-| PUT | `/api/arsip/surat-masuk/{id}` | Ubah data surat masuk (mendukung `_method=PUT` multipart) | ✅ `arsip.surat_masuk.update` |
-| POST | `/api/arsip/surat-masuk/{id}/disposisi` | Tunjuk 1 pegawai penerima disposisi / tugas | ✅ `arsip.surat_masuk.update` |
+| PUT | `/api/arsip/surat-masuk/{id}` | Ubah metadata surat masuk (mendukung `_method=PUT` multipart; disposisi diabaikan untuk non-pimpinan) | ✅ `arsip.surat_masuk.update` |
+| POST | `/api/arsip/surat-masuk/{id}/disposisi` | Tunjuk 1 pegawai penerima disposisi / tugas (khusus Pimpinan) | ✅ `pimpinan` / `arsip.surat_masuk.disposisi` |
 | GET | `/api/arsip/surat-masuk/{id}/download-file` | Ambil Signed URL unduh berkas scan surat masuk | ✅ `arsip.surat_masuk.read` |
 | DELETE | `/api/arsip/surat-masuk/{id}` | Hapus data surat masuk (soft delete) | ✅ `arsip.surat_masuk.delete` |
 
@@ -333,7 +333,7 @@ Controller ini mengelola pencatatan surat eksternal yang masuk ke kampus Politek
 
 ## 6. POST /api/arsip/surat-masuk/{id}/disposisi
 
-> Menunjuk atau memperbarui 1 pegawai/dosen sebagai penerima disposisi dan catatan penugasan dari Admin Arsip. Data otomatis tampil pada tab **Surat Masuk** di halaman Penomoran Surat Pegawai (SIMPEG) pegawai tersebut.
+> Menunjuk atau memperbarui 1 pegawai/dosen sebagai penerima disposisi dan catatan penugasan. Endpoint ini **khusus untuk role `pimpinan`** (pemegang permission `arsip.surat_masuk.disposisi` atau `superadmin`/`admin`). Setelah disimpan, notifikasi dikirim kembali ke Admin ARSIP dan ke pegawai yang ditunjuk pada tab **Surat Masuk** di halaman Penomoran Surat Pegawai (SIMPEG) serta Mobile App.
 
 ### Headers
 
@@ -364,7 +364,7 @@ Field jadwal acara (`nama_acara`, `tanggal_acara`, `jam_mulai_acara`, `jam_seles
 ```json
 {
   "status": "success",
-  "message": "Disposisi surat masuk berhasil dikirim ke pegawai bersangkutan.",
+  "message": "Disposisi surat masuk berhasil ditetapkan dan dikirim ke Admin Arsip serta pegawai bersangkutan.",
   "data": {
     "id": 1,
     "nomor_agenda": "SM/ARSIP/2026/0001",
@@ -376,6 +376,14 @@ Field jadwal acara (`nama_acara`, `tanggal_acara`, `jam_mulai_acara`, `jam_seles
 ```
 
 ### Response Error
+
+* **403 Forbidden (Non-Pimpinan / Admin ARSIP)**
+```json
+{
+  "status": "error",
+  "message": "Hanya Pimpinan yang memiliki hak akses untuk melakukan disposisi surat masuk."
+}
+```
 
 * **422 Unprocessable Entity**
 ```json
