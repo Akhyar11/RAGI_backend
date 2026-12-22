@@ -166,7 +166,7 @@ class ArsipSuratMasukTest extends TestCase
             ])
             ->assertStatus(403);
 
-        // 1. Pimpinan mengambil daftar pegawai & menunjuk pegawai 1 untuk disposisi
+        // 1. Pimpinan mengambil daftar pegawai & menunjuk lebih dari 1 pegawai untuk disposisi
         $this->actingAs($this->pimpinan, 'api')
             ->getJson('/api/arsip/surat-masuk/pegawai-options?search=Andi')
             ->assertStatus(200)
@@ -174,16 +174,18 @@ class ArsipSuratMasukTest extends TestCase
 
         $disposisiResponse = $this->actingAs($this->pimpinan, 'api')
             ->postJson("/api/arsip/surat-masuk/{$surat->id}/disposisi", [
-                'disposisi_pegawai_id' => $this->pegawai1->id,
+                'disposisi_pegawai_ids' => [$this->pegawai1->id, $this->pegawai2->id],
                 'disposisi_catatan' => 'Mohon segera ditindaklanjuti sesuai jadwal terlampir.',
             ]);
 
         $disposisiResponse->assertStatus(200)
             ->assertJsonPath('data.disposisi_pegawai_id', $this->pegawai1->id)
+            ->assertJsonPath('data.disposisi_pegawai_ids', [$this->pegawai1->id, $this->pegawai2->id])
+            ->assertJsonCount(2, 'data.disposisi_pegawais')
             ->assertJsonPath('data.disposisi_by.id', $this->pimpinan->id)
             ->assertJsonPath('data.status_disposisi', 'didisposisikan');
 
-        // Notifikasi kembali ke Admin Arsip dan ke Pegawai yang ditunjuk
+        // Notifikasi kembali ke Admin Arsip dan ke kedua Pegawai yang ditunjuk
         $this->assertDatabaseHas('core_notifications', [
             'user_id' => $this->adminArsip->id,
             'type' => 'disposisi_surat_masuk_selesai',
@@ -196,8 +198,14 @@ class ArsipSuratMasukTest extends TestCase
             'entity_type' => 'surat_masuk',
             'entity_id' => $surat->id,
         ]);
+        $this->assertDatabaseHas('core_notifications', [
+            'user_id' => $this->dosenUser2->id,
+            'type' => 'disposisi_surat_masuk',
+            'entity_type' => 'surat_masuk',
+            'entity_id' => $surat->id,
+        ]);
 
-        // 2. Pegawai 1 melihat disposisi di halaman SIMPEG Penomoran Surat (tab Surat Masuk)
+        // 2. Pegawai 1 & Pegawai 2 sama-sama melihat disposisi di halaman SIMPEG Penomoran Surat (tab Surat Masuk)
         $pegawai1List = $this->actingAs($this->dosenUser1, 'api')
             ->getJson('/api/simpeg/nomor-surat/surat-masuk');
 
@@ -206,19 +214,42 @@ class ArsipSuratMasukTest extends TestCase
             ->assertJsonPath('data.0.id', $surat->id)
             ->assertJsonPath('data.0.disposisi_catatan', 'Mohon segera ditindaklanjuti sesuai jadwal terlampir.');
 
-        // 3. Pegawai 2 tidak melihat disposisi milik Pegawai 1 dan ditolak saat akses detail/tindak lanjut
         $pegawai2List = $this->actingAs($this->dosenUser2, 'api')
             ->getJson('/api/simpeg/nomor-surat/surat-masuk');
 
         $pegawai2List->assertStatus(200)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $surat->id);
+
+        // 3. Pegawai ke-3 yang TIDAK ditunjuk tidak melihat disposisi dan ditolak saat akses detail
+        $dosenRole = Role::where('slug', 'dosen')->firstOrFail();
+        $dosenUser3 = User::factory()->create([
+            'name' => 'Dr. Citra Dosen',
+            'email' => 'citra.dosen@test.com',
+            'username' => 'citra_dosen',
+        ]);
+        $dosenUser3->roles()->attach($dosenRole);
+        Pegawai::create([
+            'user_id' => $dosenUser3->id,
+            'nip' => '199103032019012003',
+            'nidn' => '0603039103',
+            'nama_lengkap' => 'Dr. Citra Dosen, M.Pd.',
+            'jenis_pegawai' => 'dosen',
+            'status' => 'aktif',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($dosenUser3, 'api')
+            ->getJson('/api/simpeg/nomor-surat/surat-masuk')
+            ->assertStatus(200)
             ->assertJsonCount(0, 'data');
 
-        $this->actingAs($this->dosenUser2, 'api')
+        $this->actingAs($dosenUser3, 'api')
             ->getJson("/api/simpeg/nomor-surat/surat-masuk/{$surat->id}")
             ->assertStatus(403);
 
-        // 4. Pegawai 1 membuka detail (menandai dibaca) & memperbarui tindak lanjut
-        $this->actingAs($this->dosenUser1, 'api')
+        // 4. Pegawai 2 (yang ikut ditunjuk) membuka detail (menandai dibaca) & Pegawai 1 memperbarui tindak lanjut
+        $this->actingAs($this->dosenUser2, 'api')
             ->getJson("/api/simpeg/nomor-surat/surat-masuk/{$surat->id}")
             ->assertStatus(200)
             ->assertJsonPath('data.id', $surat->id);

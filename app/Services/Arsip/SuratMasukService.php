@@ -30,16 +30,22 @@ class SuratMasukService
             'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
             'disposisiPegawai.unitKerja:id,nama',
             'disposisiPegawai.jabatanFungsional:id,nama',
+            'disposisiPegawais:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
+            'disposisiPegawais.unitKerja:id,nama',
+            'disposisiPegawais.jabatanFungsional:id,nama',
             'disposisiBy:id,name,email',
             'pembuat:id,name,email',
         ]);
 
         if ($onlyPegawaiId !== null) {
-            $query->where('disposisi_pegawai_id', $onlyPegawaiId);
+            $query->whereDisposisiPegawai($onlyPegawaiId);
         } elseif (! empty($filters['disposisi_pegawai_id'])) {
-            $query->where('disposisi_pegawai_id', (int) $filters['disposisi_pegawai_id']);
+            $query->whereDisposisiPegawai((int) $filters['disposisi_pegawai_id']);
         } elseif (! empty($filters['only_disposisied'])) {
-            $query->whereNotNull('disposisi_pegawai_id');
+            $query->where(function ($q) {
+                $q->whereNotNull('disposisi_pegawai_id')
+                    ->orWhereHas('disposisiPegawais');
+            });
         }
 
         if (! empty($filters['status_disposisi'])) {
@@ -79,6 +85,11 @@ class SuratMasukService
                     ->orWhere('isi_ringkas', 'like', "%{$search}%")
                     ->orWhere('disposisi_catatan', 'like', "%{$search}%")
                     ->orWhereHas('disposisiPegawai', function ($pq) use ($search) {
+                        $pq->where('nama_lengkap', 'like', "%{$search}%")
+                            ->orWhere('nip', 'like', "%{$search}%")
+                            ->orWhere('nidn', 'like', "%{$search}%");
+                    })
+                    ->orWhereHas('disposisiPegawais', function ($pq) use ($search) {
                         $pq->where('nama_lengkap', 'like', "%{$search}%")
                             ->orWhere('nip', 'like', "%{$search}%")
                             ->orWhere('nidn', 'like', "%{$search}%");
@@ -189,6 +200,9 @@ class SuratMasukService
                 'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
                 'disposisiPegawai.unitKerja:id,nama',
                 'disposisiPegawai.jabatanFungsional:id,nama',
+                'disposisiPegawais:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
+                'disposisiPegawais.unitKerja:id,nama',
+                'disposisiPegawais.jabatanFungsional:id,nama',
                 'disposisiBy:id,name,email',
                 'pembuat:id,name,email',
             ]);
@@ -294,6 +308,9 @@ class SuratMasukService
                 'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
                 'disposisiPegawai.unitKerja:id,nama',
                 'disposisiPegawai.jabatanFungsional:id,nama',
+                'disposisiPegawais:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
+                'disposisiPegawais.unitKerja:id,nama',
+                'disposisiPegawais.jabatanFungsional:id,nama',
                 'disposisiBy:id,name,email',
                 'pembuat:id,name,email',
             ]);
@@ -301,18 +318,32 @@ class SuratMasukService
     }
 
     /**
-     * Menunjuk atau memperbarui pegawai penerima disposisi / penugasan surat masuk.
+     * Menunjuk atau memperbarui satu atau lebih pegawai penerima disposisi / penugasan surat masuk.
+     *
+     * @param array<int, int|string>|int $pegawaiIds
      */
-    public function assignDisposisi(int $id, int $pegawaiId, ?string $catatan, int $actorId, array $acaraData = []): SuratMasuk
+    public function assignDisposisi(int $id, array|int $pegawaiIds, ?string $catatan, int $actorId, array $acaraData = []): SuratMasuk
     {
-        return DB::transaction(function () use ($id, $pegawaiId, $catatan, $actorId, $acaraData) {
-            $surat = SuratMasuk::findOrFail($id);
+        return DB::transaction(function () use ($id, $pegawaiIds, $catatan, $actorId, $acaraData) {
+            $surat = SuratMasuk::with('disposisiPegawais:id')->findOrFail($id);
             $oldValues = $surat->getOriginal();
+            $oldPegawaiIds = $surat->disposisi_pegawai_ids;
+            sort($oldPegawaiIds);
 
-            $pegawaiChanged = (int) $surat->disposisi_pegawai_id !== $pegawaiId;
+            $normalizedIds = collect(is_array($pegawaiIds) ? $pegawaiIds : [$pegawaiIds])
+                ->map(fn ($pid) => (int) $pid)
+                ->filter(fn ($pid) => $pid > 0)
+                ->unique()
+                ->values()
+                ->all();
+
+            $sortedNewIds = $normalizedIds;
+            sort($sortedNewIds);
+            $pegawaiChanged = $oldPegawaiIds !== $sortedNewIds;
+            $primaryPegawaiId = $normalizedIds[0] ?? null;
 
             $updateData = [
-                'disposisi_pegawai_id' => $pegawaiId,
+                'disposisi_pegawai_id' => $primaryPegawaiId,
                 'disposisi_by' => $actorId,
                 'disposisi_at' => now(),
                 'disposisi_catatan' => $catatan,
@@ -337,7 +368,8 @@ class SuratMasukService
             }
 
             $surat->update($updateData);
-            $newValues = $surat->getChanges();
+            $surat->disposisiPegawais()->sync($normalizedIds);
+            $newValues = array_merge($surat->getChanges(), ['disposisi_pegawai_ids' => $normalizedIds]);
             $surat->refresh();
 
             $this->recordAudit('disposisi_surat_masuk', $surat->id, $oldValues, $newValues);
@@ -348,6 +380,9 @@ class SuratMasukService
                 'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
                 'disposisiPegawai.unitKerja:id,nama',
                 'disposisiPegawai.jabatanFungsional:id,nama',
+                'disposisiPegawais:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
+                'disposisiPegawais.unitKerja:id,nama',
+                'disposisiPegawais.jabatanFungsional:id,nama',
                 'disposisiBy:id,name,email',
                 'pembuat:id,name,email',
             ]);
@@ -359,9 +394,18 @@ class SuratMasukService
      */
     public function markReadByPegawai(SuratMasuk $surat, int $pegawaiId): SuratMasuk
     {
-        if ((int) $surat->disposisi_pegawai_id === $pegawaiId && $surat->pegawai_dibaca_at === null) {
-            $surat->update(['pegawai_dibaca_at' => now()]);
-            $surat->refresh();
+        if ($surat->isAssignedToPegawai($pegawaiId)) {
+            $now = now();
+            if ($surat->pegawai_dibaca_at === null) {
+                $surat->update(['pegawai_dibaca_at' => $now]);
+                $surat->refresh();
+            }
+
+            DB::table('core_arsip_surat_masuk_pegawai')
+                ->where('surat_masuk_id', $surat->id)
+                ->where('pegawai_id', $pegawaiId)
+                ->whereNull('dibaca_at')
+                ->update(['dibaca_at' => $now, 'updated_at' => $now]);
         }
 
         return $surat;
@@ -394,6 +438,9 @@ class SuratMasukService
                 'disposisiPegawai:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
                 'disposisiPegawai.unitKerja:id,nama',
                 'disposisiPegawai.jabatanFungsional:id,nama',
+                'disposisiPegawais:id,nama_lengkap,nip,nidn,unit_kerja_id,jabatan_fungsional_id',
+                'disposisiPegawais.unitKerja:id,nama',
+                'disposisiPegawais.jabatanFungsional:id,nama',
                 'disposisiBy:id,name,email',
                 'pembuat:id,name,email',
             ]);
@@ -465,8 +512,15 @@ class SuratMasukService
     {
         DB::afterCommit(function () use ($suratId): void {
             try {
-                $surat = SuratMasuk::with(['disposisiPegawai', 'disposisiBy', 'pembuat'])->find($suratId);
-                if (! $surat || ! $surat->disposisiPegawai) {
+                $surat = SuratMasuk::with(['disposisiPegawai', 'disposisiPegawais', 'disposisiBy', 'pembuat'])->find($suratId);
+                if (! $surat) {
+                    return;
+                }
+
+                $recipients = $surat->disposisiPegawais->isNotEmpty()
+                    ? $surat->disposisiPegawais
+                    : collect([$surat->disposisiPegawai])->filter();
+                if ($recipients->isEmpty()) {
                     return;
                 }
 
@@ -491,9 +545,9 @@ class SuratMasukService
                     : 'normal';
 
                 $pimpinanName = $surat->disposisiBy?->name ?: 'Pimpinan';
-                $pegawaiName = $surat->disposisiPegawai->nama_lengkap;
+                $pegawaiNames = $recipients->pluck('nama_lengkap')->filter()->implode(', ');
                 $title = "Disposisi Ditetapkan: {$surat->nomor_agenda}";
-                $message = "{$pimpinanName} telah mendisposisikan surat \"{$surat->perihal}\" kepada {$pegawaiName}." .
+                $message = "{$pimpinanName} telah mendisposisikan surat \"{$surat->perihal}\" kepada {$pegawaiNames}." .
                     (! empty($surat->disposisi_catatan) ? " Catatan: {$surat->disposisi_catatan}" : '');
 
                 $notifService = app(SystemNotificationService::class);
@@ -523,12 +577,25 @@ class SuratMasukService
     {
         DB::afterCommit(function () use ($suratId): void {
             try {
-                $surat = SuratMasuk::with(['disposisiPegawai.user', 'disposisiBy'])->find($suratId);
-                if (! $surat || ! $surat->disposisiPegawai || ! $surat->disposisiPegawai->user) {
+                $surat = SuratMasuk::with(['disposisiPegawai.user', 'disposisiPegawais.user', 'disposisiBy'])->find($suratId);
+                if (! $surat) {
                     return;
                 }
 
-                $user = $surat->disposisiPegawai->user;
+                $recipients = $surat->disposisiPegawais->isNotEmpty()
+                    ? $surat->disposisiPegawais
+                    : collect([$surat->disposisiPegawai])->filter();
+
+                $targetUsers = $recipients
+                    ->map(fn ($p) => ['pegawai_id' => (int) $p->id, 'user' => $p->user])
+                    ->filter(fn ($entry) => $entry['user'] !== null)
+                    ->unique(fn ($entry) => $entry['user']->id)
+                    ->values();
+
+                if ($targetUsers->isEmpty()) {
+                    return;
+                }
+
                 $acara = trim((string) ($surat->nama_acara ?: $surat->perihal));
                 $title = "Disposisi Tugas: {$acara}";
 
@@ -562,20 +629,25 @@ class SuratMasukService
                     ? 'high'
                     : 'normal';
 
-                app(SystemNotificationService::class)->create($user, [
-                    'module_id' => $moduleId,
-                    'type' => 'disposisi_surat_masuk',
-                    'title' => $title,
-                    'message' => $message,
-                    'url' => '/simpeg/nomor-surat/surat-masuk',
-                    'entity_type' => 'surat_masuk',
-                    'entity_id' => $surat->id,
-                    'priority' => $priority,
-                    'dedup_key' => "disposisi_sm_{$surat->id}_{$surat->disposisi_pegawai_id}_" . ($surat->disposisi_at?->timestamp ?? time()),
-                ]);
+                $notifService = app(SystemNotificationService::class);
+                $timestamp = $surat->disposisi_at?->timestamp ?? time();
+
+                foreach ($targetUsers as $entry) {
+                    $notifService->create($entry['user'], [
+                        'module_id' => $moduleId,
+                        'type' => 'disposisi_surat_masuk',
+                        'title' => $title,
+                        'message' => $message,
+                        'url' => '/simpeg/nomor-surat/surat-masuk',
+                        'entity_type' => 'surat_masuk',
+                        'entity_id' => $surat->id,
+                        'priority' => $priority,
+                        'dedup_key' => "disposisi_sm_{$surat->id}_{$entry['pegawai_id']}_{$timestamp}",
+                    ]);
+                }
 
                 app(MobilePushService::class)->sendToUsers(
-                    [$user->id],
+                    $targetUsers->map(fn ($entry) => $entry['user']->id)->all(),
                     $title,
                     $message,
                     [

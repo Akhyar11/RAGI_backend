@@ -333,7 +333,7 @@ Controller ini mengelola pencatatan surat eksternal yang masuk ke kampus Politek
 
 ## 6. POST /api/arsip/surat-masuk/{id}/disposisi
 
-> Menunjuk atau memperbarui 1 pegawai/dosen sebagai penerima disposisi dan catatan penugasan. Endpoint ini **khusus untuk role `pimpinan`** (pemegang permission `arsip.surat_masuk.disposisi` atau `superadmin`/`admin`). Setelah disimpan, notifikasi dikirim kembali ke Admin ARSIP dan ke pegawai yang ditunjuk pada tab **Surat Masuk** di halaman Penomoran Surat Pegawai (SIMPEG) serta Mobile App.
+> Menunjuk atau memperbarui 1 atau lebih pegawai/dosen sebagai penerima disposisi dan catatan penugasan. Endpoint ini **khusus untuk role `pimpinan`** (pemegang permission `arsip.surat_masuk.disposisi` atau `superadmin`/`admin`). Setelah disimpan, notifikasi dikirim kembali ke Admin ARSIP dan ke seluruh pegawai yang ditunjuk pada tab **Surat Masuk** di halaman Penomoran Surat Pegawai (SIMPEG) serta Mobile App.
 
 ### Headers
 
@@ -347,17 +347,12 @@ Controller ini mengelola pencatatan surat eksternal yang masuk ke kampus Politek
 
 ```json
 {
-  "disposisi_pegawai_id": 12,
-  "disposisi_catatan": "Mohon menghadiri undangan sebagai perwakilan kampus dan kirim notulen.",
-  "nama_acara": "Rapat Koordinasi LLDIKTI",
-  "tanggal_acara": "2026-12-15",
-  "jam_mulai_acara": "09:00",
-  "jam_selesai_acara": "12:00",
-  "lokasi_acara": "Aula Gedung A"
+  "disposisi_pegawai_ids": [12, 15],
+  "disposisi_catatan": "Mohon menghadiri undangan sebagai perwakilan kampus dan kirim notulen."
 }
 ```
 
-Field jadwal acara (`nama_acara`, `tanggal_acara`, `jam_mulai_acara`, `jam_selesai_acara`, `lokasi_acara`) bersifat opsional.
+Atau tetap mendukung format tunggal legacy `"disposisi_pegawai_id": 12` bila `disposisi_pegawai_ids` tidak dikirim.
 
 ### Response Sukses (200 OK)
 
@@ -369,8 +364,19 @@ Field jadwal acara (`nama_acara`, `tanggal_acara`, `jam_mulai_acara`, `jam_seles
     "id": 1,
     "nomor_agenda": "SM/ARSIP/2026/0001",
     "disposisi_pegawai_id": 12,
+    "disposisi_pegawai_ids": [12, 15],
     "status_disposisi": "didisposisikan",
-    "disposisi_catatan": "Mohon menghadiri undangan sebagai perwakilan kampus dan kirim notulen."
+    "disposisi_catatan": "Mohon menghadiri undangan sebagai perwakilan kampus dan kirim notulen.",
+    "disposisi_pegawais": [
+      {
+        "id": 12,
+        "nama_lengkap": "Dr. Budi Santoso"
+      },
+      {
+        "id": 15,
+        "nama_lengkap": "Dr. Bella Dosen"
+      }
+    ]
   }
 }
 ```
@@ -389,9 +395,9 @@ Field jadwal acara (`nama_acara`, `tanggal_acara`, `jam_mulai_acara`, `jam_seles
 ```json
 {
   "status": "error",
-  "message": "Silakan pilih 1 pegawai/dosen penerima disposisi.",
+  "message": "Silakan pilih minimal 1 pegawai/dosen penerima disposisi.",
   "errors": {
-    "disposisi_pegawai_id": ["Silakan pilih 1 pegawai/dosen penerima disposisi."]
+    "disposisi_pegawai_ids": ["Silakan pilih minimal 1 pegawai/dosen penerima disposisi."]
   }
 }
 ```

@@ -53,7 +53,10 @@ class ArsipDashboardController extends Controller
             ->limit(5)
             ->get();
 
-        $recentSuratMasuk = SuratMasuk::with('disposisiPegawai:id,nama_lengkap,nip,nidn')
+        $recentSuratMasuk = SuratMasuk::with([
+                'disposisiPegawai:id,nama_lengkap,nip,nidn',
+                'disposisiPegawais:id,nama_lengkap,nip,nidn',
+            ])
             ->orderBy('id', 'desc')
             ->limit(5)
             ->get();

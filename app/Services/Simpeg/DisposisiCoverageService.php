@@ -19,7 +19,7 @@ class DisposisiCoverageService
     public function getActiveForDate(int $pegawaiId, string $dateStr): Collection
     {
         return SuratMasuk::query()
-            ->where('disposisi_pegawai_id', $pegawaiId)
+            ->whereDisposisiPegawai($pegawaiId)
             ->where('status_disposisi', '!=', SuratMasuk::STATUS_BELUM_DISPOSISI)
             ->whereDate('tanggal_acara', $dateStr)
             ->whereNotNull('jam_mulai_acara')
@@ -35,24 +35,35 @@ class DisposisiCoverageService
     public function getActiveMapForRange(string $startDate, string $endDate, ?array $pegawaiIds = null): array
     {
         $query = SuratMasuk::query()
-            ->whereNotNull('disposisi_pegawai_id')
+            ->with('disposisiPegawais:id')
+            ->where(function ($q) {
+                $q->whereNotNull('disposisi_pegawai_id')
+                    ->orWhereHas('disposisiPegawais');
+            })
             ->where('status_disposisi', '!=', SuratMasuk::STATUS_BELUM_DISPOSISI)
             ->whereNotNull('tanggal_acara')
             ->whereNotNull('jam_mulai_acara')
             ->whereBetween('tanggal_acara', [$startDate, $endDate]);
 
         if ($pegawaiIds !== null && $pegawaiIds !== []) {
-            $query->whereIn('disposisi_pegawai_id', $pegawaiIds);
+            $query->where(function ($q) use ($pegawaiIds) {
+                $q->whereIn('disposisi_pegawai_id', $pegawaiIds)
+                    ->orWhereHas('disposisiPegawais', fn ($pq) => $pq->whereIn('simpeg_pegawai.id', $pegawaiIds));
+            });
         }
 
         $map = [];
         foreach ($query->get() as $surat) {
             $dStr = Carbon::parse($surat->tanggal_acara)->toDateString();
-            $pid = (int) $surat->disposisi_pegawai_id;
-            if (! isset($map[$pid][$dStr])) {
-                $map[$pid][$dStr] = collect();
+            foreach ($surat->disposisi_pegawai_ids as $pid) {
+                if ($pegawaiIds !== null && $pegawaiIds !== [] && ! in_array($pid, $pegawaiIds, true)) {
+                    continue;
+                }
+                if (! isset($map[$pid][$dStr])) {
+                    $map[$pid][$dStr] = collect();
+                }
+                $map[$pid][$dStr]->push($surat);
             }
-            $map[$pid][$dStr]->push($surat);
         }
 
         return $map;

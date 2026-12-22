@@ -8,6 +8,7 @@ use App\Services\Storage\FileStorageService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class SuratMasuk extends Model
@@ -78,6 +79,7 @@ class SuratMasuk extends Model
     protected $appends = [
         'file_surat_url',
         'has_file',
+        'disposisi_pegawai_ids',
     ];
 
     public function getFileSuratUrlAttribute(): ?string
@@ -97,6 +99,49 @@ class SuratMasuk extends Model
     public function disposisiPegawai(): BelongsTo
     {
         return $this->belongsTo(Pegawai::class, 'disposisi_pegawai_id');
+    }
+
+    public function disposisiPegawais(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            Pegawai::class,
+            'core_arsip_surat_masuk_pegawai',
+            'surat_masuk_id',
+            'pegawai_id'
+        )->withPivot('dibaca_at')->withTimestamps();
+    }
+
+    public function getDisposisiPegawaiIdsAttribute(): array
+    {
+        if ($this->relationLoaded('disposisiPegawais')) {
+            $ids = $this->disposisiPegawais->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+            if ($ids !== []) {
+                return $ids;
+            }
+        }
+
+        return $this->disposisi_pegawai_id ? [(int) $this->disposisi_pegawai_id] : [];
+    }
+
+    public function isAssignedToPegawai(int $pegawaiId): bool
+    {
+        if ((int) $this->disposisi_pegawai_id === $pegawaiId) {
+            return true;
+        }
+
+        if ($this->relationLoaded('disposisiPegawais')) {
+            return $this->disposisiPegawais->contains('id', $pegawaiId);
+        }
+
+        return $this->disposisiPegawais()->where('simpeg_pegawai.id', $pegawaiId)->exists();
+    }
+
+    public function scopeWhereDisposisiPegawai($query, int $pegawaiId)
+    {
+        return $query->where(function ($q) use ($pegawaiId) {
+            $q->where('disposisi_pegawai_id', $pegawaiId)
+              ->orWhereHas('disposisiPegawais', fn ($pq) => $pq->where('simpeg_pegawai.id', $pegawaiId));
+        });
     }
 
     public function disposisiBy(): BelongsTo

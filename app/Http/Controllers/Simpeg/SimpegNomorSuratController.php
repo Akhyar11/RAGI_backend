@@ -521,6 +521,10 @@ class SimpegNomorSuratController extends Controller
             'disposisiPegawai.user:id,email',
             'disposisiPegawai.unitKerja:id,nama',
             'disposisiPegawai.jabatanFungsional:id,nama',
+            'disposisiPegawais:id,nama_lengkap,nip,nidn,user_id,unit_kerja_id,jabatan_fungsional_id',
+            'disposisiPegawais.user:id,email',
+            'disposisiPegawais.unitKerja:id,nama',
+            'disposisiPegawais.jabatanFungsional:id,nama',
             'disposisiBy:id,name,email',
             'pembuat:id,name,email',
         ])->findOrFail($id);
@@ -529,7 +533,7 @@ class SimpegNomorSuratController extends Controller
         $canManageAll = $user->isAdmin()
             || $user->hasPermission('arsip.surat_masuk.read')
             || $user->hasPermission('simpeg.pegawai.manage');
-        $isOwner = $pegawai && (int) $surat->disposisi_pegawai_id === (int) $pegawai->id;
+        $isOwner = $pegawai && $surat->isAssignedToPegawai((int) $pegawai->id);
 
         if (! $canManageAll && ! $isOwner) {
             return response()->json([
@@ -545,6 +549,10 @@ class SimpegNomorSuratController extends Controller
                 'disposisiPegawai.user:id,email',
                 'disposisiPegawai.unitKerja:id,nama',
                 'disposisiPegawai.jabatanFungsional:id,nama',
+                'disposisiPegawais:id,nama_lengkap,nip,nidn,user_id,unit_kerja_id,jabatan_fungsional_id',
+                'disposisiPegawais.user:id,email',
+                'disposisiPegawais.unitKerja:id,nama',
+                'disposisiPegawais.jabatanFungsional:id,nama',
                 'disposisiBy:id,name,email',
                 'pembuat:id,name,email',
             ]);
@@ -569,7 +577,7 @@ class SimpegNomorSuratController extends Controller
         $canManageAll = $user->isAdmin()
             || $user->hasPermission('arsip.surat_masuk.read')
             || $user->hasPermission('simpeg.pegawai.manage');
-        $isOwner = $pegawai && (int) $surat->disposisi_pegawai_id === (int) $pegawai->id;
+        $isOwner = $pegawai && $surat->isAssignedToPegawai((int) $pegawai->id);
 
         if (! $canManageAll && ! $isOwner) {
             return response()->json([
@@ -623,7 +631,7 @@ class SimpegNomorSuratController extends Controller
         $canManageAll = $user->isAdmin()
             || $user->hasPermission('arsip.surat_masuk.update')
             || $user->hasPermission('simpeg.pegawai.manage');
-        $isOwner = $pegawai && (int) $surat->disposisi_pegawai_id === (int) $pegawai->id;
+        $isOwner = $pegawai && $surat->isAssignedToPegawai((int) $pegawai->id);
 
         if (! $canManageAll && ! $isOwner) {
             return response()->json([

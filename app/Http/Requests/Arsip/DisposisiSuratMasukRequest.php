@@ -14,7 +14,9 @@ class DisposisiSuratMasukRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'disposisi_pegawai_id' => ['required', 'integer', 'exists:simpeg_pegawai,id'],
+            'disposisi_pegawai_ids' => ['required_without:disposisi_pegawai_id', 'array', 'min:1'],
+            'disposisi_pegawai_ids.*' => ['integer', 'distinct', 'exists:simpeg_pegawai,id'],
+            'disposisi_pegawai_id' => ['nullable', 'required_without:disposisi_pegawai_ids', 'integer', 'exists:simpeg_pegawai,id'],
             'disposisi_catatan' => ['nullable', 'string', 'max:2000'],
             'nama_acara' => ['nullable', 'string', 'max:255'],
             'tanggal_acara' => ['nullable', 'date'],
@@ -27,7 +29,10 @@ class DisposisiSuratMasukRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'disposisi_pegawai_id.required' => 'Silakan pilih 1 pegawai/dosen penerima disposisi.',
+            'disposisi_pegawai_ids.required_without' => 'Silakan pilih minimal 1 pegawai/dosen penerima disposisi.',
+            'disposisi_pegawai_ids.min' => 'Silakan pilih minimal 1 pegawai/dosen penerima disposisi.',
+            'disposisi_pegawai_ids.*.exists' => 'Pegawai penerima disposisi tidak ditemukan di SIMPEG.',
+            'disposisi_pegawai_id.required_without' => 'Silakan pilih minimal 1 pegawai/dosen penerima disposisi.',
             'disposisi_pegawai_id.exists' => 'Pegawai penerima disposisi tidak ditemukan di SIMPEG.',
             'disposisi_catatan.max' => 'Catatan disposisi maksimal 2000 karakter.',
             'tanggal_acara.date' => 'Format tanggal acara tidak valid.',

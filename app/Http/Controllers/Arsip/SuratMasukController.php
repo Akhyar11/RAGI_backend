@@ -197,6 +197,10 @@ class SuratMasukController extends Controller
             'disposisiPegawai.user:id,email',
             'disposisiPegawai.unitKerja:id,nama',
             'disposisiPegawai.jabatanFungsional:id,nama',
+            'disposisiPegawais:id,nama_lengkap,nip,nidn,user_id,unit_kerja_id,jabatan_fungsional_id',
+            'disposisiPegawais.user:id,email',
+            'disposisiPegawais.unitKerja:id,nama',
+            'disposisiPegawais.jabatanFungsional:id,nama',
             'disposisiBy:id,name,email',
             'pembuat:id,name,email',
         ])->findOrFail($id);
@@ -253,9 +257,13 @@ class SuratMasukController extends Controller
         }
 
         $validated = $request->validated();
+        $pegawaiIds = ! empty($validated['disposisi_pegawai_ids'])
+            ? $validated['disposisi_pegawai_ids']
+            : [$validated['disposisi_pegawai_id']];
+
         $updated = $this->service->assignDisposisi(
             $id,
-            (int) $validated['disposisi_pegawai_id'],
+            $pegawaiIds,
             $validated['disposisi_catatan'] ?? null,
             $user->id,
             array_intersect_key($validated, array_flip([

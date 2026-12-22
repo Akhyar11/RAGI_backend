@@ -860,7 +860,7 @@ class MobileStaffSimpegService
         }
 
         $query = SuratMasuk::with(['disposisiBy:id,name,email'])
-            ->where('disposisi_pegawai_id', $pegawai->id)
+            ->whereDisposisiPegawai($pegawai->id)
             ->where('status_disposisi', '!=', SuratMasuk::STATUS_BELUM_DISPOSISI);
 
         if ($request?->filled('status')) {
@@ -882,7 +882,7 @@ class MobileStaffSimpegService
         $paginator = $query->orderByRaw('COALESCE(disposisi_at, created_at) ' . ($sortOrder === 'asc' ? 'ASC' : 'DESC'))
             ->paginate($perPage);
 
-        $unreadCount = SuratMasuk::where('disposisi_pegawai_id', $pegawai->id)
+        $unreadCount = SuratMasuk::whereDisposisiPegawai($pegawai->id)
             ->where('status_disposisi', '!=', SuratMasuk::STATUS_BELUM_DISPOSISI)
             ->whereNull('pegawai_dibaca_at')
             ->count();
@@ -903,7 +903,7 @@ class MobileStaffSimpegService
         }
 
         $surat = SuratMasuk::with(['disposisiBy:id,name,email'])
-            ->where('disposisi_pegawai_id', $pegawai->id)
+            ->whereDisposisiPegawai($pegawai->id)
             ->find($id);
 
         if (! $surat) {
@@ -925,7 +925,7 @@ class MobileStaffSimpegService
             throw new \DomainException('Akun Anda belum terhubung dengan data pegawai.');
         }
 
-        $surat = SuratMasuk::where('disposisi_pegawai_id', $pegawai->id)->find($id);
+        $surat = SuratMasuk::whereDisposisiPegawai($pegawai->id)->find($id);
         if (! $surat) {
             throw new \DomainException('Data disposisi tidak ditemukan.');
         }
@@ -947,7 +947,7 @@ class MobileStaffSimpegService
             throw new \DomainException('Akun Anda belum terhubung dengan data pegawai.');
         }
 
-        $surat = SuratMasuk::where('disposisi_pegawai_id', $pegawai->id)->find($id);
+        $surat = SuratMasuk::whereDisposisiPegawai($pegawai->id)->find($id);
         if (! $surat) {
             throw new \DomainException('Data disposisi tidak ditemukan.');
         }
