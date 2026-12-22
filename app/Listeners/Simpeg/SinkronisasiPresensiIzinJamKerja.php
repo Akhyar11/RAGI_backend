@@ -21,7 +21,10 @@ class SinkronisasiPresensiIzinJamKerja
      */
     public function handle(IzinJamKerjaDisetujui $event): void
     {
-        $izin = $event->izinJamKerja->loadMissing('jenisIzin');
+        $izin = $event->izinJamKerja->loadMissing(['jenisIzin', 'pegawai']);
+        if ($izin->pegawai?->isDosenLuar()) {
+            return;
+        }
         $coverage = $this->izinCoverage ?? app(IzinJamKerjaCoverageService::class);
         $dateStr = Carbon::parse($izin->tanggal)->format('Y-m-d');
         $namaIzin = $izin->jenisIzin?->nama ?? 'Izin Jam Kerja';

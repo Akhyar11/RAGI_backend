@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1/attendance`  
 > **Autentikasi**: Bearer Token (Passport / Sanctum)  
 > **Dibuat**: 2026-09-14  
-> **Diperbarui**: 2026-11-23  
+> **Diperbarui**: 2026-12-22  
 
 Dokumentasi endpoint API presensi mobile pegawai untuk aplikasi Flutter dan portal SIMPEG terintegrasi. Menangani status harian presensi, jendela waktu (cutoff) masuk/pulang dinamis, presensi masuk/pulang biometrik wajah, pengajuan izin/keterangan mandiri, riwayat presensi, dan rekapitulasi individu.
 
@@ -505,3 +505,16 @@ Mengambil rekapitulasi kehadiran individu per bulan (akumulasi kehadiran, terlam
 1. **Privasi Berkas Lampiran**: Berkas lampiran izin/surat dokter disimpan menggunakan `FileStorageService` pada disk privat dan hanya dapat diakses melalui Signed URL sementara.
 2. **Kerahasiaan Kredensial**: Password akun tidak pernah dikembalikan dalam response profil user/pegawai.
 3. **Audit Jejak**: Seluruh manipulasi data kehadiran dan status approval dicatat dalam riwayat audit log.
+4. **Pengecualian Status Kepegawaian `dosen_luar` (Dosen Luar)**:
+   - Pegawai berstatus `dosen_luar` tidak mengikuti presensi pegawai:
+     - `GET /api/v1/attendance/today`: selalu mengembalikan `can_clock_in: false` dan `can_clock_out: false`.
+     - `GET /api/v1/attendance/history`: mengembalikan daftar kosong (`data: []`, `meta.total: 0`).
+     - `GET /api/v1/attendance/recap`: mengembalikan HTTP `422 Unprocessable Entity` (`"Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai."`).
+     - `POST /api/v1/attendance/clock-in`, `POST /api/v1/attendance/clock-out`, `POST /api/v1/attendance/keterangan`: ditolak dengan HTTP `422 Unprocessable Entity`:
+       ```json
+       {
+         "status": "error",
+         "success": false,
+         "message": "Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai."
+       }
+       ```

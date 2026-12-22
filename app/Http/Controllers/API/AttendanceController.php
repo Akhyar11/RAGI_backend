@@ -201,6 +201,11 @@ class AttendanceController extends Controller
             }
         }
 
+        if ($employee->isDosenLuar()) {
+            $canClockIn = false;
+            $canClockOut = false;
+        }
+
         $workingDays = $shiftTemplate
             ? $shiftTemplate->days()->where('is_day_off', false)->pluck('day_of_week')->map(fn ($v) => (int) $v)->values()->all()
             : [1, 2, 3, 4, 5];
@@ -366,6 +371,14 @@ class AttendanceController extends Controller
 
         $employee = $this->getLinkedEmployee($request->user());
 
+        if ($employee->isDosenLuar()) {
+            return response()->json([
+                'status' => 'error',
+                'success' => false,
+                'message' => 'Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai.',
+            ], 422);
+        }
+
         $attendance = $this->attendanceService->processClockIn($employee, $validated);
 
         $isSuccess = in_array($attendance->status, ['hadir', 'terlambat', 'menunggu_approval']);
@@ -423,6 +436,14 @@ class AttendanceController extends Controller
         }
 
         $employee = $this->getLinkedEmployee($request->user());
+
+        if ($employee->isDosenLuar()) {
+            return response()->json([
+                'status' => 'error',
+                'success' => false,
+                'message' => 'Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai.',
+            ], 422);
+        }
 
         try {
             $attendance = $this->attendanceService->processClockOut($employee, $validated);
@@ -512,6 +533,14 @@ class AttendanceController extends Controller
 
         $employee = $this->getLinkedEmployee($request->user());
 
+        if ($employee->isDosenLuar()) {
+            return response()->json([
+                'status' => 'error',
+                'success' => false,
+                'message' => 'Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai.',
+            ], 422);
+        }
+
         $existing = Attendance::where('pegawai_id', $employee->id)
             ->whereDate('tanggal', $validated['tanggal'])
             ->first();
@@ -578,6 +607,22 @@ class AttendanceController extends Controller
     {
         $employee = $this->getLinkedEmployee($request->user());
 
+        if ($employee->isDosenLuar()) {
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai.',
+                'data' => [],
+                'meta' => [
+                    'current_page' => 1,
+                    'per_page' => 30,
+                    'total' => 0,
+                    'last_page' => 1,
+                    'from' => null,
+                    'to' => null,
+                ],
+            ]);
+        }
+
         $query = Attendance::with(['officeLocation', 'employee'])
             ->where('pegawai_id', $employee->id)
             ->orderByDesc('tanggal')
@@ -628,6 +673,14 @@ class AttendanceController extends Controller
     public function recap(Request $request): JsonResponse
     {
         $employee = $this->getLinkedEmployee($request->user());
+
+        if ($employee->isDosenLuar()) {
+            return response()->json([
+                'status' => 'error',
+                'success' => false,
+                'message' => 'Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai.',
+            ], 422);
+        }
 
         if ($request->filled('start_date') && $request->filled('end_date')) {
             $startDate = Carbon::parse($request->input('start_date'))->startOfDay();

@@ -70,10 +70,15 @@ class PresensiBundleService
             ?? User::whereHas('roles.permissions', fn($q) => $q->whereIn('slug', ['simpeg.presensi.manage', 'simpeg.presensi.create']))->value('id')
             ?? User::first()?->id;
 
-        // Kumpulkan seluruh tanggal unik yang memiliki catatan presensi
-        $dates = PresensiPegawai::distinct()->pluck('tanggal')->filter()->map(function ($d) {
-            return Carbon::parse($d)->toDateString();
-        })->unique();
+        // Kumpulkan seluruh tanggal unik yang memiliki catatan presensi (kecuali Dosen Luar)
+        $dates = PresensiPegawai::whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
+            ->distinct()
+            ->pluck('tanggal')
+            ->filter()
+            ->map(function ($d) {
+                return Carbon::parse($d)->toDateString();
+            })
+            ->unique();
 
         // Selalu sertakan tanggal hari ini agar bundle periode berjalan terbentuk jika tanggalnya telah memenuhi
         $today = Carbon::today()->toDateString();
@@ -110,17 +115,28 @@ class PresensiBundleService
                     ]);
                 }
 
-                // Tautkan seluruh log presensi di rentang tanggal tersebut ke bundle ini
+                // Lepaskan catatan presensi milik Dosen Luar bila sebelumnya sempat tertaut ke bundle ini
+                PresensiPegawai::where('presensi_periode_id', $bundle->id)
+                    ->whereHas('pegawai', function ($q) {
+                        $q->whereRaw("LOWER(REPLACE(TRIM(status_kepegawaian), ' ', '_')) = 'dosen_luar'");
+                    })
+                    ->update(['presensi_periode_id' => null]);
+
+                // Tautkan seluruh log presensi (kecuali Dosen Luar) di rentang tanggal tersebut ke bundle ini
                 $affected = PresensiPegawai::whereBetween('tanggal', [$period['tanggal_awal'], $period['tanggal_akhir']])
+                    ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
                     ->where(function ($q) use ($bundle) {
                         $q->whereNull('presensi_periode_id')
                           ->orWhere('presensi_periode_id', '!=', $bundle->id);
                     })
                     ->update(['presensi_periode_id' => $bundle->id]);
 
-                // Hitung total record aktual yang terhubung ke bundle ini
-                $totalRecord = PresensiPegawai::where('presensi_periode_id', $bundle->id)->count();
+                // Hitung total record aktual yang terhubung ke bundle ini (tidak termasuk Dosen Luar)
+                $totalRecord = PresensiPegawai::where('presensi_periode_id', $bundle->id)
+                    ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
+                    ->count();
                 $totalPegawai = PresensiPegawai::where('presensi_periode_id', $bundle->id)
+                    ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
                     ->distinct('pegawai_id')
                     ->count('pegawai_id');
 

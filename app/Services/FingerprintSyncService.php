@@ -70,6 +70,12 @@ class FingerprintSyncService
                 continue;
             }
 
+            if ($pegawai->isDosenLuar()) {
+                $skippedCount++;
+                $errors[] = "Log index {$index}: Pegawai '{$pegawai->nama_lengkap}' berstatus Dosen Luar (tidak masuk presensi pegawai).";
+                continue;
+            }
+
             $dateStr = $punchTime->toDateString();
             $dayOfWeek = $punchTime->dayOfWeek;
             $schedule = $pegawai->shiftTemplate?->getScheduleForDay($dayOfWeek);

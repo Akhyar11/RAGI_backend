@@ -201,6 +201,25 @@ class MenuService
 
         $menus = $query->orderBy('order_index')->get();
 
+        // 2b. Sembunyikan menu Presensi Pegawai khusus bagi pegawai berstatus Dosen Luar
+        $isDosenLuar = !$isSuperAdmin && ($user->pegawai?->isDosenLuar() ?? false);
+        if ($isDosenLuar) {
+            $menus = $menus
+                ->reject(fn ($menu) => rtrim((string) $menu->url, '/') === '/simpeg/presensi')
+                ->map(function ($menu) {
+                    if ($menu->relationLoaded('children') && $menu->children) {
+                        $menu->setRelation(
+                            'children',
+                            $menu->children
+                                ->reject(fn ($child) => rtrim((string) $child->url, '/') === '/simpeg/presensi')
+                                ->values()
+                        );
+                    }
+                    return $menu;
+                })
+                ->values();
+        }
+
         // 3. Filter akhir untuk parent grup yang tidak punya anak aktif
         if (!$isSuperAdmin) {
             $menus = $menus->filter(function ($menu) {

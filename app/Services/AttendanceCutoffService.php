@@ -28,6 +28,7 @@ class AttendanceCutoffService
         $isNationalHoliday = NationalHoliday::isHoliday($targetDate);
 
         $query = Pegawai::with(['shiftTemplate.days', 'unitKerja'])
+            ->excludeDosenLuar()
             ->where(function ($q) {
                 $q->where('status', 'aktif')
                   ->orWhere('is_active', true);

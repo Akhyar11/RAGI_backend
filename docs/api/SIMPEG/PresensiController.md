@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1` dan `/api/simpeg`  
 > **Autentikasi**: Bearer Token (Passport/Sanctum) / X-API-KEY (Integrasi)  
 > **Dibuat**: 2026-09-14  
-> **Diperbarui**: 2026-12-15
+> **Diperbarui**: 2026-12-22
 
 Dokumentasi ini mencakup endpoint presensi karyawan berbasis biometrik wajah (Python port 8001), geofencing Haversine, dan jadwal shift dinamis yang digunakan oleh aplikasi **Mobile Android (Flutter)** dan dashboard **SIMPEG Web**.
 
@@ -1160,6 +1160,28 @@ Koreksi status/log presensi pada matriks bundle oleh Admin dengan audit trail da
   "message": "Bundle presensi tidak ditemukan."
 }
 ```
+
+---
+
+### Kebijakan Pengecualian Pegawai `dosen_luar` (Dosen Luar)
+
+Pegawai dengan `status_kepegawaian = 'dosen_luar'` tidak mengikuti presensi pegawai maupun rekap bundle:
+- **Akses Portal Presensi Pegawai (`GET /api/simpeg/presensi`, `GET /api/simpeg/presensi/{id}`)**: User non-manager berstatus `dosen_luar` ditolak dengan HTTP `403 Forbidden`:
+  ```json
+  {
+    "status": "error",
+    "message": "Menu dan data presensi pegawai tidak tersedia untuk Dosen Luar."
+  }
+  ```
+- **Input / Koreksi / Keterangan (`clock-in`, `clock-out`, `store`, `updateLog`, `koreksiBundle`, `setKeterangan`)**: Ditolak dengan HTTP `422 Unprocessable Entity`:
+  ```json
+  {
+    "status": "error",
+    "message": "Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai."
+  }
+  ```
+- **Fingerprint Sync, Cut-off Harian, Upload Rekap & Bundle Matrix (`type=bundle`, `view=matrix`, `autoSyncBundlesFromRealtime`)**: Catatan milik `dosen_luar` dilewati saat sinkronisasi/import/cut-off dan selalu dikecualikan dari bundle matriks maupun flat list tanpa memerlukan parameter tambahan.
+- **Process Payroll (`POST /api/simpeg/presensi/{id}/process-payroll`)**: `dosen_luar` diperlakukan bebas absensi (`jumlah_hari_hadir_tepat_waktu = 0` dan komponen kehadiran `0`), sementara honorarium mengajar SKS tetap dihitung.
 
 
 

@@ -18,7 +18,11 @@ class SetPresensiDinasLuar
 
         $pegawaiIds = collect([$suratTugas->pegawai_id]);
         $anggotaIds = $suratTugas->anggota()->pluck('pegawai_id')->toArray();
-        $allPegawaiIds = $pegawaiIds->merge($anggotaIds)->unique()->filter()->values();
+        $candidateIds = $pegawaiIds->merge($anggotaIds)->unique()->filter()->values();
+        $allPegawaiIds = \App\Models\Simpeg\Pegawai::whereIn('id', $candidateIds)
+            ->excludeDosenLuar()
+            ->pluck('id')
+            ->values();
 
         $start = Carbon::parse($suratTugas->tanggal_mulai);
         $end = Carbon::parse($suratTugas->tanggal_selesai);

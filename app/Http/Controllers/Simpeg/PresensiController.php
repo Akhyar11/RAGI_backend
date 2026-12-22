@@ -56,6 +56,13 @@ class PresensiController extends Controller
                 ], 403);
             }
 
+            if (!$user->hasPermission('simpeg.presensi.manage') && !$user->isAdmin() && $user->pegawai?->isDosenLuar()) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Menu dan data presensi pegawai tidak tersedia untuk Dosen Luar.'
+                ], 403);
+            }
+
             // Sinkronisasi otomatis bundle dari log realtime sebelum mengambil data
             app(PresensiBundleService::class)->autoSyncBundlesFromRealtime($user->id);
 
@@ -87,10 +94,13 @@ class PresensiController extends Controller
 
             $periodes = $query->paginate($limit);
 
-            // Append total distinct pegawai for each periode
+            // Append total distinct pegawai for each periode (tidak termasuk Dosen Luar)
             $periodes->getCollection()->transform(function ($p) {
                 $data = $p->toArray();
-                $data['total_pegawai'] = PresensiPegawai::where('presensi_periode_id', $p->id)->distinct('pegawai_id')->count('pegawai_id');
+                $data['total_pegawai'] = PresensiPegawai::where('presensi_periode_id', $p->id)
+                    ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
+                    ->distinct('pegawai_id')
+                    ->count('pegawai_id');
                 $data['status_pembayaran'] = $p->status_pembayaran ?: 'belum_diproses';
                 return $data;
             });
@@ -112,7 +122,15 @@ class PresensiController extends Controller
         // 2. Mode Realtime Biometric Attendance
         $isManager = $user->hasPermission('simpeg.presensi.manage') || $user->isAdmin() || $user->hasRole('admin_simpeg') || $user->hasRole('admin');
 
-        $query = Attendance::with(['employee.unitKerja', 'officeLocation']);
+        if (!$isManager && $user->pegawai?->isDosenLuar()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Menu dan data presensi pegawai tidak tersedia untuk Dosen Luar.',
+            ], 403);
+        }
+
+        $query = Attendance::with(['employee.unitKerja', 'officeLocation'])
+            ->whereHas('employee', fn ($q) => $q->excludeDosenLuar());
 
         // Jika bukan manager/admin, hanya bisa melihat data milik sendiri
         if (!$isManager) {
@@ -227,6 +245,13 @@ class PresensiController extends Controller
                 ], 403);
             }
 
+            if (!$user->hasPermission('simpeg.presensi.manage') && !$user->isAdmin() && $user->pegawai?->isDosenLuar()) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Menu dan data presensi pegawai tidak tersedia untuk Dosen Luar.'
+                ], 403);
+            }
+
             $periode = PresensiPeriode::with('creator')->findOrFail($id);
 
             // JIKA VIEW = MATRIX: Tampilkan data matriks pegawai dan log presensi per hari
@@ -269,14 +294,10 @@ class PresensiController extends Controller
                     $curr->addDay();
                 }
 
-                // Query Pegawai aktif atau yang memiliki data di bundle ini
-                $pegawaiQuery = Pegawai::query()->where('is_active', true);
-                if ($request->boolean('exclude_dosen_luar')) {
-                    $pegawaiQuery->where(function ($q) {
-                        $q->whereNull('status_kepegawaian')
-                          ->orWhereRaw("LOWER(REPLACE(status_kepegawaian, ' ', '_')) != 'dosen_luar'");
-                    });
-                }
+                // Query Pegawai aktif selain Dosen Luar (Dosen Luar tidak terekap di bundle presensi)
+                $pegawaiQuery = Pegawai::query()
+                    ->where('is_active', true)
+                    ->excludeDosenLuar();
                 if ($request->filled('search')) {
                     $s = trim($request->search);
                     $pegawaiQuery->where(function ($q) use ($s) {
@@ -548,7 +569,7 @@ class PresensiController extends Controller
                     ];
                 }
 
-                $totalPegawaiCount = Pegawai::where('is_active', true)->count();
+                $totalPegawaiCount = Pegawai::where('is_active', true)->excludeDosenLuar()->count();
                 $bundleData = $periode->toArray();
                 $bundleData['total_pegawai'] = $totalPegawaiCount;
 
@@ -572,7 +593,9 @@ class PresensiController extends Controller
             }
 
             // Mode Flat List (Default / Legacy)
-            $query = PresensiPegawai::with('pegawai')->where('presensi_periode_id', $periode->id);
+            $query = PresensiPegawai::with('pegawai')
+                ->where('presensi_periode_id', $periode->id)
+                ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar());
 
             if ($request->filled('search')) {
                 $query->where('pegawai_id', '=', trim($request->search));
@@ -601,6 +624,7 @@ class PresensiController extends Controller
             $presensiList = $query->paginate($limit);
 
             $totalPegawai = PresensiPegawai::where('presensi_periode_id', $periode->id)
+                ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
                 ->distinct('pegawai_id')
                 ->count('pegawai_id');
 
@@ -776,6 +800,11 @@ class PresensiController extends Controller
                 $canClockIn = true;
                 $canClockOut = false;
             }
+        }
+
+        if ($employee->isDosenLuar()) {
+            $canClockIn = false;
+            $canClockOut = false;
         }
 
         $schedulePayload = $schedule ? [
@@ -1133,6 +1162,14 @@ class PresensiController extends Controller
 
         $attendance = Attendance::findOrFail($id);
         $validated = $request->validated();
+
+        $targetPegawai = Pegawai::find($attendance->pegawai_id);
+        if ($targetPegawai && $targetPegawai->isDosenLuar()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai.',
+            ], 422);
+        }
         $oldValues = $attendance->getOriginal();
 
         $tanggal = $validated['tanggal'] ?? Carbon::parse($attendance->getAttribute('tanggal'))->toDateString();
@@ -1278,6 +1315,14 @@ class PresensiController extends Controller
 
         $periodeId = (int) $validated['presensi_periode_id'];
         $pegawaiId = (int) $validated['pegawai_id'];
+        $targetPegawai = Pegawai::find($pegawaiId);
+        if ($targetPegawai && $targetPegawai->isDosenLuar()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai dan tidak masuk ke bundle.',
+            ], 422);
+        }
+
         $tanggal = $validated['tanggal'];
         $statusKehadiran = $validated['status_kehadiran'];
         $jamMasuk = !empty($validated['jam_masuk']) ? $this->normalizeJamInput($validated['jam_masuk']) : null;
@@ -1401,6 +1446,14 @@ class PresensiController extends Controller
 
         $validated = $request->validated();
 
+        $targetPegawai = Pegawai::find($validated['pegawai_id']);
+        if ($targetPegawai && $targetPegawai->isDosenLuar()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai.',
+            ], 422);
+        }
+
         $existing = Attendance::where('pegawai_id', $validated['pegawai_id'])
             ->whereDate('tanggal', $validated['tanggal'])
             ->first();
@@ -1450,6 +1503,14 @@ class PresensiController extends Controller
             'status_kehadiran' => 'required|in:hadir,izin,sakit,alfa,dinas,terlambat',
             'catatan' => 'nullable|string',
         ]);
+
+        $targetPegawai = Pegawai::find($validated['pegawai_id']);
+        if ($targetPegawai && $targetPegawai->isDosenLuar()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai.',
+            ], 422);
+        }
 
         $presensi = Attendance::create([
             'pegawai_id' => $validated['pegawai_id'],
@@ -1561,7 +1622,11 @@ class PresensiController extends Controller
                                             }
 
                                             $pegId = $rawPegId;
-                                            if (!Pegawai::where('id', $pegId)->exists()) {
+                                            $existingPegawai = Pegawai::find($pegId);
+                                            if ($existingPegawai && $existingPegawai->isDosenLuar()) {
+                                                continue;
+                                            }
+                                            if (!$existingPegawai) {
                                                 try {
                                                     $p = new Pegawai();
                                                     $p->id = $pegId;
@@ -1919,7 +1984,7 @@ class PresensiController extends Controller
                         || str_contains(strtolower($komp->kode), 'TRANSPORT');
 
                     if ($isPresensiKomp) {
-                        $isBebasAbsensi = isset($peg->terdampak_absensi) && !$peg->terdampak_absensi;
+                        $isBebasAbsensi = (isset($peg->terdampak_absensi) && !$peg->terdampak_absensi) || $peg->isDosenLuar();
                         $tarifHarian = $nominal > 0 ? $nominal : 10000;
                         $nominalPresensi = $isBebasAbsensi ? 0.0 : ($validAttendanceDays * $tarifHarian);
                         $totalTunjangan += $nominalPresensi;
@@ -1994,7 +2059,7 @@ class PresensiController extends Controller
                         'total_honor_sks' => $honorSks,
                         'total_sks_diampu' => $totalSksDiampu,
                         'total_tunjangan_fungsional' => 0.0,
-                        'jumlah_hari_hadir_tepat_waktu' => (isset($peg->terdampak_absensi) && !$peg->terdampak_absensi) ? 0 : $validAttendanceDays,
+                        'jumlah_hari_hadir_tepat_waktu' => ((isset($peg->terdampak_absensi) && !$peg->terdampak_absensi) || $peg->isDosenLuar()) ? 0 : $validAttendanceDays,
                         'total_tunjangan' => $totalTunjangan,
                         'total_potongan' => $totalPotongan,
                         'total_pph21' => 0.0,
@@ -2003,7 +2068,7 @@ class PresensiController extends Controller
                         'status_transfer' => 'draft',
                         'nomor_rekening' => $peg->nomor_rekening,
                         'bank_nama' => $peg->nama_bank,
-                        'catatan' => (isset($peg->terdampak_absensi) && !$peg->terdampak_absensi)
+                        'catatan' => ((isset($peg->terdampak_absensi) && !$peg->terdampak_absensi) || $peg->isDosenLuar())
                             ? "Draft Payroll dari Bundle {$periode->nama_periode} (Bebas Absensi / 0 Potongan & Insentif)"
                             : "Draft Payroll dari Bundle {$periode->nama_periode} (Presensi: {$validAttendanceDays} Hari Hadir Valid)",
                     ]

@@ -261,8 +261,10 @@ class PayrollCalculationService
                 || str_contains(strtolower($komp->kode), 'PRESENSI')
                 || str_contains(strtolower($komp->kode), 'TRANSPORT');
 
+            $isBebasAbsensi = (isset($pegawai->terdampak_absensi) && !$pegawai->terdampak_absensi) || $pegawai->isDosenLuar();
+
             if ($isPresensiKomponen && $komp->kode !== 'POT_KETERLAMBATAN' && $komp->kode !== 'POT_ALPHA') {
-                if (isset($pegawai->terdampak_absensi) && !$pegawai->terdampak_absensi) {
+                if ($isBebasAbsensi) {
                     $nominal = 0.0;
                     $keterangan = "Bebas Presensi / Tidak Terdampak Absensi";
                 } else {
@@ -272,7 +274,7 @@ class PayrollCalculationService
                     $keterangan = "Kehadiran: {$hariHadirValid} Hari @ Rp " . number_format($tarifHarian, 0, ',', '.');
                 }
             } elseif ($komp->tipe_nilai === 'rumus_kehadiran') {
-                if (isset($pegawai->terdampak_absensi) && !$pegawai->terdampak_absensi) {
+                if ($isBebasAbsensi) {
                     $nominal = 0.0;
                     $keterangan = "Bebas Presensi / Tidak Terdampak Absensi";
                 } else {

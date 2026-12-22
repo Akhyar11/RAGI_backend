@@ -37,6 +37,12 @@ class AttendanceService
      */
     public function processClockIn(Pegawai $employee, array $data): Attendance
     {
+        if ($employee->isDosenLuar()) {
+            throw ValidationException::withMessages([
+                'attendance' => ['Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai.'],
+            ]);
+        }
+
         $now = Carbon::now();
 
         // Resolusi occurrence shift (tanggal dinas). Mendukung shift lintas hari
@@ -580,6 +586,12 @@ class AttendanceService
      */
     public function processClockOut(Pegawai $employee, array $data): Attendance
     {
+        if ($employee->isDosenLuar()) {
+            throw ValidationException::withMessages([
+                'attendance' => ['Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai.'],
+            ]);
+        }
+
         $now = Carbon::now();
 
         // Cari record terbuka: hari ini dulu, fallback ke shift lintas hari kemarin.

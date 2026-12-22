@@ -2,11 +2,18 @@
 
 namespace Tests\Feature;
 
+use App\Models\Menu;
+use App\Models\Permission;
 use App\Models\Role;
+use App\Models\ShiftScheduleDay;
+use App\Models\ShiftTemplate;
 use App\Models\Simpeg\Pegawai;
 use App\Models\Simpeg\PresensiPegawai;
 use App\Models\Simpeg\PresensiPeriode;
 use App\Models\User;
+use App\Services\AttendanceCutoffService;
+use App\Services\AttendanceService;
+use App\Services\FingerprintSyncService;
 use App\Services\Simpeg\PresensiBundleService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -179,7 +186,7 @@ class SimpegPresensiAutoBundleTest extends TestCase
             ]);
     }
 
-    public function test_bundle_matrix_excludes_dosen_luar_when_printing_bundle()
+    public function test_bundle_sync_and_matrix_always_exclude_dosen_luar()
     {
         $dosenLuar = Pegawai::create([
             'nip' => '199505052024011099',
@@ -197,7 +204,7 @@ class SimpegPresensiAutoBundleTest extends TestCase
             'status_kehadiran' => 'hadir',
         ]);
 
-        PresensiPegawai::create([
+        $legacyDosenLuarLog = PresensiPegawai::create([
             'pegawai_id' => $dosenLuar->id,
             'tanggal' => '2026-01-28',
             'jam_masuk' => '08:10:00',
@@ -207,20 +214,196 @@ class SimpegPresensiAutoBundleTest extends TestCase
         app(PresensiBundleService::class)->autoSyncBundlesFromRealtime();
         $bundle = PresensiPeriode::where('bulan_tahun', '2026-02')->firstOrFail();
 
-        // Tampilan normal masih menyertakan status_kepegawaian setiap pegawai
+        // Log dosen_luar tidak ditautkan ke bundle dan tidak dihitung di total_record
+        $this->assertNull($legacyDosenLuarLog->fresh()->presensi_periode_id);
+        $this->assertEquals(1, $bundle->total_record);
+
+        // Tampilan matriks normal maupun cetak tidak menyertakan pegawai berstatus dosen_luar
         $resNormal = $this->actingAs($this->admin, 'api')
             ->getJson("/api/simpeg/presensi/{$bundle->id}?bundle=1&view=matrix");
         $resNormal->assertStatus(200);
         $normalIds = collect($resNormal->json('data.matrix'))->pluck('pegawai_id')->all();
         $this->assertContains($this->pegawai1->id, $normalIds);
-        $this->assertContains($dosenLuar->id, $normalIds);
+        $this->assertNotContains($dosenLuar->id, $normalIds);
 
-        // Mode cetak bundle (exclude_dosen_luar=1) mengecualikan pegawai berstatus dosen_luar
         $resCetak = $this->actingAs($this->admin, 'api')
             ->getJson("/api/simpeg/presensi/{$bundle->id}?bundle=1&view=matrix&exclude_dosen_luar=1");
         $resCetak->assertStatus(200);
         $cetakIds = collect($resCetak->json('data.matrix'))->pluck('pegawai_id')->all();
         $this->assertContains($this->pegawai1->id, $cetakIds);
         $this->assertNotContains($dosenLuar->id, $cetakIds);
+    }
+
+    public function test_dosen_luar_cannot_record_attendance_via_any_entry_point()
+    {
+        $shift = ShiftTemplate::create([
+            'name' => 'Reguler',
+            'is_active' => true,
+        ]);
+        ShiftScheduleDay::create([
+            'shift_template_id' => $shift->id,
+            'day_of_week' => Carbon::parse('2026-10-12')->dayOfWeek,
+            'start_time' => '08:00:00',
+            'end_time' => '17:00:00',
+            'is_day_off' => false,
+        ]);
+
+        $dosenLuarUser = User::factory()->create([
+            'username' => 'dosen.luar.test',
+            'email' => 'dosen.luar@campus.ac.id',
+        ]);
+        $dosenRole = Role::firstOrCreate(['slug' => 'dosen'], ['name' => 'Dosen Pengajar']);
+        $permCreate = Permission::firstOrCreate(
+            ['slug' => 'simpeg.presensi.create'],
+            ['name' => 'Tambah Presensi', 'module' => 'simpeg', 'action' => 'create']
+        );
+        $dosenRole->permissions()->syncWithoutDetaching([$permCreate->id]);
+        $dosenLuarUser->roles()->sync([$dosenRole->id]);
+
+        $dosenLuar = Pegawai::create([
+            'user_id' => $dosenLuarUser->id,
+            'nip' => '199505052024011088',
+            'nama_lengkap' => 'Dr. Dosen Luar Absen',
+            'jenis_pegawai' => 'dosen',
+            'status_kepegawaian' => 'dosen_luar',
+            'shift_template_id' => $shift->id,
+            'status' => 'aktif',
+            'is_active' => true,
+        ]);
+
+        // 1. Mobile / Web Clock-in & Clock-out ditolak
+        $clockInRes = $this->actingAs($dosenLuarUser, 'api')
+            ->postJson('/api/v1/attendance/clock-in', [
+                'latitude' => -7.5,
+                'longitude' => 110.8,
+                'accuracy' => 10,
+            ]);
+        $clockInRes->assertStatus(422);
+
+        $clockOutRes = $this->actingAs($dosenLuarUser, 'api')
+            ->postJson('/api/v1/attendance/clock-out', [
+                'latitude' => -7.5,
+                'longitude' => 110.8,
+                'accuracy' => 10,
+            ]);
+        $clockOutRes->assertStatus(422);
+
+        // 2. Manual store oleh admin ditolak
+        $manualRes = $this->actingAs($this->admin, 'api')
+            ->postJson('/api/simpeg/presensi', [
+                'pegawai_id' => $dosenLuar->id,
+                'tanggal' => '2026-10-12',
+                'jam_masuk' => '08:00:00',
+                'status_kehadiran' => 'hadir',
+            ]);
+        $manualRes->assertStatus(422);
+
+        // 3. Sinkronisasi fingerprint melewatkan dosen_luar
+        $fpResult = app(FingerprintSyncService::class)->syncPunchLogs([
+            'device_code' => 'FP-01',
+            'logs' => [
+                ['pin' => $dosenLuar->nip, 'timestamp' => '2026-10-12 08:00:00', 'in_out_mode' => 0],
+            ],
+        ]);
+        $this->assertEquals(0, $fpResult['synced_count']);
+        $this->assertEquals(1, $fpResult['skipped_count']);
+
+        // 4. Cut-off harian tidak menandai dosen_luar sebagai alfa
+        app(AttendanceCutoffService::class)->runDailyCutoff('2026-10-12');
+
+        $this->assertDatabaseMissing('simpeg_presensi_pegawai', [
+            'pegawai_id' => $dosenLuar->id,
+        ]);
+    }
+
+    public function test_presensi_menu_hidden_only_for_dosen_luar()
+    {
+        $permRead = Permission::firstOrCreate(
+            ['slug' => 'simpeg.presensi.read'],
+            ['name' => 'Lihat Presensi', 'module' => 'simpeg', 'action' => 'read']
+        );
+        $permCuti = Permission::firstOrCreate(
+            ['slug' => 'simpeg.cuti.read'],
+            ['name' => 'Lihat Cuti', 'module' => 'simpeg', 'action' => 'read']
+        );
+
+        $dosenRole = Role::firstOrCreate(['slug' => 'dosen'], ['name' => 'Dosen Pengajar']);
+        $dosenRole->permissions()->syncWithoutDetaching([$permRead->id, $permCuti->id]);
+
+        $groupMenu = Menu::create([
+            'name' => 'LAYANAN & KINERJA',
+            'url' => '#layanan_simpeg',
+            'module' => 'simpeg',
+            'order_index' => 1,
+            'is_active' => true,
+        ]);
+        $presensiMenu = Menu::create([
+            'parent_id' => $groupMenu->id,
+            'name' => 'Presensi Pegawai',
+            'url' => '/simpeg/presensi',
+            'module' => 'simpeg',
+            'permission_id' => $permRead->id,
+            'order_index' => 1,
+            'is_active' => true,
+        ]);
+        $cutiMenu = Menu::create([
+            'parent_id' => $groupMenu->id,
+            'name' => 'Pengajuan Izin Kerja',
+            'url' => '/simpeg/cuti',
+            'module' => 'simpeg',
+            'permission_id' => $permCuti->id,
+            'order_index' => 2,
+            'is_active' => true,
+        ]);
+        $dosenRole->menus()->syncWithoutDetaching([$groupMenu->id, $presensiMenu->id, $cutiMenu->id]);
+
+        $dosenTetapUser = User::factory()->create(['username' => 'dosen.tetap', 'email' => 'tetap@campus.ac.id']);
+        $dosenTetapUser->roles()->sync([$dosenRole->id]);
+        Pegawai::create([
+            'user_id' => $dosenTetapUser->id,
+            'nip' => '198501012010011001',
+            'nama_lengkap' => 'Dosen Tetap',
+            'jenis_pegawai' => 'dosen',
+            'status_kepegawaian' => 'tetap_yayasan',
+            'status' => 'aktif',
+            'is_active' => true,
+        ]);
+
+        $dosenLuarUser = User::factory()->create(['username' => 'dosen.luar.menu', 'email' => 'luar.menu@campus.ac.id']);
+        $dosenLuarUser->roles()->sync([$dosenRole->id]);
+        Pegawai::create([
+            'user_id' => $dosenLuarUser->id,
+            'nip' => '199505052024011077',
+            'nama_lengkap' => 'Dosen Luar Menu',
+            'jenis_pegawai' => 'dosen',
+            'status_kepegawaian' => 'dosen_luar',
+            'status' => 'aktif',
+            'is_active' => true,
+        ]);
+
+        // Dosen Tetap masih melihat menu Presensi Pegawai
+        $resTetap = $this->actingAs($dosenTetapUser, 'api')
+            ->getJson('/api/menus/my-menus?module=simpeg');
+        $resTetap->assertStatus(200);
+        $tetapChildUrls = collect($resTetap->json('data'))
+            ->flatMap(fn ($m) => collect($m['children'] ?? [])->pluck('url'))
+            ->all();
+        $this->assertContains('/simpeg/presensi', $tetapChildUrls);
+        $this->assertContains('/simpeg/cuti', $tetapChildUrls);
+
+        // Dosen Luar tidak melihat menu Presensi Pegawai, namun menu SIMPEG lain tetap tampil
+        $resLuar = $this->actingAs($dosenLuarUser, 'api')
+            ->getJson('/api/menus/my-menus?module=simpeg');
+        $resLuar->assertStatus(200);
+        $luarChildUrls = collect($resLuar->json('data'))
+            ->flatMap(fn ($m) => collect($m['children'] ?? [])->pluck('url'))
+            ->all();
+        $this->assertNotContains('/simpeg/presensi', $luarChildUrls);
+        $this->assertContains('/simpeg/cuti', $luarChildUrls);
+
+        // Akses endpoint presensi pegawai langsung juga ditolak untuk Dosen Luar
+        $this->actingAs($dosenLuarUser, 'api')
+            ->getJson('/api/simpeg/presensi')
+            ->assertStatus(403);
     }
 }

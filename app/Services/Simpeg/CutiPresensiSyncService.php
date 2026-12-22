@@ -72,6 +72,10 @@ class CutiPresensiSyncService
             return;
         }
 
+        if ($cuti->pegawai?->isDosenLuar()) {
+            return;
+        }
+
         $start = Carbon::parse($cuti->tanggal_mulai)->startOfDay();
         $end = Carbon::parse($cuti->tanggal_selesai)->startOfDay();
         if ($end->lessThan($start)) {

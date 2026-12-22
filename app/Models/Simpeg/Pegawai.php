@@ -16,6 +16,24 @@ class Pegawai extends Model
 
     public const STATUS_AKTIF = 'aktif';
 
+    public static function isStatusDosenLuar(?string $status): bool
+    {
+        return strtolower(str_replace(' ', '_', trim((string) $status))) === 'dosen_luar';
+    }
+
+    public function isDosenLuar(): bool
+    {
+        return self::isStatusDosenLuar($this->status_kepegawaian);
+    }
+
+    public function scopeExcludeDosenLuar($query)
+    {
+        return $query->where(function ($q) {
+            $q->whereNull('status_kepegawaian')
+              ->orWhereRaw("LOWER(REPLACE(TRIM(status_kepegawaian), ' ', '_')) != 'dosen_luar'");
+        });
+    }
+
     protected $table = 'simpeg_pegawai';
 
     protected $fillable = [
