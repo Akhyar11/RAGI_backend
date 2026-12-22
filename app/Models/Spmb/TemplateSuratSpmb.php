@@ -49,9 +49,13 @@ class TemplateSuratSpmb extends Model
         'nama_penandatangan',
         'jabatan_penandatangan',
         'nip_penandatangan',
+        'tanda_tangan_gambar',
         'penandatangan_pegawai_id',
         'catatan_kaki',
     ];
+
+    /** Gambar tanda tangan besar: tidak ikut daftar; dibuka eksplisit di show/store/update. */
+    protected $hidden = ['tanda_tangan_gambar'];
 
     protected $casts = [
         'is_active' => 'boolean',

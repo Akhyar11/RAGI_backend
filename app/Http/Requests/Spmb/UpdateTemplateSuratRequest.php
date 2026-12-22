@@ -71,6 +71,20 @@ class UpdateTemplateSuratRequest extends FormRequest
             'nip_penandatangan' => 'nullable|string|max:100',
             'penandatangan_pegawai_id' => ['nullable', 'integer', Rule::exists('simpeg_pegawai', 'id')->where('status', Pegawai::STATUS_AKTIF)->whereNull('deleted_at')],
             'catatan_kaki' => 'nullable|string',
+            'tanda_tangan_gambar' => [
+                'bail',
+                'nullable',
+                'string',
+                'max:300000',
+                'regex:/^data:image\/png;base64,[A-Za-z0-9+\/=]+$/',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    $biner = base64_decode(substr($value, strlen('data:image/png;base64,')), true);
+                    $info = $biner === false ? false : @getimagesizefromstring($biner);
+                    if ($info === false || ($info[2] ?? null) !== IMAGETYPE_PNG) {
+                        $fail('Tanda tangan harus berupa gambar PNG yang valid.');
+                    }
+                },
+            ],
         ];
     }
 
@@ -83,6 +97,8 @@ class UpdateTemplateSuratRequest extends FormRequest
             'klasifikasi_surat_id.exists' => 'Klasifikasi surat harus berasal dari master klasifikasi Arsip.',
             'unit_surat_id.required' => 'Pilih unit penerbit dari master Arsip.',
             'unit_surat_id.exists' => 'Unit penerbit harus berasal dari master unit Arsip yang aktif.',
+            'tanda_tangan_gambar.regex' => 'Tanda tangan harus berupa gambar PNG (data URI).',
+            'tanda_tangan_gambar.max' => 'Gambar tanda tangan terlalu besar.',
             'penandatangan_pegawai_id.exists' => 'Penandatangan harus pegawai SIMPEG yang berstatus aktif.',
         ];
     }

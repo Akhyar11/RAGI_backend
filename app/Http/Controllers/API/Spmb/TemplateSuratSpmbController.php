@@ -169,6 +169,7 @@ class TemplateSuratSpmbController extends Controller
     private function denganPenandatangan(TemplateSuratSpmb $template): TemplateSuratSpmb
     {
         $template->load('penandatanganPegawai');
+        $template->makeVisible('tanda_tangan_gambar');
         $template->setAttribute('penandatangan', $template->ringkasanPenandatangan());
         $template->unsetRelation('penandatanganPegawai');
 

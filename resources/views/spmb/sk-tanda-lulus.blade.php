@@ -335,7 +335,11 @@
         <div class="signature-block">
             <p class="place-date">{{ $kotaPenetapan }}, {{ $tanggalPenetapan }}</p>
             <p class="role">{{ $jabatanPenandatangan }}</p>
-            <div class="signature-space"></div>
+            <div class="signature-space">
+                @if(!empty($tandaTanganDataUri))
+                    <img src="{{ $tandaTanganDataUri }}" alt="Tanda tangan" style="height: 16mm;">
+                @endif
+            </div>
             <p class="signature-name">{{ $namaPenandatangan }}</p>
             @if(!empty($nipPenandatangan))
                 <p class="signature-nip">NIP/NIDN: {{ $nipPenandatangan }}</p>

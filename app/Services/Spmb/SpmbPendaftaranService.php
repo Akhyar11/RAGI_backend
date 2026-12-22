@@ -848,6 +848,7 @@ class SpmbPendaftaranService
             'namaPenandatangan' => $namaPenandatangan,
             'jabatanPenandatangan' => $jabatanPenandatangan,
             'nipPenandatangan' => $nipPenandatangan,
+            'tandaTanganDataUri' => $template?->tanda_tangan_gambar ?: null,
             'catatanKaki' => $catatanKaki,
             'prodiDiterimaNama' => $prodiDiterimaNama,
             'jenjangDiterima' => $jenjangDiterima,
@@ -1132,10 +1133,10 @@ class SpmbPendaftaranService
      */
     public function updateTemplateSurat(TemplateSuratSpmb $template, array $data): TemplateSuratSpmb
     {
-        $oldValues = $template->getOriginal();
+        $oldValues = $this->samarkanTandaTangan($template->getOriginal());
         $template->update($data);
         $template->load(['jalurMasuk', 'gelombang', 'module', 'klasifikasiSurat', 'unitSurat']);
-        $newValues = $template->getChanges();
+        $newValues = $this->samarkanTandaTangan($template->getChanges());
 
         try {
             AuditLogService::record(
@@ -1154,12 +1155,22 @@ class SpmbPendaftaranService
         return $template;
     }
 
+    /** Audit log tidak menyimpan isi gambar tanda tangan (base64 besar), hanya penanda perubahannya. */
+    private function samarkanTandaTangan(array $nilai): array
+    {
+        if (array_key_exists('tanda_tangan_gambar', $nilai)) {
+            $nilai['tanda_tangan_gambar'] = $nilai['tanda_tangan_gambar'] ? '[diubah]' : null;
+        }
+
+        return $nilai;
+    }
+
     /**
      * Hapus template surat
      */
     public function deleteTemplateSurat(TemplateSuratSpmb $template): void
     {
-        $oldValues = $template->getOriginal();
+        $oldValues = $this->samarkanTandaTangan($template->getOriginal());
         $tableName = $template->getTable();
         $id = (int) $template->id;
         $template->delete();
