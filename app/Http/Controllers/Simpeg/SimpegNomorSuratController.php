@@ -620,6 +620,62 @@ class SimpegNomorSuratController extends Controller
     }
 
     /**
+     * Mengunduh PDF Lembar Disposisi resmi yang ditandatangani Pimpinan oleh pegawai penerima disposisi.
+     */
+    public function downloadLembarDisposisi(Request $request, int $id)
+    {
+        $user = $request->user();
+        $surat = SuratMasuk::findOrFail($id);
+        $pegawai = Pegawai::where('user_id', $user->id)->first();
+
+        $canManageAll = $user->isAdmin()
+            || $user->hasPermission('arsip.surat_masuk.read')
+            || $user->hasPermission('simpeg.pegawai.manage');
+        $isOwner = $pegawai && $surat->isAssignedToPegawai((int) $pegawai->id);
+
+        if (! $canManageAll && ! $isOwner) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Akses Ditolak: Lembar Disposisi ini hanya dapat diakses oleh pegawai penerima disposisi.',
+            ], 403);
+        }
+
+        if ($surat->status_disposisi === SuratMasuk::STATUS_BELUM_DISPOSISI && empty($surat->disposisi_at)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Lembar Disposisi belum tersedia.',
+            ], 400);
+        }
+
+        $pdfBytes = $this->suratMasukService->getLembarDisposisiPdfBytes($surat);
+
+        try {
+            \App\Services\AuditLogService::record(
+                module: 'SIMPEG',
+                action: 'download_lembar_disposisi',
+                tableName: 'core_arsip_surat_masuk',
+                recordId: $surat->id,
+                oldValues: null,
+                newValues: [
+                    'nomor_agenda' => $surat->nomor_agenda,
+                    'downloaded_at' => now()->toIso8601String(),
+                ]
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log download Lembar Disposisi SIMPEG: ' . $e->getMessage());
+        }
+
+        $safeAgenda = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $surat->nomor_agenda) ?: (string) $surat->id;
+        $filename = "Lembar_Disposisi_{$safeAgenda}.pdf";
+        $dispositionType = $request->query('download') ? 'attachment' : 'inline';
+
+        return response($pdfBytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "{$dispositionType}; filename=\"{$filename}\"",
+        ]);
+    }
+
+    /**
      * Pegawai penerima disposisi memperbarui status tindak lanjut surat masuk.
      */
     public function tindakLanjutSuratMasuk(TindakLanjutSuratMasukRequest $request, int $id): JsonResponse

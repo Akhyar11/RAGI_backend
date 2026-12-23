@@ -16,12 +16,14 @@ class SuratMasuk extends Model
     use HasFactory, SoftDeletes;
 
     public const SIFAT_BIASA = 'biasa';
+    public const SIFAT_RUTIN = 'rutin';
     public const SIFAT_PENTING = 'penting';
     public const SIFAT_SEGERA = 'segera';
     public const SIFAT_RAHASIA = 'rahasia';
 
     public const SIFAT_VALUES = [
         self::SIFAT_BIASA,
+        self::SIFAT_RUTIN,
         self::SIFAT_PENTING,
         self::SIFAT_SEGERA,
         self::SIFAT_RAHASIA,
@@ -56,10 +58,14 @@ class SuratMasuk extends Model
         'sifat_surat',
         'isi_ringkas',
         'file_surat_path',
+        'lembar_disposisi_path',
+        'lembar_disposisi_generated_at',
         'disposisi_pegawai_id',
         'disposisi_by',
         'disposisi_at',
+        'disposisi_ttd_path',
         'disposisi_catatan',
+        'disposisi_catatan_lain',
         'status_disposisi',
         'pegawai_dibaca_at',
         'catatan_tindak_lanjut',
@@ -71,6 +77,7 @@ class SuratMasuk extends Model
         'tanggal_surat' => 'date:Y-m-d',
         'tanggal_terima' => 'date:Y-m-d',
         'tanggal_acara' => 'date:Y-m-d',
+        'lembar_disposisi_generated_at' => 'datetime',
         'disposisi_at' => 'datetime',
         'pegawai_dibaca_at' => 'datetime',
         'tindak_lanjut_at' => 'datetime',
@@ -79,6 +86,10 @@ class SuratMasuk extends Model
     protected $appends = [
         'file_surat_url',
         'has_file',
+        'lembar_disposisi_url',
+        'has_lembar_disposisi',
+        'disposisi_ttd_url',
+        'has_disposisi_ttd',
         'disposisi_pegawai_ids',
     ];
 
@@ -94,6 +105,34 @@ class SuratMasuk extends Model
     public function getHasFileAttribute(): bool
     {
         return ! empty($this->file_surat_path);
+    }
+
+    public function getLembarDisposisiUrlAttribute(): ?string
+    {
+        if (empty($this->lembar_disposisi_path)) {
+            return null;
+        }
+
+        return app(FileStorageService::class)->url($this->lembar_disposisi_path);
+    }
+
+    public function getHasLembarDisposisiAttribute(): bool
+    {
+        return ! empty($this->lembar_disposisi_path);
+    }
+
+    public function getDisposisiTtdUrlAttribute(): ?string
+    {
+        if (empty($this->disposisi_ttd_path)) {
+            return null;
+        }
+
+        return app(FileStorageService::class)->url($this->disposisi_ttd_path);
+    }
+
+    public function getHasDisposisiTtdAttribute(): bool
+    {
+        return ! empty($this->disposisi_ttd_path);
     }
 
     public function disposisiPegawai(): BelongsTo

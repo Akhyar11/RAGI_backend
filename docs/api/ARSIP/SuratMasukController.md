@@ -4,9 +4,9 @@
 > **Base URL**: `/api/arsip/surat-masuk`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-12-09  
-> **Diperbarui**: 2026-12-22
+> **Diperbarui**: 2026-12-23
 
-Controller ini mengelola pencatatan surat eksternal yang masuk ke kampus Politeknik Indonusa Surakarta dengan workflow 2 tahap: Admin ARSIP mencatat surat masuk tanpa input disposisi (notifikasi dikirim ke Pimpinan), lalu role **Pimpinan** menunjuk 1 pegawai/dosen SIMPEG penerima disposisi (notifikasi dikirim kembali ke Admin ARSIP dan ke pegawai yang ditunjuk pada modul SIMPEG).
+Controller ini mengelola pencatatan surat eksternal yang masuk ke kampus Politeknik Indonusa Surakarta dengan workflow 2 tahap: Admin ARSIP mencatat surat masuk tanpa input disposisi (notifikasi dikirim ke Pimpinan), lalu role **Pimpinan** menunjuk 1 atau lebih pegawai/dosen SIMPEG penerima disposisi (otomatis menerbitkan PDF **Lembar Disposisi** serta mengirim notifikasi ke Admin ARSIP dan pegawai yang ditunjuk pada modul SIMPEG).
 
 ## Daftar Endpoint
 
@@ -17,8 +17,9 @@ Controller ini mengelola pencatatan surat eksternal yang masuk ke kampus Politek
 | POST | `/api/arsip/surat-masuk` | Tambah surat masuk eksternal baru (oleh Admin ARSIP, tanpa field disposisi) | ✅ `arsip.surat_masuk.create` |
 | GET | `/api/arsip/surat-masuk/{id}` | Detail surat masuk & riwayat disposisi | ✅ `arsip.surat_masuk.read` |
 | PUT | `/api/arsip/surat-masuk/{id}` | Ubah metadata surat masuk (mendukung `_method=PUT` multipart; disposisi diabaikan untuk non-pimpinan) | ✅ `arsip.surat_masuk.update` |
-| POST | `/api/arsip/surat-masuk/{id}/disposisi` | Tunjuk 1 pegawai penerima disposisi / tugas (khusus Pimpinan) | ✅ `pimpinan` / `arsip.surat_masuk.disposisi` |
+| POST | `/api/arsip/surat-masuk/{id}/disposisi` | Tunjuk pegawai penerima disposisi, simpan perintah/catatan lain & terbitkan PDF Lembar Disposisi (khusus Pimpinan) | ✅ `pimpinan` / `arsip.surat_masuk.disposisi` |
 | GET | `/api/arsip/surat-masuk/{id}/download-file` | Ambil Signed URL unduh berkas scan surat masuk | ✅ `arsip.surat_masuk.read` |
+| GET | `/api/arsip/surat-masuk/{id}/download-lembar-disposisi` | Unduh / tampilkan PDF Lembar Disposisi yang telah disetujui Pimpinan | ✅ `arsip.surat_masuk.read` / `arsip.surat_masuk.disposisi` / `pimpinan` |
 | DELETE | `/api/arsip/surat-masuk/{id}` | Hapus data surat masuk (soft delete) | ✅ `arsip.surat_masuk.delete` |
 
 ---
@@ -40,7 +41,7 @@ Controller ini mengelola pencatatan surat eksternal yang masuk ke kampus Politek
 |---|---|---|---|---|
 | `search` | string | ❌ | — | Cari berdasarkan nomor agenda, nomor surat asal, asal surat, perihal, isi ringkas, catatan disposisi, atau nama/NIP/NIDN pegawai disposisi |
 | `status_disposisi` | string | ❌ | — | Filter status disposisi: `belum_disposisi`, `didisposisikan`, `diproses`, `selesai` |
-| `sifat_surat` | string | ❌ | — | Filter sifat surat: `biasa`, `penting`, `segera`, `rahasia` |
+| `sifat_surat` | string | ❌ | — | Filter sifat surat: `biasa`, `rutin`, `penting`, `segera`, `rahasia` |
 | `disposisi_pegawai_id` | integer | ❌ | — | Filter ID pegawai penerima disposisi |
 | `has_file` | boolean/string | ❌ | — | Filter kelengkapan berkas (`1`/`true` atau `0`/`false`) |
 | `tanggal_dari` | date | ❌ | — | Filter `tanggal_terima` minimal (`YYYY-MM-DD`) |
@@ -192,7 +193,7 @@ Controller ini mengelola pencatatan surat eksternal yang masuk ke kampus Politek
 | `tanggal_surat` | date | ✅ | Tanggal yang tertera pada surat eksternal |
 | `tanggal_terima` | date | ✅ | Tanggal surat diterima di kampus |
 | `perihal` | string (max 255) | ✅ | Perihal / ringkasan pokok surat |
-| `sifat_surat` | string | ❌ | Default `biasa` (`biasa`, `penting`, `segera`, `rahasia`) |
+| `sifat_surat` | string | ❌ | Default `biasa` (`biasa`, `rutin`, `penting`, `segera`, `rahasia`) |
 | `isi_ringkas` | string | ❌ | Uraian singkat isi surat |
 | `disposisi_pegawai_id` | integer | ❌ | ID pegawai dari `simpeg_pegawai` jika langsung didisposisikan |
 | `disposisi_catatan` | string | ❌ | Instruksi/tugas disposisi untuk pegawai |
@@ -348,18 +349,21 @@ Controller ini mengelola pencatatan surat eksternal yang masuk ke kampus Politek
 ```json
 {
   "disposisi_pegawai_ids": [12, 15],
-  "disposisi_catatan": "Mohon menghadiri undangan sebagai perwakilan kampus dan kirim notulen."
+  "tanggal_acara": "2026-12-04",
+  "disposisi_catatan": "Mohon menghadiri undangan sebagai perwakilan kampus dan kirim notulen.",
+  "disposisi_catatan_lain": "Pengajuan WP 2 -> 15 orang.",
+  "disposisi_ttd_signature": "data:image/png;base64,iVBORw0KGgoAAA..."
 }
 ```
 
-Atau tetap mendukung format tunggal legacy `"disposisi_pegawai_id": 12` bila `disposisi_pegawai_ids` tidak dikirim.
+Atau tetap mendukung format tunggal legacy `"disposisi_pegawai_id": 12` bila `disposisi_pegawai_ids` tidak dikirim, serta unggah file opsional `disposisi_ttd_file` (PNG/JPG maks 2 MB) bila tidak menggunakan `disposisi_ttd_signature`. Setelah disetujui Pimpinan, sistem otomatis menyimpan tanda tangan pimpinan secara privat dan menghasilkan berkas PDF **Lembar Disposisi** (`lembar_disposisi_path`, `lembar_disposisi_url`, `has_lembar_disposisi`) di storage privat.
 
 ### Response Sukses (200 OK)
 
 ```json
 {
   "status": "success",
-  "message": "Disposisi surat masuk berhasil ditetapkan dan dikirim ke Admin Arsip serta pegawai bersangkutan.",
+  "message": "Disposisi surat masuk berhasil ditetapkan, Lembar Disposisi diterbitkan, dan dikirim ke Admin Arsip serta pegawai bersangkutan.",
   "data": {
     "id": 1,
     "nomor_agenda": "SM/ARSIP/2026/0001",
@@ -367,6 +371,13 @@ Atau tetap mendukung format tunggal legacy `"disposisi_pegawai_id": 12` bila `di
     "disposisi_pegawai_ids": [12, 15],
     "status_disposisi": "didisposisikan",
     "disposisi_catatan": "Mohon menghadiri undangan sebagai perwakilan kampus dan kirim notulen.",
+    "disposisi_catatan_lain": "Pengajuan WP 2 -> 15 orang.",
+    "has_disposisi_ttd": true,
+    "disposisi_ttd_path": "arsip/disposisi-ttd/2026/12/uuid.png",
+    "disposisi_ttd_url": "http://127.0.0.1:8000/api/files/view?path=arsip%2Fdisposisi-ttd%2F2026%2F12%2Fuuid.png&signature=...",
+    "has_lembar_disposisi": true,
+    "lembar_disposisi_path": "arsip/lembar-disposisi/2026/12/uuid.pdf",
+    "lembar_disposisi_url": "http://127.0.0.1:8000/api/files/view?path=arsip%2Flembar-disposisi%2F2026%2F12%2Fuuid.pdf&signature=...",
     "disposisi_pegawais": [
       {
         "id": 12,
@@ -441,7 +452,56 @@ Atau tetap mendukung format tunggal legacy `"disposisi_pegawai_id": 12` bila `di
 
 ---
 
-## 8. DELETE /api/arsip/surat-masuk/{id}
+## 8. GET /api/arsip/surat-masuk/{id}/download-lembar-disposisi
+
+> Mengunduh atau menampilkan dokumen PDF **Lembar Disposisi** resmi yang otomatis diterbitkan setelah disposisi disetujui Pimpinan (menyematkan tanda tangan digital Direktur/Pimpinan bila tersedia di `simpeg_tanda_tangan`).
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/pdf, application/json` | ✅ |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `download` | boolean/integer | ❌ | `0` | Kirim `1` untuk header `Content-Disposition: attachment` |
+
+### Response Sukses (200 OK)
+
+Mengembalikan stream biner PDF (`Content-Type: application/pdf`).
+
+### Response Error
+
+* **400 Bad Request (Belum Disetujui Pimpinan)**
+```json
+{
+  "status": "error",
+  "message": "Lembar Disposisi belum tersedia karena surat masuk belum disetujui/didisposisikan oleh Pimpinan."
+}
+```
+
+* **403 Forbidden**
+```json
+{
+  "status": "error",
+  "message": "Anda tidak memiliki hak akses untuk mengunduh Lembar Disposisi surat masuk."
+}
+```
+
+* **404 Not Found**
+```json
+{
+  "status": "error",
+  "message": "Data surat masuk tidak ditemukan."
+}
+```
+
+---
+
+## 9. DELETE /api/arsip/surat-masuk/{id}
 
 > Menghapus data surat masuk secara lunak (*soft delete*).
 

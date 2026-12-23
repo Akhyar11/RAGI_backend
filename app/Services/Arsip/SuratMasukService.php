@@ -14,12 +14,19 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 class SuratMasukService
 {
     public function __construct(
-        protected FileStorageService $fileStorage
+        protected FileStorageService $fileStorage,
+        protected ?LembarDisposisiPdfService $lembarDisposisiPdf = null
     ) {}
+
+    private function pdfService(): LembarDisposisiPdfService
+    {
+        return $this->lembarDisposisiPdf ?? app(LembarDisposisiPdfService::class);
+    }
 
     /**
      * Mengambil daftar surat masuk dengan filter, sorting, dan pagination.
@@ -190,6 +197,8 @@ class SuratMasukService
             $this->recordAudit('create_surat_masuk', $surat->id, [], $surat->getAttributes());
 
             if ($hasDisposisi) {
+                $this->generateAndStoreLembarDisposisi($surat);
+                $surat->refresh();
                 $this->scheduleDisposisiNotification($surat->id);
                 $this->scheduleDisposisiCompletedToAdminArsip($surat->id);
             } else {
@@ -263,10 +272,20 @@ class SuratMasukService
             if (array_key_exists('disposisi_pegawai_id', $data)) {
                 $newPegawaiId = ! empty($data['disposisi_pegawai_id']) ? (int) $data['disposisi_pegawai_id'] : null;
                 if ($newPegawaiId === null) {
+                    if (! empty($surat->lembar_disposisi_path)) {
+                        $this->fileStorage->delete($surat->lembar_disposisi_path, private: true);
+                    }
+                    if (! empty($surat->disposisi_ttd_path)) {
+                        $this->fileStorage->delete($surat->disposisi_ttd_path, private: true);
+                    }
                     $payload['disposisi_pegawai_id'] = null;
                     $payload['disposisi_by'] = null;
                     $payload['disposisi_at'] = null;
+                    $payload['disposisi_ttd_path'] = null;
                     $payload['disposisi_catatan'] = null;
+                    $payload['disposisi_catatan_lain'] = null;
+                    $payload['lembar_disposisi_path'] = null;
+                    $payload['lembar_disposisi_generated_at'] = null;
                     $payload['status_disposisi'] = SuratMasuk::STATUS_BELUM_DISPOSISI;
                     $payload['pegawai_dibaca_at'] = null;
                     $payload['catatan_tindak_lanjut'] = null;
@@ -280,6 +299,9 @@ class SuratMasukService
                     if (array_key_exists('disposisi_catatan', $data)) {
                         $payload['disposisi_catatan'] = $data['disposisi_catatan'];
                     }
+                    if (array_key_exists('disposisi_catatan_lain', $data)) {
+                        $payload['disposisi_catatan_lain'] = $data['disposisi_catatan_lain'];
+                    }
                     if ($pegawaiChanged || $surat->status_disposisi === SuratMasuk::STATUS_BELUM_DISPOSISI) {
                         $payload['status_disposisi'] = SuratMasuk::STATUS_DIDISPOSISIKAN;
                     }
@@ -289,13 +311,37 @@ class SuratMasukService
                         $payload['tindak_lanjut_at'] = null;
                     }
                 }
-            } elseif (array_key_exists('disposisi_catatan', $data) && $surat->disposisi_pegawai_id) {
-                $payload['disposisi_catatan'] = $data['disposisi_catatan'];
+            } elseif ($surat->disposisi_pegawai_id || $surat->status_disposisi !== SuratMasuk::STATUS_BELUM_DISPOSISI) {
+                if (array_key_exists('disposisi_catatan', $data)) {
+                    $payload['disposisi_catatan'] = $data['disposisi_catatan'];
+                }
+                if (array_key_exists('disposisi_catatan_lain', $data)) {
+                    $payload['disposisi_catatan_lain'] = $data['disposisi_catatan_lain'];
+                }
             }
 
             $surat->update($payload);
             $newValues = $surat->getChanges();
             $surat->refresh();
+
+            $lembarFieldsChanged = $surat->wasChanged([
+                'perihal',
+                'nomor_surat_asal',
+                'asal_surat',
+                'sifat_surat',
+                'tanggal_terima',
+                'tanggal_acara',
+                'jam_mulai_acara',
+                'jam_selesai_acara',
+                'disposisi_catatan',
+                'disposisi_catatan_lain',
+            ]);
+
+            if ($surat->status_disposisi !== SuratMasuk::STATUS_BELUM_DISPOSISI && ($pegawaiAssignedOrChanged || $lembarFieldsChanged)) {
+                $this->generateAndStoreLembarDisposisi($surat);
+                $surat->refresh();
+                $newValues['lembar_disposisi_path'] = $surat->lembar_disposisi_path;
+            }
 
             $this->recordAudit('update_surat_masuk', $surat->id, $oldValues, $newValues);
 
@@ -322,11 +368,18 @@ class SuratMasukService
      *
      * @param array<int, int|string>|int $pegawaiIds
      */
-    public function assignDisposisi(int $id, array|int $pegawaiIds, ?string $catatan, int $actorId, array $acaraData = []): SuratMasuk
-    {
-        return DB::transaction(function () use ($id, $pegawaiIds, $catatan, $actorId, $acaraData) {
+    public function assignDisposisi(
+        int $id,
+        array|int $pegawaiIds,
+        ?string $catatan,
+        int $actorId,
+        array $acaraData = [],
+        ?UploadedFile $ttdFile = null
+    ): SuratMasuk {
+        return DB::transaction(function () use ($id, $pegawaiIds, $catatan, $actorId, $acaraData, $ttdFile) {
             $surat = SuratMasuk::with('disposisiPegawais:id')->findOrFail($id);
             $oldValues = $surat->getOriginal();
+            $oldTtdPath = $surat->disposisi_ttd_path;
             $oldPegawaiIds = $surat->disposisi_pegawai_ids;
             sort($oldPegawaiIds);
 
@@ -350,7 +403,33 @@ class SuratMasukService
                 'status_disposisi' => SuratMasuk::STATUS_DIDISPOSISIKAN,
             ];
 
-            foreach (['nama_acara', 'lokasi_acara'] as $textCol) {
+            if ($ttdFile instanceof UploadedFile) {
+                $updateData['disposisi_ttd_path'] = $this->fileStorage->store($ttdFile, 'arsip/disposisi-ttd', private: true);
+            } elseif (! empty($acaraData['disposisi_ttd_signature'])) {
+                $rawSignature = (string) $acaraData['disposisi_ttd_signature'];
+                if (! preg_match('/^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+\/=]+)$/', $rawSignature, $matches)) {
+                    throw ValidationException::withMessages([
+                        'disposisi_ttd_signature' => 'Format tanda tangan digital tidak valid.',
+                    ]);
+                }
+                $decoded = base64_decode($matches[2], true);
+                if ($decoded === false || $decoded === '') {
+                    throw ValidationException::withMessages([
+                        'disposisi_ttd_signature' => 'Data tanda tangan tidak valid atau kosong.',
+                    ]);
+                }
+                $ext = $matches[1] === 'jpeg' ? 'jpg' : $matches[1];
+                $updateData['disposisi_ttd_path'] = $this->fileStorage->storeContents(
+                    $decoded,
+                    'arsip/disposisi-ttd',
+                    $ext,
+                    private: true
+                );
+            } elseif (! empty($acaraData['clear_disposisi_ttd'])) {
+                $updateData['disposisi_ttd_path'] = null;
+            }
+
+            foreach (['nama_acara', 'lokasi_acara', 'disposisi_catatan_lain'] as $textCol) {
                 if (array_key_exists($textCol, $acaraData)) {
                     $updateData[$textCol] = ! empty($acaraData[$textCol]) ? trim((string) $acaraData[$textCol]) : null;
                 }
@@ -369,8 +448,19 @@ class SuratMasukService
 
             $surat->update($updateData);
             $surat->disposisiPegawais()->sync($normalizedIds);
-            $newValues = array_merge($surat->getChanges(), ['disposisi_pegawai_ids' => $normalizedIds]);
             $surat->refresh();
+
+            if (! empty($oldTtdPath) && array_key_exists('disposisi_ttd_path', $updateData) && $oldTtdPath !== $updateData['disposisi_ttd_path']) {
+                $this->fileStorage->delete($oldTtdPath, private: true);
+            }
+
+            $this->generateAndStoreLembarDisposisi($surat);
+            $surat->refresh();
+
+            $newValues = array_merge($surat->getChanges(), [
+                'disposisi_pegawai_ids' => $normalizedIds,
+                'lembar_disposisi_path' => $surat->lembar_disposisi_path,
+            ]);
 
             $this->recordAudit('disposisi_surat_masuk', $surat->id, $oldValues, $newValues);
             $this->scheduleDisposisiNotification($surat->id);
@@ -445,6 +535,43 @@ class SuratMasukService
                 'pembuat:id,name,email',
             ]);
         });
+    }
+
+    /**
+     * Menghasilkan dan menyimpan PDF Lembar Disposisi ke storage privat.
+     */
+    public function generateAndStoreLembarDisposisi(SuratMasuk $surat): string
+    {
+        $oldPath = $surat->lembar_disposisi_path;
+        $pdfBytes = $this->pdfService()->generateBytes($surat);
+        $newPath = $this->fileStorage->storeContents($pdfBytes, 'arsip/lembar-disposisi', 'pdf', private: true);
+
+        $surat->forceFill([
+            'lembar_disposisi_path' => $newPath,
+            'lembar_disposisi_generated_at' => now(),
+        ])->save();
+
+        if (! empty($oldPath) && $oldPath !== $newPath) {
+            $this->fileStorage->delete($oldPath, private: true);
+        }
+
+        return $pdfBytes;
+    }
+
+    /**
+     * Mengambil binary PDF Lembar Disposisi (dari storage atau generate ulang bila belum ada).
+     */
+    public function getLembarDisposisiPdfBytes(SuratMasuk $surat): string
+    {
+        if (! empty($surat->lembar_disposisi_path) && $this->fileStorage->exists($surat->lembar_disposisi_path, private: true)) {
+            $tmpPath = $this->fileStorage->temporaryLocalPath($surat->lembar_disposisi_path, private: true);
+            $contents = @file_get_contents($tmpPath);
+            if ($contents !== false && $contents !== '') {
+                return $contents;
+            }
+        }
+
+        return $this->generateAndStoreLembarDisposisi($surat);
     }
 
     /**

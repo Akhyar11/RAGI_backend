@@ -30,6 +30,7 @@ class UpdateSuratMasukRequest extends FormRequest
             'isi_ringkas' => ['nullable', 'string'],
             'disposisi_pegawai_id' => ['nullable', 'integer', 'exists:simpeg_pegawai,id'],
             'disposisi_catatan' => ['nullable', 'string'],
+            'disposisi_catatan_lain' => ['nullable', 'string', 'max:2000'],
             'file_surat' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
         ];
     }
@@ -42,7 +43,7 @@ class UpdateSuratMasukRequest extends FormRequest
             'tanggal_surat.required' => 'Tanggal surat wajib diisi.',
             'tanggal_terima.required' => 'Tanggal terima surat wajib diisi.',
             'perihal.required' => 'Perihal surat wajib diisi.',
-            'sifat_surat.in' => 'Sifat surat harus berupa biasa, penting, segera, atau rahasia.',
+            'sifat_surat.in' => 'Sifat surat harus berupa biasa, rutin, penting, segera, atau rahasia.',
             'disposisi_pegawai_id.exists' => 'Pegawai penerima disposisi tidak ditemukan di SIMPEG.',
             'file_surat.mimes' => 'Format berkas scan surat harus berupa PDF, JPG, JPEG, atau PNG.',
             'file_surat.max' => 'Ukuran berkas scan surat maksimal 10 MB.',

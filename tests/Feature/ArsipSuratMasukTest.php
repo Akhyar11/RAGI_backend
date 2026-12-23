@@ -158,6 +158,11 @@ class ArsipSuratMasukTest extends TestCase
             'entity_id' => $surat->id,
         ]);
 
+        // Sebelum disposisi disetujui pimpinan, download Lembar Disposisi mengembalikan 400
+        $this->actingAs($this->adminArsip, 'api')
+            ->getJson("/api/arsip/surat-masuk/{$surat->id}/download-lembar-disposisi")
+            ->assertStatus(400);
+
         // Admin Arsip ditolak (403) jika mencoba memanggil endpoint disposisi langsung
         $this->actingAs($this->adminArsip, 'api')
             ->postJson("/api/arsip/surat-masuk/{$surat->id}/disposisi", [
@@ -175,7 +180,9 @@ class ArsipSuratMasukTest extends TestCase
         $disposisiResponse = $this->actingAs($this->pimpinan, 'api')
             ->postJson("/api/arsip/surat-masuk/{$surat->id}/disposisi", [
                 'disposisi_pegawai_ids' => [$this->pegawai1->id, $this->pegawai2->id],
+                'tanggal_acara' => '2026-12-04',
                 'disposisi_catatan' => 'Mohon segera ditindaklanjuti sesuai jadwal terlampir.',
+                'disposisi_catatan_lain' => 'Pengajuan WP 2 -> 15 orang.',
             ]);
 
         $disposisiResponse->assertStatus(200)
@@ -183,7 +190,26 @@ class ArsipSuratMasukTest extends TestCase
             ->assertJsonPath('data.disposisi_pegawai_ids', [$this->pegawai1->id, $this->pegawai2->id])
             ->assertJsonCount(2, 'data.disposisi_pegawais')
             ->assertJsonPath('data.disposisi_by.id', $this->pimpinan->id)
-            ->assertJsonPath('data.status_disposisi', 'didisposisikan');
+            ->assertJsonPath('data.status_disposisi', 'didisposisikan')
+            ->assertJsonPath('data.disposisi_catatan_lain', 'Pengajuan WP 2 -> 15 orang.')
+            ->assertJsonPath('data.has_lembar_disposisi', true);
+
+        $suratFresh = $surat->fresh();
+        $this->assertNotNull($suratFresh->lembar_disposisi_path);
+        $this->assertNotNull($suratFresh->lembar_disposisi_generated_at);
+
+        // Admin ARSIP, Pimpinan, dan Pegawai penerima dapat mengunduh PDF Lembar Disposisi
+        $pdfArsipResponse = $this->actingAs($this->adminArsip, 'api')
+            ->get("/api/arsip/surat-masuk/{$surat->id}/download-lembar-disposisi");
+        $pdfArsipResponse->assertStatus(200)
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', (string) $pdfArsipResponse->getContent());
+
+        $pdfSimpegResponse = $this->actingAs($this->dosenUser1, 'api')
+            ->get("/api/simpeg/nomor-surat/surat-masuk/{$surat->id}/download-lembar-disposisi");
+        $pdfSimpegResponse->assertStatus(200)
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', (string) $pdfSimpegResponse->getContent());
 
         // Notifikasi kembali ke Admin Arsip dan ke kedua Pegawai yang ditunjuk
         $this->assertDatabaseHas('core_notifications', [
@@ -246,6 +272,10 @@ class ArsipSuratMasukTest extends TestCase
 
         $this->actingAs($dosenUser3, 'api')
             ->getJson("/api/simpeg/nomor-surat/surat-masuk/{$surat->id}")
+            ->assertStatus(403);
+
+        $this->actingAs($dosenUser3, 'api')
+            ->getJson("/api/simpeg/nomor-surat/surat-masuk/{$surat->id}/download-lembar-disposisi")
             ->assertStatus(403);
 
         // 4. Pegawai 2 (yang ikut ditunjuk) membuka detail (menandai dibaca) & Pegawai 1 memperbarui tindak lanjut
@@ -342,5 +372,121 @@ class ArsipSuratMasukTest extends TestCase
             ->assertJsonPath('data.0.status', 'direservasi')
             ->assertJsonPath('data.0.pegawai_id', $this->pegawai1->id)
             ->assertJsonPath('data.0.tujuan', null);
+    }
+
+    public function test_lembar_disposisi_renders_template_fields_and_direktur_ttd(): void
+    {
+        Storage::fake('public');
+
+        $pngPixel = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+        $ttdPath = 'simpeg/tanda-tangan/2026/12/test-direktur-ttd.png';
+        Storage::disk('public')->put($ttdPath, $pngPixel);
+
+        \App\Models\Simpeg\TandaTanganPegawai::create([
+            'user_id' => $this->pimpinan->id,
+            'file_path' => $ttdPath,
+            'tipe' => 'gambar_spesimen',
+            'judul' => 'TTD Direktur',
+            'qr_token' => 'test-qr-token-direktur',
+            'is_active' => true,
+        ]);
+
+        $createResponse = $this->actingAs($this->adminArsip, 'api')
+            ->postJson('/api/arsip/surat-masuk', [
+                'nomor_surat_asal' => '1854/UDB/XI/2026',
+                'asal_surat' => 'UPB',
+                'tanggal_surat' => '2026-11-30',
+                'tanggal_terima' => '2026-12-01',
+                'tanggal_acara' => '2026-12-04',
+                'perihal' => 'Undangan',
+                'sifat_surat' => 'rutin',
+            ]);
+
+        $createResponse->assertStatus(201);
+        $suratId = (int) $createResponse->json('data.id');
+
+        $disposisiResponse = $this->actingAs($this->pimpinan, 'api')
+            ->postJson("/api/arsip/surat-masuk/{$suratId}/disposisi", [
+                'disposisi_pegawai_ids' => [$this->pegawai1->id],
+                'disposisi_catatan' => 'Mohon mewakili Direktur menghadiri undangan.',
+                'disposisi_catatan_lain' => 'Pengajuan WP 2 -> 15 orang.',
+            ]);
+
+        $disposisiResponse->assertStatus(200)
+            ->assertJsonPath('data.has_lembar_disposisi', true);
+
+        $surat = SuratMasuk::with(['disposisiPegawais.unitKerja', 'disposisiBy.pegawai'])->findOrFail($suratId);
+        $html = view('pdf.lembar_disposisi', [
+            'surat' => $surat,
+            'isPenting' => false,
+            'isRutin' => true,
+            'isBiasa' => false,
+            'tanggalTerimaFormatted' => '1 / 12 / 2026',
+            'hariTanggalKegiatan' => 'Jumat / 4-12-2026',
+            'recipients' => $surat->disposisiPegawais,
+            'direkturNama' => $this->pimpinan->name,
+            'disposisiAtFormatted' => '01/12/2026 09:00',
+            'direkturTtdBase64' => app(\App\Services\Storage\FileStorageService::class)->dataUri($ttdPath, private: true),
+            'perintahInformasi' => (string) $surat->disposisi_catatan,
+            'catatanLain' => (string) $surat->disposisi_catatan_lain,
+        ])->render();
+
+        $this->assertStringContainsString('LEMBAR DISPOSISI', $html);
+        $this->assertStringContainsString('1854/UDB/XI/2026', $html);
+        $this->assertStringContainsString('UPB', $html);
+        $this->assertStringContainsString('Jumat / 4-12-2026', $html);
+        $this->assertStringContainsString('Pengajuan WP 2 -&gt; 15 orang.', $html);
+        $this->assertStringContainsString('data:image/png;base64,', $html);
+
+        $pdfResp = $this->actingAs($this->pimpinan, 'api')
+            ->get("/api/arsip/surat-masuk/{$suratId}/download-lembar-disposisi");
+        $pdfResp->assertStatus(200)
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', (string) $pdfResp->getContent());
+    }
+
+    public function test_pimpinan_can_sign_disposisi_directly_via_canvas_signature_with_multiple_pegawai(): void
+    {
+        Storage::fake('public');
+
+        $createResponse = $this->actingAs($this->adminArsip, 'api')
+            ->postJson('/api/arsip/surat-masuk', [
+                'nomor_surat_asal' => '901/UDB/XII/2026',
+                'asal_surat' => 'LLDIKTI Wilayah VI',
+                'tanggal_surat' => '2026-12-20',
+                'tanggal_terima' => '2026-12-23',
+                'tanggal_acara' => '2026-12-28',
+                'perihal' => 'Rapat Koordinasi Akhir Tahun',
+                'sifat_surat' => 'penting',
+            ]);
+
+        $createResponse->assertStatus(201);
+        $suratId = (int) $createResponse->json('data.id');
+
+        $pngBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+        $disposisiResponse = $this->actingAs($this->pimpinan, 'api')
+            ->postJson("/api/arsip/surat-masuk/{$suratId}/disposisi", [
+                'disposisi_pegawai_ids' => [$this->pegawai1->id, $this->pegawai2->id],
+                'disposisi_catatan' => 'Harap hadir bersama.',
+                'disposisi_catatan_lain' => 'Koordinasikan dengan bagian umum.',
+                'disposisi_ttd_signature' => $pngBase64,
+            ]);
+
+        $disposisiResponse->assertStatus(200)
+            ->assertJsonPath('data.has_disposisi_ttd', true)
+            ->assertJsonPath('data.has_lembar_disposisi', true)
+            ->assertJsonPath('data.disposisi_pegawai_ids', [$this->pegawai1->id, $this->pegawai2->id]);
+
+        $surat = SuratMasuk::findOrFail($suratId);
+        $this->assertNotNull($surat->disposisi_ttd_path);
+        Storage::disk('public')->assertExists($surat->disposisi_ttd_path);
+        Storage::disk('public')->assertExists($surat->lembar_disposisi_path);
+
+        $pdfResp = $this->actingAs($this->pimpinan, 'api')
+            ->get("/api/arsip/surat-masuk/{$suratId}/download-lembar-disposisi");
+        $pdfResp->assertStatus(200)
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', (string) $pdfResp->getContent());
     }
 }

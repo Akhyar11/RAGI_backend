@@ -4,7 +4,7 @@
 > **Base URL**: `/api/simpeg/nomor-surat`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-10-13  
-> **Diperbarui**: 2026-12-09  
+> **Diperbarui**: 2026-12-23  
 
 Controller ini mengelola layanan penomoran surat resmi kampus bagi pegawai (dosen & tendik) di modul SIMPEG. Pegawai dapat melihat daftar nomor surat resmi yang telah diterbitkan oleh Admin ARSIP atas nama mereka, mengunggah scan berkas surat fisik yang telah ditandatangani, mengunduh berkas scan surat, serta mengajukan permohonan nomor surat resmi baru (satuan atau bulk) langsung dari modul SIMPEG.
 
@@ -28,6 +28,7 @@ Controller ini mengelola layanan penomoran surat resmi kampus bagi pegawai (dose
 | GET | `/api/simpeg/nomor-surat/surat-masuk` | Daftar surat masuk eksternal (disposisi dari Arsip untuk pegawai) | ✅ `simpeg.nomor_surat.read` |
 | GET | `/api/simpeg/nomor-surat/surat-masuk/{id}` | Detail disposisi surat masuk & otomatis tandai dibaca | ✅ Pemilik Disposisi / Admin |
 | GET | `/api/simpeg/nomor-surat/surat-masuk/{id}/download-file` | Unduh berkas scan surat masuk via Signed URL | ✅ Pemilik Disposisi / Admin |
+| GET | `/api/simpeg/nomor-surat/surat-masuk/{id}/download-lembar-disposisi` | Unduh PDF Lembar Disposisi resmi yang disetujui Pimpinan | ✅ Pemilik Disposisi / Admin |
 | POST | `/api/simpeg/nomor-surat/surat-masuk/{id}/tindak-lanjut` | Perbarui status & catatan tindak lanjut disposisi pegawai | ✅ Pemilik Disposisi / Admin |
 
 ---
@@ -456,5 +457,33 @@ Memperbarui status tindak lanjut (`diproses` atau `selesai`) dan catatan hasil o
       "Status tindak lanjut hanya boleh diproses atau selesai."
     ]
   }
+}
+```
+
+---
+
+## 9. GET /api/simpeg/nomor-surat/surat-masuk/{id}/download-lembar-disposisi
+
+Mengunduh PDF **Lembar Disposisi** resmi yang telah disetujui Pimpinan untuk surat masuk yang didisposisikan kepada pegawai login.
+
+### Respon Sukses (200 OK)
+
+Mengembalikan stream biner PDF (`Content-Type: application/pdf`).
+
+### Respon Error (403 Forbidden)
+
+```json
+{
+  "status": "error",
+  "message": "Akses Ditolak: Lembar Disposisi ini hanya dapat diakses oleh pegawai penerima disposisi."
+}
+```
+
+### Respon Error (400 Bad Request)
+
+```json
+{
+  "status": "error",
+  "message": "Lembar Disposisi belum tersedia."
 }
 ```

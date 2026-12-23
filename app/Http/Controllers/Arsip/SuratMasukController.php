@@ -168,7 +168,7 @@ class SuratMasukController extends Controller
 
         $payload = $request->validated();
         // Penunjukan pegawai disposisi hanya dilakukan oleh Pimpinan pada tahap disposisi terpisah.
-        unset($payload['disposisi_pegawai_id'], $payload['disposisi_catatan']);
+        unset($payload['disposisi_pegawai_id'], $payload['disposisi_catatan'], $payload['disposisi_catatan_lain']);
 
         $created = $this->service->create($payload, $user->id, $file);
 
@@ -231,7 +231,7 @@ class SuratMasukController extends Controller
 
         $payload = $request->validated();
         if (! $this->canDisposisi($user)) {
-            unset($payload['disposisi_pegawai_id'], $payload['disposisi_catatan']);
+            unset($payload['disposisi_pegawai_id'], $payload['disposisi_catatan'], $payload['disposisi_catatan_lain']);
         }
 
         $updated = $this->service->update($id, $payload, $user->id, $file);
@@ -261,6 +261,10 @@ class SuratMasukController extends Controller
             ? $validated['disposisi_pegawai_ids']
             : [$validated['disposisi_pegawai_id']];
 
+        $ttdFile = $request->hasFile('disposisi_ttd_file') && $request->file('disposisi_ttd_file')->isValid()
+            ? $request->file('disposisi_ttd_file')
+            : null;
+
         $updated = $this->service->assignDisposisi(
             $id,
             $pegawaiIds,
@@ -272,13 +276,71 @@ class SuratMasukController extends Controller
                 'jam_mulai_acara',
                 'jam_selesai_acara',
                 'lokasi_acara',
-            ]))
+                'disposisi_catatan_lain',
+                'disposisi_ttd_signature',
+                'clear_disposisi_ttd',
+            ])),
+            $ttdFile
         );
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Disposisi surat masuk berhasil ditetapkan dan dikirim ke Admin Arsip serta pegawai bersangkutan.',
+            'message' => 'Disposisi surat masuk berhasil ditetapkan, Lembar Disposisi diterbitkan, dan dikirim ke Admin Arsip serta pegawai bersangkutan.',
             'data' => $updated,
+        ]);
+    }
+
+    /**
+     * Mengunduh dokumen PDF Lembar Disposisi yang telah disetujui Pimpinan.
+     */
+    public function downloadLembarDisposisi(Request $request, int $id)
+    {
+        $user = $request->user();
+        if (! $user || (
+            ! $user->hasPermission('arsip.surat_masuk.read')
+            && ! $user->hasPermission('arsip.surat_masuk.disposisi')
+            && ! $user->hasRole('pimpinan')
+            && ! $user->isAdmin()
+        )) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki hak akses untuk mengunduh Lembar Disposisi surat masuk.',
+            ], 403);
+        }
+
+        $surat = SuratMasuk::findOrFail($id);
+        if ($surat->status_disposisi === SuratMasuk::STATUS_BELUM_DISPOSISI && empty($surat->disposisi_at)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Lembar Disposisi belum tersedia karena surat masuk belum disetujui/didisposisikan oleh Pimpinan.',
+            ], 400);
+        }
+
+        $pdfBytes = $this->service->getLembarDisposisiPdfBytes($surat);
+
+        try {
+            AuditLogService::record(
+                module: 'ARSIP',
+                action: 'download_lembar_disposisi',
+                tableName: 'core_arsip_surat_masuk',
+                recordId: $surat->id,
+                oldValues: null,
+                newValues: [
+                    'nomor_agenda' => $surat->nomor_agenda,
+                    'downloaded_at' => now()->toIso8601String(),
+                ]
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log download Lembar Disposisi: ' . $e->getMessage());
+        }
+
+        $safeAgenda = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $surat->nomor_agenda) ?: (string) $surat->id;
+        $filename = "Lembar_Disposisi_{$safeAgenda}.pdf";
+        $dispositionType = $request->query('download') ? 'attachment' : 'inline';
+
+        return response($pdfBytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "{$dispositionType}; filename=\"{$filename}\"",
         ]);
     }
 

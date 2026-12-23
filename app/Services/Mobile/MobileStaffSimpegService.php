@@ -986,12 +986,15 @@ class MobileStaffSimpegService
             'disposisi_by_name' => $s->disposisiBy?->name,
             'disposisi_at' => $s->disposisi_at?->toIso8601String(),
             'disposisi_catatan' => $s->disposisi_catatan,
+            'disposisi_catatan_lain' => $s->disposisi_catatan_lain,
             'status_disposisi' => $s->status_disposisi,
             'pegawai_dibaca_at' => $s->pegawai_dibaca_at?->toIso8601String(),
             'catatan_tindak_lanjut' => $s->catatan_tindak_lanjut,
             'tindak_lanjut_at' => $s->tindak_lanjut_at?->toIso8601String(),
             'has_file' => $s->has_file,
             'file_surat_url' => $s->file_surat_url,
+            'has_lembar_disposisi' => $s->has_lembar_disposisi,
+            'lembar_disposisi_url' => $s->lembar_disposisi_url,
         ];
     }
 }
