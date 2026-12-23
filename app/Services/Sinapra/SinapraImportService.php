@@ -17,12 +17,15 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataValidation;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Style\Font;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 class SinapraImportService
 {
@@ -608,7 +611,12 @@ class SinapraImportService
         // Resolusi Kategori
         $kategoriId = null;
         if (!empty($kodeKategori)) {
-            $kat = KategoriAset::where('kode', $kodeKategori)->orWhere('nama', $kodeKategori)->first();
+            $kat = $this->findMasterRecord(
+                KategoriAset::query(),
+                $this->extractLookupCandidates($kodeKategori),
+                'kode',
+                'nama'
+            );
             if ($kat) {
                 $kategoriId = $kat->id;
             }
@@ -622,7 +630,12 @@ class SinapraImportService
         $ruanganId = null;
         $ruang = null;
         if (!empty($kodeRuangan)) {
-            $ruang = Ruangan::where('kode', $kodeRuangan)->orWhere('nama', $kodeRuangan)->first();
+            $ruang = $this->findMasterRecord(
+                Ruangan::query(),
+                $this->extractLookupCandidates($kodeRuangan),
+                'kode',
+                'nama'
+            );
             if ($ruang) {
                 $ruanganId = $ruang->id;
             } else {
@@ -641,21 +654,23 @@ class SinapraImportService
         $asalPengadaanId = null;
         $asalPengadaan = null;
         if ($asalPengadaanRaw !== '') {
-            $asalLower = strtolower($asalPengadaanRaw);
-            $masterAsal = MasterAsalPengadaan::whereRaw('LOWER(kode) = ?', [$asalLower])
-                ->orWhereRaw('LOWER(nama) = ?', [$asalLower])
-                ->first();
+            $asalCandidates = $this->extractLookupCandidates($asalPengadaanRaw);
+            $masterAsal = $this->findMasterRecord(
+                MasterAsalPengadaan::query(),
+                $asalCandidates,
+                'kode',
+                'nama'
+            );
             if ($masterAsal) {
                 $asalPengadaanId = $masterAsal->id;
                 $asalPengadaan = $masterAsal->nama;
             } else {
-                $refAsal = DB::table('spmb_master_referensi')
-                    ->where('tipe', 'sumber_anggaran_pengadaan')
-                    ->where(function ($q) use ($asalLower) {
-                        $q->whereRaw('LOWER(kode) = ?', [$asalLower])
-                          ->orWhereRaw('LOWER(nama) = ?', [$asalLower]);
-                    })
-                    ->first();
+                $refAsal = $this->findMasterRecord(
+                    DB::table('spmb_master_referensi')->where('tipe', 'sumber_anggaran_pengadaan'),
+                    $asalCandidates,
+                    'kode',
+                    'nama'
+                );
                 $asalPengadaan = $refAsal ? $refAsal->nama : $asalPengadaanRaw;
             }
         }
@@ -664,10 +679,12 @@ class SinapraImportService
         $vendorId = null;
         $vendorRaw = trim((string) ($data['supplier_vendor'] ?? $data['supplier'] ?? $data['vendor'] ?? $data['kode_vendor'] ?? $data['nama_vendor'] ?? ''));
         if ($vendorRaw !== '') {
-            $vendorLower = strtolower($vendorRaw);
-            $vendorObj = MasterVendor::whereRaw('LOWER(kode) = ?', [$vendorLower])
-                ->orWhereRaw('LOWER(nama) = ?', [$vendorLower])
-                ->first();
+            $vendorObj = $this->findMasterRecord(
+                MasterVendor::query(),
+                $this->extractLookupCandidates($vendorRaw),
+                'kode',
+                'nama'
+            );
             if (! $vendorObj) {
                 throw new \Exception("Supplier / Vendor '{$vendorRaw}' tidak ditemukan di Master Vendor SINAPRA.");
             }
@@ -711,10 +728,12 @@ class SinapraImportService
         $prodiId = null;
         $kodeProdi = trim((string)($data['kode_prodi'] ?? $data['prodi'] ?? $data['program_studi'] ?? ''));
         if (!empty($kodeProdi)) {
-            $prodiObj = DB::table('siakad_program_studi')
-                ->where('kode_prodi', $kodeProdi)
-                ->orWhere('nama', $kodeProdi)
-                ->first();
+            $prodiObj = $this->findMasterRecord(
+                DB::table('siakad_program_studi'),
+                $this->extractLookupCandidates($kodeProdi),
+                'kode_prodi',
+                'nama'
+            );
             if ($prodiObj) {
                 $prodiId = $prodiObj->id;
             }
@@ -779,6 +798,9 @@ class SinapraImportService
         // 1. Coba cari yang cocok persis dengan pattern utama (termasuk nomor urut sheet)
         foreach ($allSheetNames as $sheetName) {
             $normalizedSheet = strtolower(trim($sheetName));
+            if ($normalizedSheet === 'referensi_master') {
+                continue;
+            }
             foreach ($patterns as $pattern) {
                 if ($pattern === 'ruangan' && str_contains($normalizedSheet, 'tipe')) {
                     continue;
@@ -875,6 +897,49 @@ class SinapraImportService
     }
 
     /**
+     * Ekstrak kandidat kode/nama dari sel (mendukung format "KODE - NAMA", "KODE", maupun "NAMA")
+     */
+    protected function extractLookupCandidates(?string $raw): array
+    {
+        $trimmed = trim((string) ($raw ?? ''));
+        if ($trimmed === '') {
+            return [];
+        }
+
+        $candidates = [$trimmed];
+        if (str_contains($trimmed, ' - ')) {
+            [$left, $right] = array_map('trim', explode(' - ', $trimmed, 2));
+            if ($left !== '') {
+                $candidates[] = $left;
+            }
+            if ($right !== '') {
+                $candidates[] = $right;
+            }
+        }
+
+        return array_values(array_unique($candidates));
+    }
+
+    /**
+     * Cari record master berdasarkan kandidat kode atau nama (case-insensitive)
+     */
+    protected function findMasterRecord($query, array $candidates, string $codeColumn = 'kode', string $nameColumn = 'nama')
+    {
+        if (empty($candidates)) {
+            return null;
+        }
+
+        $lowerCandidates = array_values(array_unique(array_map(fn ($v) => strtolower($v), $candidates)));
+
+        return $query->where(function ($q) use ($lowerCandidates, $codeColumn, $nameColumn) {
+            foreach ($lowerCandidates as $val) {
+                $q->orWhereRaw("LOWER({$codeColumn}) = ?", [$val])
+                    ->orWhereRaw("LOWER({$nameColumn}) = ?", [$val]);
+            }
+        })->first();
+    }
+
+    /**
      * Generate template berkas Excel (.xlsx) per entitas
      */
     public function generateTemplate(string $entity): Spreadsheet
@@ -905,11 +970,30 @@ class SinapraImportService
             $rowIndex++;
         }
 
-        // Style Header
-        $lastColLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($headers));
-        $headerRange = "A1:{$lastColLetter}1";
+        $this->styleHeaderRow($sheet, count($headers));
 
-        $sheet->getStyle($headerRange)->applyFromArray([
+        if ($entity === 'aset') {
+            $this->applyAsetTemplateEnhancements($spreadsheet, $sheet, $headers, count($exampleRows));
+        }
+
+        // Auto width kolom
+        $this->autoSizeColumns($sheet, count($headers));
+        $spreadsheet->setActiveSheetIndex(0);
+
+        return $spreadsheet;
+    }
+
+    /**
+     * Terapkan gaya standar baris header pada worksheet
+     */
+    protected function styleHeaderRow(Worksheet $sheet, int $columnCount): void
+    {
+        if ($columnCount < 1) {
+            return;
+        }
+
+        $lastColLetter = Coordinate::stringFromColumnIndex($columnCount);
+        $sheet->getStyle("A1:{$lastColLetter}1")->applyFromArray([
             'font' => [
                 'bold' => true,
                 'color' => ['rgb' => '1E293B'],
@@ -925,14 +1009,158 @@ class SinapraImportService
             ],
         ]);
         $sheet->getRowDimension(1)->setRowHeight(28);
+    }
 
-        // Auto width kolom
-        foreach (range(1, count($headers)) as $col) {
-            $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($col);
+    /**
+     * Auto-size seluruh kolom pada worksheet
+     */
+    protected function autoSizeColumns(Worksheet $sheet, int $columnCount): void
+    {
+        foreach (range(1, $columnCount) as $col) {
+            $colLetter = Coordinate::stringFromColumnIndex($col);
             $sheet->getColumnDimension($colLetter)->setAutoSize(true);
         }
+    }
 
-        return $spreadsheet;
+    /**
+     * Tambahkan sheet Referensi_Master dan Excel dropdown (Data Validation) pada template inventaris aset
+     */
+    protected function applyAsetTemplateEnhancements(Spreadsheet $spreadsheet, Worksheet $sheet, array $headers, int $exampleRowCount): void
+    {
+        $asalItems = MasterAsalPengadaan::where('is_active', true)
+            ->orderBy('urutan')
+            ->orderBy('nama')
+            ->pluck('nama')
+            ->values()
+            ->all();
+        if (empty($asalItems)) {
+            $asalItems = MasterAsalPengadaan::orderBy('urutan')->orderBy('nama')->pluck('nama')->values()->all();
+        }
+
+        $vendorRows = MasterVendor::where('is_active', true)
+            ->orderBy('urutan')
+            ->orderBy('nama')
+            ->get(['kode', 'nama']);
+        if ($vendorRows->isEmpty()) {
+            $vendorRows = MasterVendor::orderBy('urutan')->orderBy('nama')->get(['kode', 'nama']);
+        }
+
+        $masterColumns = [
+            [
+                'targetHeader' => 'KODE KATEGORI',
+                'refHeader' => 'KATEGORI ASET',
+                'items' => KategoriAset::orderBy('kode')->get(['kode', 'nama'])
+                    ->map(fn ($r) => "{$r->kode} - {$r->nama}")
+                    ->values()
+                    ->all(),
+            ],
+            [
+                'targetHeader' => 'KODE RUANGAN',
+                'refHeader' => 'RUANGAN',
+                'items' => Ruangan::orderBy('kode')->get(['kode', 'nama'])
+                    ->map(fn ($r) => "{$r->kode} - {$r->nama}")
+                    ->values()
+                    ->all(),
+            ],
+            [
+                'targetHeader' => 'KODE PRODI',
+                'refHeader' => 'PROGRAM STUDI',
+                'items' => DB::table('siakad_program_studi')->orderBy('kode_prodi')->get(['kode_prodi', 'nama'])
+                    ->map(fn ($r) => "{$r->kode_prodi} - {$r->nama}")
+                    ->values()
+                    ->all(),
+            ],
+            [
+                'targetHeader' => 'ASAL PENGADAAN',
+                'refHeader' => 'ASAL PENGADAAN',
+                'items' => $asalItems,
+            ],
+            [
+                'targetHeader' => 'SUPPLIER / VENDOR',
+                'refHeader' => 'SUPPLIER / VENDOR',
+                'items' => $vendorRows->map(fn ($r) => "{$r->kode} - {$r->nama}")->values()->all(),
+            ],
+        ];
+
+        $refSheet = $spreadsheet->createSheet();
+        $refSheet->setTitle('Referensi_Master');
+
+        $headerIndexMap = array_flip($headers);
+        $maxDataRow = 1000;
+
+        foreach ($masterColumns as $idx => $col) {
+            $refColNumber = $idx + 1;
+            $refSheet->setCellValue([$refColNumber, 1], $col['refHeader']);
+
+            $items = $col['items'];
+            foreach ($items as $itemIdx => $value) {
+                $refSheet->setCellValue([$refColNumber, $itemIdx + 2], $value);
+            }
+
+            if (! empty($items) && isset($headerIndexMap[$col['targetHeader']])) {
+                $targetColNumber = $headerIndexMap[$col['targetHeader']] + 1;
+                $targetColLetter = Coordinate::stringFromColumnIndex($targetColNumber);
+                $refColLetter = Coordinate::stringFromColumnIndex($refColNumber);
+                $lastRefRow = count($items) + 1;
+
+                // Sinkronkan baris contoh agar nilainya sesuai opsi dropdown aktif di database
+                for ($r = 2; $r <= 1 + $exampleRowCount; $r++) {
+                    $currentVal = trim((string) ($sheet->getCell([$targetColNumber, $r])->getValue() ?? ''));
+                    if ($currentVal !== '') {
+                        $sampleItem = $items[($r - 2) % count($items)];
+                        $sheet->setCellValue([$targetColNumber, $r], $sampleItem);
+                    }
+                }
+
+                $this->applyListValidation(
+                    $sheet,
+                    "{$targetColLetter}2:{$targetColLetter}{$maxDataRow}",
+                    "Referensi_Master!\${$refColLetter}\$2:\${$refColLetter}\${$lastRefRow}"
+                );
+            }
+        }
+
+        $this->styleHeaderRow($refSheet, count($masterColumns));
+        $this->autoSizeColumns($refSheet, count($masterColumns));
+
+        $inlineDropdowns = [
+            'KONDISI' => ['baik', 'rusak_ringan', 'rusak_berat', 'hilang'],
+            'STATUS' => ['tersedia', 'dipinjam', 'maintenance', 'dihapus'],
+            'DAPAT DIPINJAM (1/0)' => ['1', '0'],
+            'ASET LAB (1/0)' => ['1', '0'],
+        ];
+
+        foreach ($inlineDropdowns as $targetHeader => $options) {
+            if (isset($headerIndexMap[$targetHeader])) {
+                $targetColLetter = Coordinate::stringFromColumnIndex($headerIndexMap[$targetHeader] + 1);
+                $this->applyListValidation(
+                    $sheet,
+                    "{$targetColLetter}2:{$targetColLetter}{$maxDataRow}",
+                    '"' . implode(',', $options) . '"'
+                );
+            }
+        }
+    }
+
+    /**
+     * Pasang aturan dropdown Excel (DataValidation::TYPE_LIST) ke rentang sel
+     */
+    protected function applyListValidation(Worksheet $sheet, string $sqref, string $formula): void
+    {
+        $validation = new DataValidation();
+        $validation->setType(DataValidation::TYPE_LIST);
+        $validation->setErrorStyle(DataValidation::STYLE_STOP);
+        $validation->setAllowBlank(true);
+        $validation->setShowInputMessage(true);
+        $validation->setShowErrorMessage(true);
+        $validation->setShowDropDown(true);
+        $validation->setPromptTitle('Pilih dari Daftar');
+        $validation->setPrompt('Klik panah dropdown untuk memilih nilai yang valid.');
+        $validation->setErrorTitle('Data Tidak Valid');
+        $validation->setError('Nilai harus dipilih dari dropdown agar tidak terjadi kesalahan saat import.');
+        $validation->setFormula1($formula);
+
+        $sheet->setDataValidation($sqref, $validation);
     }
 
     /**
@@ -1021,8 +1249,8 @@ class SinapraImportService
                     'ASET LAB (1/0)',
                 ],
                 'rows' => [
-                    ['AST-PC-001', 'PC Workstation Lab Core i7', 'KAT-PC', 'R-LAB-01', 'TRPL', 'Dell', 'OptiPlex 7090', 'SN-DELL-88912', '2025-01-15', '2025-01-10', 'Anggaran Operasional Rutin Kampus', 'VND-001', 1, 15000000, 15000000, 'baik', 'aktif', 0, 1],
-                    ['AST-PRJ-002', 'Proyektor LCD Epson 4000 Lumens', 'KAT-IT', 'R-KUL-101', '', 'Epson', 'EB-X51', 'SN-EPS-3341', '2025-02-10', '2025-02-01', 'Hibah Kompetisi / Lembaga Mitra', 'VND-001', 2, 7500000, 7500000, 'baik', 'aktif', 1, 0],
+                    ['AST-PC-001', 'PC Workstation Lab Core i7', 'KAT-PC', 'R-LAB-01', 'TRPL', 'Dell', 'OptiPlex 7090', 'SN-DELL-88912', '2025-01-15', '2025-01-10', 'Anggaran Operasional Rutin Kampus', 'VND-001', 1, 15000000, 15000000, 'baik', 'tersedia', 0, 1],
+                    ['AST-PRJ-002', 'Proyektor LCD Epson 4000 Lumens', 'KAT-IT', 'R-KUL-101', '', 'Epson', 'EB-X51', 'SN-EPS-3341', '2025-02-10', '2025-02-01', 'Hibah Kompetisi / Lembaga Mitra', 'VND-001', 2, 7500000, 7500000, 'baik', 'tersedia', 1, 0],
                 ],
             ],
             default => [

@@ -81,7 +81,7 @@
             height: 56px;
         }
         .row-meta td {
-            height: 110px;
+            height: 132px;
         }
         .row-command td {
             height: 118px;
@@ -113,28 +113,22 @@
         }
         .ttd-area {
             text-align: center;
-            padding-top: 4px;
+            padding-top: 2px;
         }
         .ttd-img {
-            max-height: 56px;
-            max-width: 160px;
+            max-height: 112px;
+            max-width: 300px;
+            width: auto;
+            height: auto;
             display: block;
-            margin: 0 auto 4px auto;
+            margin: 2px auto 0 auto;
         }
         .ttd-stamp {
             display: inline-block;
             border: 0.8pt dashed #444444;
-            padding: 4px 10px;
-            font-size: 8.5pt;
-            margin: 6px auto 6px auto;
-        }
-        .ttd-name {
-            font-size: 9.5pt;
-            font-weight: bold;
-        }
-        .ttd-date {
-            font-size: 8pt;
-            color: #333333;
+            padding: 8px 14px;
+            font-size: 9pt;
+            margin: 24px auto 0 auto;
         }
         .cell-body {
             font-size: 10pt;
@@ -228,10 +222,6 @@
                         <img src="{{ $direkturTtdBase64 }}" class="ttd-img" alt="Tanda Tangan Direktur">
                     @else
                         <div class="ttd-stamp">&#10003; Disetujui secara elektronik</div>
-                    @endif
-                    <div class="ttd-name">{{ $direkturNama }}</div>
-                    @if (! empty($disposisiAtFormatted))
-                        <div class="ttd-date">Disetujui: {{ $disposisiAtFormatted }}</div>
                     @endif
                 </div>
             </td>
