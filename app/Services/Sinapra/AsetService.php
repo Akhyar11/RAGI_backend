@@ -213,6 +213,8 @@ class AsetService
                 $data['serial_number'] = $data['nomor_seri'];
             }
 
+            $data['jumlah'] = max(1, (int) ($data['jumlah'] ?? $data['jumlah_barang'] ?? 1));
+
             unset($data['mode'], $data['jumlah_barang'], $data['nomor_seri']);
 
             $aset = Aset::create($data);
@@ -267,6 +269,7 @@ class AsetService
                 : $this->getNextNomorUrut($tahun);
 
             unset($data['mode'], $data['jumlah_barang'], $data['nomor_seri']);
+            $data['jumlah'] = 1;
 
             $createdItems = collect();
 
@@ -311,6 +314,11 @@ class AsetService
     public function updateAset(Aset $aset, array $data): Aset
     {
         return DB::transaction(function () use ($aset, $data) {
+            if (!empty($data['nomor_seri']) && empty($data['serial_number'])) {
+                $data['serial_number'] = $data['nomor_seri'];
+            }
+            unset($data['mode'], $data['jumlah_barang'], $data['nomor_seri']);
+
             $oldValues = $aset->toArray();
             $aset->update($data);
 

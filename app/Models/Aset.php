@@ -26,6 +26,10 @@ class Aset extends Model
         'model',
         'serial_number',
         'tanggal_perolehan',
+        'tanggal_pengadaan',
+        'asal_pengadaan',
+        'vendor_id',
+        'jumlah',
         'harga_perolehan',
         'nilai_buku',
         'kondisi',
@@ -40,7 +44,10 @@ class Aset extends Model
         'nomor_urut' => 'integer',
         'program_studi_id' => 'integer',
         'penanggung_jawab_pegawai_id' => 'integer',
+        'vendor_id' => 'integer',
+        'jumlah' => 'integer',
         'tanggal_perolehan' => 'date',
+        'tanggal_pengadaan' => 'date',
         'harga_perolehan' => 'decimal:2',
         'nilai_buku' => 'decimal:2',
         'is_borrowable' => 'boolean',
@@ -146,6 +153,14 @@ class Aset extends Model
     public function penanggungJawab(): BelongsTo
     {
         return $this->belongsTo(\App\Models\Simpeg\Pegawai::class, 'penanggung_jawab_pegawai_id');
+    }
+
+    /**
+     * Relasi ke Supplier / Vendor Rekanan (SINAPRA)
+     */
+    public function vendor(): BelongsTo
+    {
+        return $this->belongsTo(\App\Models\Sinapra\MasterVendor::class, 'vendor_id');
     }
 
     /**

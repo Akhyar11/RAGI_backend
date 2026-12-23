@@ -7,6 +7,7 @@ use App\Models\Gedung;
 use App\Models\KategoriAset;
 use App\Models\Role;
 use App\Models\Ruangan;
+use App\Models\Sinapra\MasterVendor;
 use App\Models\User;
 use Laravel\Passport\Passport;
 use Tests\TestCase;
@@ -82,6 +83,13 @@ class SinapraAsetNomorDanBulkTest extends TestCase
     {
         Passport::actingAs($this->adminUser);
 
+        $vendor = MasterVendor::create([
+            'kode' => 'VND-TEST-01',
+            'nama' => 'PT Vendor Test Sarpras',
+            'is_active' => true,
+            'urutan' => 1,
+        ]);
+
         $payload = [
             'mode' => 'satuan',
             'kategori_id' => $this->kategori->id,
@@ -89,6 +97,10 @@ class SinapraAsetNomorDanBulkTest extends TestCase
             'nama' => 'Kursi Kuliah Ergonomis',
             'merk' => 'Futura',
             'tanggal_perolehan' => '2023-05-10',
+            'tanggal_pengadaan' => '2023-05-01',
+            'asal_pengadaan' => 'Kas Dana Yayasan Perguruan Tinggi',
+            'vendor_id' => $vendor->id,
+            'jumlah' => 4,
             'harga_perolehan' => 750000,
             'nomor_urut' => 4523,
             'kondisi' => 'baik',
@@ -106,13 +118,22 @@ class SinapraAsetNomorDanBulkTest extends TestCase
                     'nama' => 'Kursi Kuliah Ergonomis',
                     'nomor_urut' => 4523,
                     'kode_aset' => $expectedKode,
+                    'asal_pengadaan' => 'Kas Dana Yayasan Perguruan Tinggi',
+                    'vendor_id' => $vendor->id,
+                    'jumlah' => 4,
                 ],
             ]);
 
         $this->assertDatabaseHas('sinapra_aset', [
             'kode_aset' => $expectedKode,
             'nomor_urut' => 4523,
+            'asal_pengadaan' => 'Kas Dana Yayasan Perguruan Tinggi',
+            'vendor_id' => $vendor->id,
+            'jumlah' => 4,
         ]);
+
+        $aset = Aset::where('kode_aset', $expectedKode)->firstOrFail();
+        $this->assertEquals('2023-05-01', $aset->tanggal_pengadaan?->toDateString());
     }
 
     public function test_tambah_aset_masal_bulk_penomoran_berurutan(): void

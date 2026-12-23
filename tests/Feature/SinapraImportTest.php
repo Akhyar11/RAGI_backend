@@ -9,6 +9,7 @@ use App\Models\Ruangan;
 use App\Models\Sinapra\Aset;
 use App\Models\Sinapra\KategoriAset;
 use App\Models\Sinapra\MasterTipeRuangan;
+use App\Models\Sinapra\MasterVendor;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Laravel\Passport\Passport;
@@ -262,5 +263,93 @@ class SinapraImportTest extends TestCase
                 $response->headers->get('Content-Type')
             );
         }
+    }
+
+    public function test_aset_template_contains_pengadaan_vendor_jumlah_and_imports_them(): void
+    {
+        Passport::actingAs($this->adminUser);
+
+        $kategori = KategoriAset::create([
+            'kode' => 'KAT-TPL-' . uniqid(),
+            'nama' => 'Kategori Template Aset',
+            'masa_manfaat_tahun' => 5,
+            'tarif_penyusutan_persen' => 20.0,
+        ]);
+
+        $ruangan = Ruangan::create([
+            'gedung_id' => $this->gedung->id,
+            'tipe_ruangan_id' => $this->tipeRuangan->id,
+            'kode' => 'R-TPL-' . uniqid(),
+            'nama' => 'Ruang Template',
+            'lantai' => 1,
+            'tipe' => 'kantor',
+            'kapasitas' => 15,
+            'status' => 'aktif',
+        ]);
+
+        $vendor = MasterVendor::create([
+            'kode' => 'VND-TPL-' . uniqid(),
+            'nama' => 'PT Pemasok Template Uji',
+            'is_active' => true,
+            'urutan' => 1,
+        ]);
+
+        // Pastikan template Excel aset mengandung 4 kolom baru
+        $spreadsheet = app(\App\Services\Sinapra\SinapraImportService::class)->generateTemplate('aset');
+        $headers = $spreadsheet->getActiveSheet()->rangeToArray('A1:S1', null, true, false, false)[0];
+        $this->assertContains('TANGGAL PENGADAAN', $headers);
+        $this->assertContains('ASAL PENGADAAN', $headers);
+        $this->assertContains('SUPPLIER / VENDOR', $headers);
+        $this->assertContains('JUMLAH', $headers);
+
+        $kodeAset = 'AST-TPL-' . uniqid();
+        $file = $this->createExcelFile(
+            [
+                'KODE ASET',
+                'NAMA ASET',
+                'KODE KATEGORI',
+                'KODE RUANGAN',
+                'TANGGAL PEROLEHAN',
+                'TANGGAL PENGADAAN',
+                'ASAL PENGADAAN',
+                'SUPPLIER / VENDOR',
+                'JUMLAH',
+                'HARGA PEROLEHAN',
+                'KONDISI',
+                'STATUS',
+            ],
+            [
+                [
+                    $kodeAset,
+                    'Lemari Arsip Besi',
+                    $kategori->kode,
+                    $ruangan->kode,
+                    '2025-03-15',
+                    '2025-03-01',
+                    'Dana Investasi Yayasan',
+                    $vendor->kode,
+                    6,
+                    3200000,
+                    'baik',
+                    'tersedia',
+                ],
+            ],
+            '11_inventaris_aset'
+        );
+
+        $res = $this->postJson('/api/sinapra/import/aset', ['file' => $file]);
+        $res->assertStatus(201)
+            ->assertJsonPath('data.created', 1)
+            ->assertJsonPath('data.failed', 0);
+
+        $this->assertDatabaseHas('sinapra_aset', [
+            'kode_aset' => $kodeAset,
+            'asal_pengadaan' => 'Dana Investasi Yayasan',
+            'vendor_id' => $vendor->id,
+            'jumlah' => 6,
+        ]);
+
+        $aset = Aset::where('kode_aset', $kodeAset)->firstOrFail();
+        $this->assertEquals('2025-03-01', $aset->tanggal_pengadaan?->toDateString());
     }
 }

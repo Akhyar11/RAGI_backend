@@ -106,3 +106,4 @@ Deskripsi: Menghasilkan dan mengunduh berkas template Excel `.xlsx` terstandaris
 - **Content-Type**: `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
 - **Content-Disposition**: `attachment; filename="Template_Import_Sinapra_{entity}.xlsx"`
 - File binary stream Excel.
+- Khusus entitas `aset`, kolom template mencakup `KODE ASET`, `NAMA ASET`, `KODE KATEGORI`, `KODE RUANGAN`, `KODE PRODI`, `MERK`, `MODEL`, `SERIAL NUMBER`, `TANGGAL PEROLEHAN`, `TANGGAL PENGADAAN`, `ASAL PENGADAAN`, `SUPPLIER / VENDOR`, `JUMLAH`, `HARGA PEROLEHAN`, `NILAI BUKU`, `KONDISI`, `STATUS`, `DAPAT DIPINJAM (1/0)`, dan `ASET LAB (1/0)`.

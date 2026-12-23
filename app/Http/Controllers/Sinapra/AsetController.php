@@ -124,7 +124,7 @@ class AsetController extends Controller
         $this->authorize('viewAny', Aset::class);
 
         $perPage = $this->resolvePerPage($request);
-        $query = Aset::with(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang']);
+        $query = Aset::with(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon']);
 
         if ($request->filled('kategori_id')) {
             $query->where('kategori_id', $request->kategori_id);
@@ -132,6 +132,14 @@ class AsetController extends Controller
 
         if ($request->filled('ruangan_id')) {
             $query->where('ruangan_id', $request->ruangan_id);
+        }
+
+        if ($request->filled('vendor_id')) {
+            $query->where('vendor_id', $request->integer('vendor_id'));
+        }
+
+        if ($request->filled('asal_pengadaan')) {
+            $query->where('asal_pengadaan', $request->asal_pengadaan);
         }
 
         if ($request->filled('program_studi_id')) {
@@ -174,11 +182,13 @@ class AsetController extends Controller
                   ->orWhere('nama', 'like', "%{$search}%")
                   ->orWhere('merk', 'like', "%{$search}%")
                   ->orWhere('model', 'like', "%{$search}%")
-                  ->orWhere('serial_number', 'like', "%{$search}%");
+                  ->orWhere('serial_number', 'like', "%{$search}%")
+                  ->orWhere('asal_pengadaan', 'like', "%{$search}%")
+                  ->orWhereHas('vendor', fn ($vq) => $vq->where('nama', 'like', "%{$search}%")->orWhere('kode', 'like', "%{$search}%"));
             });
         }
 
-        $allowedSort = ['created_at', 'kode_aset', 'nama', 'harga_perolehan', 'nilai_buku', 'tanggal_perolehan'];
+        $allowedSort = ['created_at', 'kode_aset', 'nama', 'harga_perolehan', 'nilai_buku', 'tanggal_perolehan', 'tanggal_pengadaan', 'jumlah'];
         $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'created_at';
         $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
@@ -194,6 +204,8 @@ class AsetController extends Controller
                 'search' => $request->search,
                 'kategori_id' => $request->kategori_id,
                 'ruangan_id' => $request->ruangan_id,
+                'vendor_id' => $request->vendor_id,
+                'asal_pengadaan' => $request->asal_pengadaan,
                 'program_studi_id' => $request->program_studi_id,
                 'kondisi' => $request->kondisi,
                 'status' => $request->status,
@@ -232,10 +244,10 @@ class AsetController extends Controller
         $isBulk = ($validated['mode'] ?? 'satuan') === 'bulk' || ($validated['jumlah_barang'] ?? 1) > 1;
 
         if ($isBulk) {
-            $jumlah = (int) ($validated['jumlah_barang'] ?? 1);
+            $jumlah = (int) ($validated['jumlah_barang'] ?? $validated['jumlah'] ?? 1);
             $items = $this->service->createBulkAset($validated, $jumlah);
             $loadedItems = Aset::whereIn('id', $items->pluck('id'))
-                ->with(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang'])
+                ->with(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon'])
                 ->orderBy('nomor_urut', 'asc')
                 ->get();
 
@@ -251,7 +263,7 @@ class AsetController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Data aset berhasil ditambahkan',
-            'data' => $aset->load(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang']),
+            'data' => $aset->load(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon']),
         ], 201);
     }
 
@@ -262,7 +274,7 @@ class AsetController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Detail aset berhasil diambil',
-            'data' => $aset->load(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'maintenanceLogs', 'peminjaman', 'riwayatPenyusutan.jurnalUmum']),
+            'data' => $aset->load(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon', 'maintenanceLogs', 'peminjaman', 'riwayatPenyusutan.jurnalUmum']),
         ]);
     }
 
@@ -275,7 +287,7 @@ class AsetController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Data aset berhasil diperbarui',
-            'data' => $updated->load(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang']),
+            'data' => $updated->load(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon']),
         ]);
     }
 

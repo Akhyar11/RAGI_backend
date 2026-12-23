@@ -599,21 +599,46 @@ class SinapraImportService
         $hargaPerolehan = !empty($data['harga_perolehan']) ? (float)$data['harga_perolehan'] : 0.0;
         $nilaiBuku = !empty($data['nilai_buku']) ? (float)$data['nilai_buku'] : $hargaPerolehan;
 
-        $tglPerolehan = null;
-        if (!empty($data['tanggal_perolehan'])) {
-            $rawDate = (string)$data['tanggal_perolehan'];
-            if (is_numeric($rawDate) && (int)$rawDate > 30000) {
-                try {
-                    $tglPerolehan = \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($rawDate)->format('Y-m-d');
-                } catch (\Throwable) {
-                    $tglPerolehan = date('Y-m-d');
-                }
-            } else {
-                $parsed = strtotime($rawDate);
-                $tglPerolehan = ($parsed !== false) ? date('Y-m-d', $parsed) : date('Y-m-d');
+        $tglPerolehan = $this->parseExcelDate($data['tanggal_perolehan'] ?? null, date('Y-m-d'));
+        $tglPengadaan = $this->parseExcelDate($data['tanggal_pengadaan'] ?? $data['tgl_pengadaan'] ?? null, null);
+
+        // Resolusi Asal Pengadaan (match referensi sumber_anggaran_pengadaan jika ada, atau simpan teks apa adanya)
+        $asalPengadaanRaw = trim((string) ($data['asal_pengadaan'] ?? $data['sumber_pengadaan'] ?? $data['asal_perolehan'] ?? $data['sumber_dana'] ?? ''));
+        $asalPengadaan = null;
+        if ($asalPengadaanRaw !== '') {
+            $asalLower = strtolower($asalPengadaanRaw);
+            $refAsal = DB::table('spmb_master_referensi')
+                ->where('tipe', 'sumber_anggaran_pengadaan')
+                ->where(function ($q) use ($asalLower) {
+                    $q->whereRaw('LOWER(kode) = ?', [$asalLower])
+                      ->orWhereRaw('LOWER(nama) = ?', [$asalLower]);
+                })
+                ->first();
+            $asalPengadaan = $refAsal ? $refAsal->nama : $asalPengadaanRaw;
+        }
+
+        // Resolusi Supplier / Vendor (opsional)
+        $vendorId = null;
+        $vendorRaw = trim((string) ($data['supplier_vendor'] ?? $data['supplier'] ?? $data['vendor'] ?? $data['kode_vendor'] ?? $data['nama_vendor'] ?? ''));
+        if ($vendorRaw !== '') {
+            $vendorLower = strtolower($vendorRaw);
+            $vendorObj = MasterVendor::whereRaw('LOWER(kode) = ?', [$vendorLower])
+                ->orWhereRaw('LOWER(nama) = ?', [$vendorLower])
+                ->first();
+            if (! $vendorObj) {
+                throw new \Exception("Supplier / Vendor '{$vendorRaw}' tidak ditemukan di Master Vendor SINAPRA.");
             }
-        } else {
-            $tglPerolehan = date('Y-m-d');
+            $vendorId = $vendorObj->id;
+        }
+
+        // Resolusi Jumlah (default: 1)
+        $jumlahRaw = trim((string) ($data['jumlah'] ?? $data['qty'] ?? $data['jumlah_barang'] ?? $data['kuantitas'] ?? ''));
+        $jumlah = 1;
+        if ($jumlahRaw !== '') {
+            if (! is_numeric($jumlahRaw) || (int) $jumlahRaw < 1 || (int) $jumlahRaw > 10000) {
+                throw new \Exception("Kolom Jumlah harus berupa angka antara 1 sampai 10000.");
+            }
+            $jumlah = (int) $jumlahRaw;
         }
 
         // Resolusi Kondisi Aset (enum: 'baik', 'rusak_ringan', 'rusak_berat', 'hilang')
@@ -677,6 +702,10 @@ class SinapraImportService
             'model' => $data['model'] ?? null,
             'serial_number' => $data['serial_number'] ?? $data['nomor_seri'] ?? null,
             'tanggal_perolehan' => $tglPerolehan,
+            'tanggal_pengadaan' => $tglPengadaan,
+            'asal_pengadaan' => $asalPengadaan,
+            'vendor_id' => $vendorId,
+            'jumlah' => $jumlah,
             'harga_perolehan' => $hargaPerolehan,
             'nilai_buku' => $nilaiBuku,
             'kondisi' => $kondisi,
@@ -765,6 +794,28 @@ class SinapraImportService
             }
         }
         return true;
+    }
+
+    /**
+     * Parse nilai tanggal dari sel Excel (serial number atau string tanggal)
+     */
+    protected function parseExcelDate($rawValue, ?string $default = null): ?string
+    {
+        $rawDate = trim((string) ($rawValue ?? ''));
+        if ($rawDate === '') {
+            return $default;
+        }
+
+        if (is_numeric($rawDate) && (int) $rawDate > 30000) {
+            try {
+                return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($rawDate)->format('Y-m-d');
+            } catch (\Throwable) {
+                return $default;
+            }
+        }
+
+        $parsed = strtotime($rawDate);
+        return ($parsed !== false) ? date('Y-m-d', $parsed) : $default;
     }
 
     /**
@@ -897,10 +948,30 @@ class SinapraImportService
                 ],
             ],
             'aset' => [
-                'headers' => ['KODE ASET', 'NAMA ASET', 'KODE KATEGORI', 'KODE RUANGAN', 'KODE PRODI', 'MERK', 'MODEL', 'SERIAL NUMBER', 'TANGGAL PEROLEHAN', 'HARGA PEROLEHAN', 'NILAI BUKU', 'KONDISI', 'STATUS', 'DAPAT DIPINJAM (1/0)', 'ASET LAB (1/0)'],
+                'headers' => [
+                    'KODE ASET',
+                    'NAMA ASET',
+                    'KODE KATEGORI',
+                    'KODE RUANGAN',
+                    'KODE PRODI',
+                    'MERK',
+                    'MODEL',
+                    'SERIAL NUMBER',
+                    'TANGGAL PEROLEHAN',
+                    'TANGGAL PENGADAAN',
+                    'ASAL PENGADAAN',
+                    'SUPPLIER / VENDOR',
+                    'JUMLAH',
+                    'HARGA PEROLEHAN',
+                    'NILAI BUKU',
+                    'KONDISI',
+                    'STATUS',
+                    'DAPAT DIPINJAM (1/0)',
+                    'ASET LAB (1/0)',
+                ],
                 'rows' => [
-                    ['AST-PC-001', 'PC Workstation Lab Core i7', 'KAT-PC', 'R-LAB-01', 'TRPL', 'Dell', 'OptiPlex 7090', 'SN-DELL-88912', '2025-01-15', 15000000, 15000000, 'baik', 'aktif', 0, 1],
-                    ['AST-PRJ-002', 'Proyektor LCD Epson 4000 Lumens', 'KAT-IT', 'R-KUL-101', '', 'Epson', 'EB-X51', 'SN-EPS-3341', '2025-02-10', 7500000, 7500000, 'baik', 'aktif', 1, 0],
+                    ['AST-PC-001', 'PC Workstation Lab Core i7', 'KAT-PC', 'R-LAB-01', 'TRPL', 'Dell', 'OptiPlex 7090', 'SN-DELL-88912', '2025-01-15', '2025-01-10', 'Anggaran Operasional Rutin Kampus', 'VND-001', 1, 15000000, 15000000, 'baik', 'aktif', 0, 1],
+                    ['AST-PRJ-002', 'Proyektor LCD Epson 4000 Lumens', 'KAT-IT', 'R-KUL-101', '', 'Epson', 'EB-X51', 'SN-EPS-3341', '2025-02-10', '2025-02-01', 'Hibah Kompetisi / Lembaga Mitra', 'VND-001', 2, 7500000, 7500000, 'baik', 'aktif', 1, 0],
                 ],
             ],
             default => [
