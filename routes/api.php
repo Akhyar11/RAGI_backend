@@ -1189,6 +1189,9 @@ Route::middleware('throttle:30,1')->get('v1/siakad/kartu-ujian/validasi/{token}'
 // Public Academic Document Verification Route (KHS/Transkrip QR)
 Route::middleware('throttle:30,1')->get('v1/siakad/dokumen/validasi/{token}', [App\Http\Controllers\API\Siakad\DokumenController::class, 'validasi']);
 
+// Public SK Tanda Lulus SPMB Verification Route (QR pada surat)
+Route::middleware('throttle:30,1')->get('v1/spmb/sk/validasi/{token}', [App\Http\Controllers\API\Spmb\SkVerifikasiController::class, 'validasi']);
+
 // Public Dispensasi Letter Verification Route (Accessible by scanning QR Code on printed letter)
 Route::get('v1/sikeu/dispensasi/validasi/{signature_hash}', [App\Http\Controllers\Sikeu\DispensasiTagihanController::class, 'validasiDispensasiPublik']);
 

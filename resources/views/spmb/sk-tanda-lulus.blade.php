@@ -182,7 +182,12 @@
             margin: 0 0 2px 0;
         }
         .signature-space {
-            height: 16mm;
+            height: 24mm;
+            margin: 2px 0;
+        }
+        .signature-qr-note {
+            font-size: 8pt;
+            margin: 0 0 2px 0;
         }
         .signature-name {
             white-space: nowrap;
@@ -336,10 +341,9 @@
             <p class="place-date">{{ $kotaPenetapan }}, {{ $tanggalPenetapan }}</p>
             <p class="role">{{ $jabatanPenandatangan }}</p>
             <div class="signature-space">
-                @if(!empty($tandaTanganDataUri))
-                    <img src="{{ $tandaTanganDataUri }}" alt="Tanda tangan" style="height: 16mm;">
-                @endif
+                <img src="{{ $qrDataUri }}" alt="QR keaslian surat" style="width: 24mm; height: 24mm;">
             </div>
+            <p class="signature-qr-note">Pindai QR untuk memeriksa keaslian surat</p>
             <p class="signature-name">{{ $namaPenandatangan }}</p>
             @if(!empty($nipPenandatangan))
                 <p class="signature-nip">NIP/NIDN: {{ $nipPenandatangan }}</p>

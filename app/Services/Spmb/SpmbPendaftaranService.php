@@ -31,6 +31,7 @@ class SpmbPendaftaranService
         private RequestNomorSuratService $requestNomorService,
         private KopSuratService $kopSuratService,
         private FileStorageService $fileStorage,
+        private SpmbSkVerifikasiService $skVerifikasi,
     ) {}
 
     /**
@@ -821,6 +822,20 @@ class SpmbPendaftaranService
         $nipPenandatangan = $pegawaiTtd ? $pegawaiTtd['nomor_induk'] : ($template?->nip_penandatangan ?: null);
         $catatanKaki = $this->replacePlaceholders($template?->catatan_kaki ?: 'Dokumen ini merupakan bukti kelulusan seleksi SPMB yang sah. Keabsahan dokumen dapat diverifikasi langsung melalui database induk kampus terintegrasi.', $placeholders);
 
+        $validasiUrl = $this->skVerifikasi->urlUntuk($pendaftaran, [
+            'nomor_sk' => $nomorSurat !== '' ? $nomorSurat : null,
+            'no_pendaftaran' => $pendaftaran->no_pendaftaran,
+            'nama' => $placeholders['nama'],
+            'program_studi' => $prodiDiterimaNama,
+            'jenjang' => $jenjangDiterima,
+            'hasil' => $hasil,
+            'jalur' => $placeholders['jalur'],
+            'gelombang' => $placeholders['gelombang'],
+            'tanggal_penetapan' => $tanggalPenetapan,
+            'nama_penandatangan' => $namaPenandatangan,
+            'jabatan_penandatangan' => $jabatanPenandatangan,
+        ]);
+
         $html = view('spmb.sk-tanda-lulus', [
             'pendaftaran' => $pendaftaran,
             'tahunAkademik' => $tahunAkademikNama,
@@ -848,7 +863,7 @@ class SpmbPendaftaranService
             'namaPenandatangan' => $namaPenandatangan,
             'jabatanPenandatangan' => $jabatanPenandatangan,
             'nipPenandatangan' => $nipPenandatangan,
-            'tandaTanganDataUri' => $template?->tanda_tangan_gambar ?: null,
+            'qrDataUri' => $this->skVerifikasi->qrDataUri($validasiUrl),
             'catatanKaki' => $catatanKaki,
             'prodiDiterimaNama' => $prodiDiterimaNama,
             'jenjangDiterima' => $jenjangDiterima,

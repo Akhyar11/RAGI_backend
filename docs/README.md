@@ -58,6 +58,7 @@
 | KeputusanMassalController | Keputusan massal pendaftar (lulus/gagal administrasi, lulus seleksi, konversi) diproses antrean di server, progres dan hasil per pendaftar | [docs/api/SPMB/KeputusanMassalController.md](api/SPMB/KeputusanMassalController.md) |
 | LaporanSpmbController | Statistik & export laporan pendaftaran SPMB | [docs/api/SPMB/LaporanSpmbController.md](api/SPMB/LaporanSpmbController.md) |
 | TemplateSuratSpmbController | Manajemen template surat kelulusan (SK Tanda Lulus) dinamis & pratinjau PDF | [docs/api/SPMB/TemplateSuratSpmbController.md](api/SPMB/TemplateSuratSpmbController.md) |
+| SkVerifikasiController | Validasi publik QR keaslian SK Tanda Lulus SPMB | [docs/api/SPMB/SkVerifikasiController.md](api/SPMB/SkVerifikasiController.md) |
 | MasterSekolahController | Master sekolah asal hasil Create pada form pendaftaran (cari & tambah, idempoten) | [docs/api/SPMB/MasterSekolahController.md](api/SPMB/MasterSekolahController.md) |
 | BerkasRequirementController | Persyaratan berkas per jalur masuk; tambah satu atau banyak sekaligus (jalur × label, satu baris per kombinasi) | [docs/api/SPMB/BerkasRequirementController.md](api/SPMB/BerkasRequirementController.md) |
 | SpmbCbtController | Manajemen Bank Soal CBT, Periode Ujian per Gelombang/Jalur/Prodi, Portal & Runner Calon Mahasiswa, serta Rekap & Evaluasi Kelayakan Beasiswa | [docs/api/SPMB/SpmbCbtController.md](api/SPMB/SpmbCbtController.md) |
