@@ -220,6 +220,43 @@ class MenuService
                 ->values();
         }
 
+        // 2c. Filter dinamis menu HIBAH PUBLIKASI SIPPM berdasarkan Jabatan Fungsional & riwayat lolos dosen
+        $canBypassHibahPublikasiFilter = $isSuperAdmin
+            || $user->isAdmin()
+            || $user->hasRole('admin_lppm')
+            || $user->hasPermission('sippm.hibah_publikasi.verify');
+
+        if (! $canBypassHibahPublikasiFilter) {
+            $hibahService = app(\App\Services\Sippm\HibahPublikasiService::class);
+            $canSeeSyaratLkGb = $hibahService->canSeeMenu($user, \App\Models\Sippm\HibahPublikasi::JENIS_SYARAT_LK_GB);
+            $canSeeKewajibanLk = $hibahService->canSeeMenu($user, \App\Models\Sippm\HibahPublikasi::JENIS_KEWAJIBAN_LK);
+
+            $hiddenHibahUrls = [];
+            if (! $canSeeSyaratLkGb) {
+                $hiddenHibahUrls[] = '/sippm/hibah-publikasi/syarat-lk-gb';
+            }
+            if (! $canSeeKewajibanLk) {
+                $hiddenHibahUrls[] = '/sippm/hibah-publikasi/kewajiban-lk';
+            }
+
+            if ($hiddenHibahUrls !== []) {
+                $menus = $menus
+                    ->reject(fn ($menu) => in_array(rtrim((string) $menu->url, '/'), $hiddenHibahUrls, true))
+                    ->map(function ($menu) use ($hiddenHibahUrls) {
+                        if ($menu->relationLoaded('children') && $menu->children) {
+                            $menu->setRelation(
+                                'children',
+                                $menu->children
+                                    ->reject(fn ($child) => in_array(rtrim((string) $child->url, '/'), $hiddenHibahUrls, true))
+                                    ->values()
+                            );
+                        }
+                        return $menu;
+                    })
+                    ->values();
+            }
+        }
+
         // 3. Filter akhir untuk parent grup yang tidak punya anak aktif
         if (!$isSuperAdmin) {
             $menus = $menus->filter(function ($menu) {

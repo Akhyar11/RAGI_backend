@@ -166,7 +166,7 @@ return [
         'order_index' => 1,
     ],
     [
-        'name' => 'MANAJEMEN PROPOSAL',
+        'name' => 'HIBAH PROPOSAL',
         'url' => '#proposal_sippm',
         'icon' => 'FaFileAlt',
         'module' => 'sippm',
@@ -182,11 +182,22 @@ return [
         ]
     ],
     [
+        'name' => 'HIBAH PUBLIKASI',
+        'url' => '#hibah_publikasi_sippm',
+        'icon' => 'FaBookOpen',
+        'module' => 'sippm',
+        'order_index' => 3,
+        'children' => [
+            ['name' => 'Publikasi Syarat LK/GB', 'url' => '/sippm/hibah-publikasi/syarat-lk-gb', 'icon' => 'FaAward', 'module' => 'sippm', 'permission_slug' => 'sippm.hibah_publikasi.read', 'order_index' => 1],
+            ['name' => 'Publikasi Kewajiban LK', 'url' => '/sippm/hibah-publikasi/kewajiban-lk', 'icon' => 'FaBookOpen', 'module' => 'sippm', 'permission_slug' => 'sippm.hibah_publikasi.read', 'order_index' => 2],
+        ]
+    ],
+    [
         'name' => 'LUARAN & STANDAR IKU',
         'url' => '#luaran_sippm',
         'icon' => 'FaAward',
         'module' => 'sippm',
-        'order_index' => 3,
+        'order_index' => 4,
         'children' => [
             ['name' => 'Luaran Publikasi', 'url' => '/sippm/luaran/publikasi', 'icon' => 'FaBookOpen', 'module' => 'sippm', 'permission_slug' => 'sippm.luaran.read', 'order_index' => 1],
             ['name' => 'Luaran HKI & Paten', 'url' => '/sippm/luaran/hki', 'icon' => 'FaAward', 'module' => 'sippm', 'permission_slug' => 'sippm.luaran.read', 'order_index' => 2],
@@ -198,7 +209,7 @@ return [
         'url' => '#master_sippm',
         'icon' => 'FaDatabase',
         'module' => 'sippm',
-        'order_index' => 4,
+        'order_index' => 5,
         'children' => [
             ['name' => 'Periode Hibah', 'url' => '/sippm/periode', 'icon' => 'FaCalendar', 'module' => 'sippm', 'permission_slug' => 'sippm.periode.read', 'order_index' => 1],
             ['name' => 'Skema Penelitian', 'url' => '/sippm/skema', 'icon' => 'FaList', 'module' => 'sippm', 'permission_slug' => 'sippm.skema.read', 'order_index' => 2],

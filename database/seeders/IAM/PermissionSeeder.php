@@ -160,6 +160,9 @@ class PermissionSeeder extends Seeder
             ['name' => 'Lihat Portofolio Luaran', 'slug' => 'sippm.luaran.read', 'module' => 'sippm', 'action' => 'read', 'description' => 'Melihat registry publikasi & HKI'],
             ['name' => 'Registrasi Luaran Baru', 'slug' => 'sippm.luaran.create', 'module' => 'sippm', 'action' => 'create', 'description' => 'Mendaftarkan artikel ilmiah atau HKI/paten baru'],
             ['name' => 'Verifikasi Luaran Riset', 'slug' => 'sippm.luaran.verify', 'module' => 'sippm', 'action' => 'update', 'description' => 'Memverifikasi keabsahan publikasi & HKI'],
+            ['name' => 'Lihat Hibah Publikasi', 'slug' => 'sippm.hibah_publikasi.read', 'module' => 'sippm', 'action' => 'read', 'description' => 'Melihat daftar dan detail pengajuan hibah publikasi (Syarat LK/GB & Kewajiban LK)'],
+            ['name' => 'Ajukan Hibah Publikasi', 'slug' => 'sippm.hibah_publikasi.create', 'module' => 'sippm', 'action' => 'create', 'description' => 'Mengajukan hibah publikasi ilmiah bagi dosen yang memenuhi syarat jabatan fungsional'],
+            ['name' => 'Verifikasi Hibah Publikasi', 'slug' => 'sippm.hibah_publikasi.verify', 'module' => 'sippm', 'action' => 'update', 'description' => 'Memverifikasi dokumen dan menetapkan nominal hibah publikasi yang disetujui untuk diteruskan ke SIKEU'],
             ['name' => 'Lihat Master Referensi SIPPM', 'slug' => 'sippm.master.read', 'module' => 'sippm', 'action' => 'read', 'description' => 'Melihat master referensi mitra, luaran, sumber dana, & template'],
             ['name' => 'Tambah Master Referensi SIPPM', 'slug' => 'sippm.master.create', 'module' => 'sippm', 'action' => 'create', 'description' => 'Menambah master referensi mitra, luaran, sumber dana, & template'],
             ['name' => 'Ubah Master Referensi SIPPM', 'slug' => 'sippm.master.update', 'module' => 'sippm', 'action' => 'update', 'description' => 'Mengubah master referensi mitra, luaran, sumber dana, & template'],
@@ -491,6 +494,7 @@ class PermissionSeeder extends Seeder
                 'sippm.kontrak.read',
                 'sippm.pencairan.read',
                 'sippm.luaran.read', 'sippm.luaran.create',
+                'sippm.hibah_publikasi.read', 'sippm.hibah_publikasi.create',
                 // ARSIP (kop surat resmi untuk cetak dokumen & surat)
                 'arsip.kop_surat.read',
             ];

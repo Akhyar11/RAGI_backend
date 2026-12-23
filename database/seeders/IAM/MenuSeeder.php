@@ -490,6 +490,21 @@ $menus = \App\Support\MenuCatalog::definitions();
             $tendikRole->menus()->syncWithoutDetaching($sippmMemberMenuIds);
         }
 
+        // Khusus Dosen: grup HIBAH PUBLIKASI (visibilitas dinamis disaring lagi oleh MenuService berdasarkan jabatan fungsional & status lolos)
+        if ($dosenRole) {
+            $hibahPublikasiMenuIds = Menu::where('module', 'sippm')
+                ->whereIn('url', [
+                    '#hibah_publikasi_sippm',
+                    '/sippm/hibah-publikasi/syarat-lk-gb',
+                    '/sippm/hibah-publikasi/kewajiban-lk',
+                ])
+                ->pluck('id')
+                ->toArray();
+            if (!empty($hibahPublikasiMenuIds)) {
+                $dosenRole->menus()->syncWithoutDetaching($hibahPublikasiMenuIds);
+            }
+        }
+
         // Admin SIPPM Prodi / Kaprodi / Wakil Prodi
         $sippmProdiMenuIds = Menu::where('module', 'sippm')
             ->whereIn('url', [

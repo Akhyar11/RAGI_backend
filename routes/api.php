@@ -511,6 +511,7 @@ Route::middleware('auth:api')->prefix('simpeg')->group(function () {
     Route::get('nomor-surat/surat-masuk', [App\Http\Controllers\Simpeg\SimpegNomorSuratController::class, 'suratMasuk']);
     Route::get('nomor-surat/surat-masuk/{id}', [App\Http\Controllers\Simpeg\SimpegNomorSuratController::class, 'showSuratMasuk']);
     Route::get('nomor-surat/surat-masuk/{id}/download-file', [App\Http\Controllers\Simpeg\SimpegNomorSuratController::class, 'downloadSuratMasuk']);
+    Route::get('nomor-surat/surat-masuk/{id}/download-lembar-disposisi', [App\Http\Controllers\Simpeg\SimpegNomorSuratController::class, 'downloadLembarDisposisi']);
     Route::post('nomor-surat/surat-masuk/{id}/tindak-lanjut', [App\Http\Controllers\Simpeg\SimpegNomorSuratController::class, 'tindakLanjutSuratMasuk']);
 
     // Surat Peringatan (SP) Keterlambatan Presensi Pegawai
@@ -714,6 +715,23 @@ Route::middleware('auth:api')->prefix('sippm')->group(function () {
     Route::post('laporan-akhir/{kontrakId}/verify', [App\Http\Controllers\Sippm\LaporanAkhirController::class, 'verify'])->whereNumber('kontrakId');
     Route::get('laporan-akhir/{kontrakId}/file/{type}', [App\Http\Controllers\Sippm\LaporanAkhirController::class, 'downloadFile'])->whereNumber('kontrakId');
     Route::post('kontrak/{id}/laporan', [App\Http\Controllers\Sippm\KontrakMonevController::class, 'submitLaporan']);
+
+    // Hibah Publikasi (Syarat LK/GB & Kewajiban LK)
+    Route::prefix('hibah-publikasi')->group(function () {
+        Route::get('{id}', [App\Http\Controllers\Sippm\HibahPublikasiController::class, 'show'])->whereNumber('id');
+        Route::post('{id}/verify', [App\Http\Controllers\Sippm\HibahPublikasiController::class, 'verify'])->whereNumber('id');
+        Route::get('{id}/download-dokumen', [App\Http\Controllers\Sippm\HibahPublikasiController::class, 'downloadDokumen'])->whereNumber('id');
+        Route::get('{id}/download-bukti-transfer', [App\Http\Controllers\Sippm\HibahPublikasiController::class, 'downloadBuktiTransfer'])->whereNumber('id');
+
+        Route::get('{jenis}/eligibility', [App\Http\Controllers\Sippm\HibahPublikasiController::class, 'eligibility'])
+            ->where('jenis', 'syarat-lk-gb|syarat_lk_gb|kewajiban-lk|kewajiban_lk');
+        Route::get('{jenis}/eligible-publikasi', [App\Http\Controllers\Sippm\HibahPublikasiController::class, 'eligiblePublikasi'])
+            ->where('jenis', 'syarat-lk-gb|syarat_lk_gb|kewajiban-lk|kewajiban_lk');
+        Route::get('{jenis}', [App\Http\Controllers\Sippm\HibahPublikasiController::class, 'index'])
+            ->where('jenis', 'syarat-lk-gb|syarat_lk_gb|kewajiban-lk|kewajiban_lk');
+        Route::post('{jenis}', [App\Http\Controllers\Sippm\HibahPublikasiController::class, 'store'])
+            ->where('jenis', 'syarat-lk-gb|syarat_lk_gb|kewajiban-lk|kewajiban_lk');
+    });
 
     // Portofolio Luaran (Publikasi & HKI)
     Route::get('luaran/sdg-options', [App\Http\Controllers\Sippm\LuaranSippmController::class, 'sdgOptions']);
@@ -1380,6 +1398,7 @@ Route::middleware('auth:api')->prefix('arsip')->group(function () {
     Route::get('surat-masuk/pegawai-options', [App\Http\Controllers\Arsip\SuratMasukController::class, 'pegawaiOptions']);
     Route::post('surat-masuk/{id}/disposisi', [App\Http\Controllers\Arsip\SuratMasukController::class, 'disposisi']);
     Route::get('surat-masuk/{id}/download-file', [App\Http\Controllers\Arsip\SuratMasukController::class, 'downloadFile']);
+    Route::get('surat-masuk/{id}/download-lembar-disposisi', [App\Http\Controllers\Arsip\SuratMasukController::class, 'downloadLembarDisposisi']);
     Route::apiResource('surat-masuk', App\Http\Controllers\Arsip\SuratMasukController::class);
 });
 

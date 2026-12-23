@@ -582,8 +582,12 @@ class PengajuanOperasionalService
                 ]);
             }
 
-            // Sinkronisasi status pencairan ke SIPPM jika ini adalah bundle Hibah Internal (SIPPM)
-            if ($pengajuan->sumber_type === PengajuanPencairanKas::SUMBER_HIBAH_SIPPM || $pengajuan->kanal === 'sippm_hibah') {
+            // Sinkronisasi status pencairan ke SIPPM jika ini adalah bundle Hibah Internal / Hibah Publikasi (SIPPM)
+            if (
+                $pengajuan->sumber_type === PengajuanPencairanKas::SUMBER_HIBAH_SIPPM
+                || $pengajuan->kanal === 'sippm_hibah'
+                || $pengajuan->kanal === 'sippm_hibah_publikasi'
+            ) {
                 $pencairanItems = \App\Models\Sippm\PencairanDanaHibah::with('kontrak')
                     ->where('sikeu_pengajuan_id', $pengajuan->id)
                     ->get();
@@ -602,6 +606,46 @@ class PengajuanOperasionalService
                     if ((int) $pencairan->termin_ke === 1 && $pencairan->kontrak) {
                         $monevService->ensureMonevForDisbursedProposal($pencairan->kontrak, $actor);
                     }
+                }
+
+                $hibahPublikasis = \App\Models\Sippm\HibahPublikasi::with('user')
+                    ->where('sikeu_pengajuan_id', $pengajuan->id)
+                    ->get();
+
+                foreach ($hibahPublikasis as $hibahPub) {
+                    $hibahPub->update([
+                        'status' => \App\Models\Sippm\HibahPublikasi::STATUS_CAIR,
+                        'tgl_cair' => $data['tanggal_pencairan'] ?? now()->toDateString(),
+                        'bukti_transfer_path' => $pengajuan->bukti_pencairan_path,
+                    ]);
+
+                    $hibahPubId = $hibahPub->id;
+                    DB::afterCommit(function () use ($hibahPubId): void {
+                        try {
+                            $hp = \App\Models\Sippm\HibahPublikasi::with('user')->find($hibahPubId);
+                            if (! $hp || ! $hp->user) {
+                                return;
+                            }
+                            $moduleId = \App\Models\Module::query()->where('code', 'sippm')->value('id');
+                            $slug = $hp->jenis_hibah === \App\Models\Sippm\HibahPublikasi::JENIS_KEWAJIBAN_LK ? 'kewajiban-lk' : 'syarat-lk-gb';
+                            $jenisLabel = \App\Models\Sippm\HibahPublikasi::JENIS_LABELS[$hp->jenis_hibah] ?? $hp->jenis_hibah;
+                            $nominalStr = 'Rp ' . number_format((float) $hp->nominal_disetujui, 0, ',', '.');
+
+                            app(\App\Services\Notifications\SystemNotificationService::class)->create($hp->user, [
+                                'module_id' => $moduleId,
+                                'type' => 'hibah_publikasi_cair',
+                                'title' => "Dana {$jenisLabel} Dicairkan: {$hp->kode_pengajuan}",
+                                'message' => "Dana {$jenisLabel} sebesar {$nominalStr} untuk \"{$hp->judul_publikasi_snapshot}\" telah dicairkan oleh SIKEU.",
+                                'url' => "/sippm/hibah-publikasi/{$slug}/{$hp->id}",
+                                'entity_type' => 'hibah_publikasi',
+                                'entity_id' => $hp->id,
+                                'priority' => 'high',
+                                'dedup_key' => "hp_cair_{$hp->id}",
+                            ]);
+                        } catch (\Throwable $e) {
+                            \Illuminate\Support\Facades\Log::warning('Gagal mengirim notifikasi pencairan hibah publikasi: ' . $e->getMessage());
+                        }
+                    });
                 }
             }
 
