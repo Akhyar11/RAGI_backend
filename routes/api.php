@@ -1353,6 +1353,12 @@ Route::middleware('auth:api')->prefix('sinapra')->group(function () {
     Route::put('master/vendor/{vendor}', [App\Http\Controllers\Sinapra\MasterVendorController::class, 'update']);
     Route::delete('master/vendor/{vendor}', [App\Http\Controllers\Sinapra\MasterVendorController::class, 'destroy']);
 
+    Route::get('master/asal-pengadaan', [App\Http\Controllers\Sinapra\MasterAsalPengadaanController::class, 'index']);
+    Route::post('master/asal-pengadaan', [App\Http\Controllers\Sinapra\MasterAsalPengadaanController::class, 'store']);
+    Route::get('master/asal-pengadaan/{asal_pengadaan}', [App\Http\Controllers\Sinapra\MasterAsalPengadaanController::class, 'show']);
+    Route::put('master/asal-pengadaan/{asal_pengadaan}', [App\Http\Controllers\Sinapra\MasterAsalPengadaanController::class, 'update']);
+    Route::delete('master/asal-pengadaan/{asal_pengadaan}', [App\Http\Controllers\Sinapra\MasterAsalPengadaanController::class, 'destroy']);
+
     Route::get('master/kategori-bhp', [App\Http\Controllers\Sinapra\MasterKategoriBhpController::class, 'index']);
     Route::post('master/kategori-bhp', [App\Http\Controllers\Sinapra\MasterKategoriBhpController::class, 'store']);
     Route::get('master/kategori-bhp/{kategori_bhp}', [App\Http\Controllers\Sinapra\MasterKategoriBhpController::class, 'show']);

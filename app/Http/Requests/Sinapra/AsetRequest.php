@@ -45,6 +45,7 @@ class AsetRequest extends FormRequest
             'nomor_seri' => 'nullable|string|max:100',
             'tanggal_perolehan' => 'nullable|date',
             'tanggal_pengadaan' => 'nullable|date',
+            'asal_pengadaan_id' => 'nullable|exists:sinapra_master_asal_pengadaan,id',
             'asal_pengadaan' => 'nullable|string|max:150',
             'vendor_id' => 'nullable|exists:sinapra_master_vendor,id',
             'harga_perolehan' => 'nullable|numeric|min:0',

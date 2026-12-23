@@ -27,6 +27,7 @@ class Aset extends Model
         'serial_number',
         'tanggal_perolehan',
         'tanggal_pengadaan',
+        'asal_pengadaan_id',
         'asal_pengadaan',
         'vendor_id',
         'jumlah',
@@ -44,6 +45,7 @@ class Aset extends Model
         'nomor_urut' => 'integer',
         'program_studi_id' => 'integer',
         'penanggung_jawab_pegawai_id' => 'integer',
+        'asal_pengadaan_id' => 'integer',
         'vendor_id' => 'integer',
         'jumlah' => 'integer',
         'tanggal_perolehan' => 'date',
@@ -153,6 +155,14 @@ class Aset extends Model
     public function penanggungJawab(): BelongsTo
     {
         return $this->belongsTo(\App\Models\Simpeg\Pegawai::class, 'penanggung_jawab_pegawai_id');
+    }
+
+    /**
+     * Relasi ke Master Asal Pengadaan (SINAPRA)
+     */
+    public function masterAsalPengadaan(): BelongsTo
+    {
+        return $this->belongsTo(\App\Models\Sinapra\MasterAsalPengadaan::class, 'asal_pengadaan_id');
     }
 
     /**

@@ -10,6 +10,7 @@ use App\Models\Sinapra\MasterTipeRuangan;
 use App\Models\Sinapra\MasterKategoriBhp;
 use App\Models\Sinapra\MasterSatuan;
 use App\Models\Sinapra\MasterVendor;
+use App\Models\Sinapra\MasterAsalPengadaan;
 use App\Services\AuditLogService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
@@ -36,6 +37,7 @@ class SinapraImportService
         'kategori-bhp' => ['5_kategori_bhp', 'kategori_bhp', 'kategori-bhp'],
         'satuan' => ['6_satuan', 'satuan'],
         'vendor' => ['7_vendor_rekanan', 'vendor_rekanan', 'vendor'],
+        'asal-pengadaan' => ['asal_pengadaan', 'asal-pengadaan'],
         'aset' => ['11_inventaris_aset', 'inventaris_aset', 'aset'],
     ];
 
@@ -147,6 +149,7 @@ class SinapraImportService
             'kategori-bhp' => $this->processKategoriBhp($data, $rowNumber),
             'satuan' => $this->processSatuan($data, $rowNumber),
             'vendor' => $this->processVendor($data, $rowNumber),
+            'asal-pengadaan' => $this->processAsalPengadaan($data, $rowNumber),
             'aset' => $this->processAset($data, $rowNumber),
             default => throw new \InvalidArgumentException("Entitas {$entity} tidak didukung."),
         };
@@ -558,6 +561,37 @@ class SinapraImportService
     }
 
     /**
+     * MASTER ASAL PENGADAAN
+     */
+    protected function processAsalPengadaan(array $data, int $rowNumber): string
+    {
+        $kode = trim((string) ($data['kode'] ?? $data['kode_asal_pengadaan'] ?? ''));
+        $nama = trim((string) ($data['nama'] ?? $data['nama_asal_pengadaan'] ?? $data['asal_pengadaan'] ?? ''));
+
+        if (empty($kode) || empty($nama)) {
+            throw new \Exception("Kolom Kode dan Nama Asal Pengadaan wajib diisi.");
+        }
+
+        $isActive = $this->parseBoolean($data['is_active'] ?? $data['status_aktif'] ?? 1);
+
+        $payload = [
+            'nama' => $nama,
+            'keterangan' => $data['keterangan'] ?? null,
+            'urutan' => ! empty($data['urutan']) ? (int) $data['urutan'] : 1,
+            'is_active' => $isActive,
+        ];
+
+        $item = MasterAsalPengadaan::where('kode', $kode)->first();
+        if ($item) {
+            return $this->saveOrUpdateWithAudit($item, $payload, 'sinapra_master_asal_pengadaan', false);
+        }
+
+        $payload['kode'] = $kode;
+        $item = new MasterAsalPengadaan();
+        return $this->saveOrUpdateWithAudit($item, $payload, 'sinapra_master_asal_pengadaan', true);
+    }
+
+    /**
      * INVENTARIS ASET
      */
     protected function processAset(array $data, int $rowNumber): string
@@ -602,19 +636,28 @@ class SinapraImportService
         $tglPerolehan = $this->parseExcelDate($data['tanggal_perolehan'] ?? null, date('Y-m-d'));
         $tglPengadaan = $this->parseExcelDate($data['tanggal_pengadaan'] ?? $data['tgl_pengadaan'] ?? null, null);
 
-        // Resolusi Asal Pengadaan (match referensi sumber_anggaran_pengadaan jika ada, atau simpan teks apa adanya)
+        // Resolusi Asal Pengadaan (match MasterAsalPengadaan terlebih dahulu, fallback ke MasterReferensi / teks)
         $asalPengadaanRaw = trim((string) ($data['asal_pengadaan'] ?? $data['sumber_pengadaan'] ?? $data['asal_perolehan'] ?? $data['sumber_dana'] ?? ''));
+        $asalPengadaanId = null;
         $asalPengadaan = null;
         if ($asalPengadaanRaw !== '') {
             $asalLower = strtolower($asalPengadaanRaw);
-            $refAsal = DB::table('spmb_master_referensi')
-                ->where('tipe', 'sumber_anggaran_pengadaan')
-                ->where(function ($q) use ($asalLower) {
-                    $q->whereRaw('LOWER(kode) = ?', [$asalLower])
-                      ->orWhereRaw('LOWER(nama) = ?', [$asalLower]);
-                })
+            $masterAsal = MasterAsalPengadaan::whereRaw('LOWER(kode) = ?', [$asalLower])
+                ->orWhereRaw('LOWER(nama) = ?', [$asalLower])
                 ->first();
-            $asalPengadaan = $refAsal ? $refAsal->nama : $asalPengadaanRaw;
+            if ($masterAsal) {
+                $asalPengadaanId = $masterAsal->id;
+                $asalPengadaan = $masterAsal->nama;
+            } else {
+                $refAsal = DB::table('spmb_master_referensi')
+                    ->where('tipe', 'sumber_anggaran_pengadaan')
+                    ->where(function ($q) use ($asalLower) {
+                        $q->whereRaw('LOWER(kode) = ?', [$asalLower])
+                          ->orWhereRaw('LOWER(nama) = ?', [$asalLower]);
+                    })
+                    ->first();
+                $asalPengadaan = $refAsal ? $refAsal->nama : $asalPengadaanRaw;
+            }
         }
 
         // Resolusi Supplier / Vendor (opsional)
@@ -703,6 +746,7 @@ class SinapraImportService
             'serial_number' => $data['serial_number'] ?? $data['nomor_seri'] ?? null,
             'tanggal_perolehan' => $tglPerolehan,
             'tanggal_pengadaan' => $tglPengadaan,
+            'asal_pengadaan_id' => $asalPengadaanId,
             'asal_pengadaan' => $asalPengadaan,
             'vendor_id' => $vendorId,
             'jumlah' => $jumlah,
@@ -945,6 +989,13 @@ class SinapraImportService
                 'headers' => ['KODE VENDOR', 'NAMA VENDOR / REKANAN', 'JENIS REKANAN', 'ALAMAT KANTOR', 'TELEPON', 'EMAIL', 'NAMA PIC', 'KONTAK PIC (HP/WA)', 'NOMOR NPWP', 'URUTAN', 'STATUS AKTIF (1/0)'],
                 'rows' => [
                     ['VND-001', 'PT Sinergi Teknologi Nusantara', 'Hardware IT & Komputer', 'Jl. Sudirman No. 45, Jakarta', '021-5551234', 'sales@sinergitek.co.id', 'Budi Santoso', '081234567890', '01.234.567.8-012.000', 1, 1],
+                ],
+            ],
+            'asal-pengadaan' => [
+                'headers' => ['KODE ASAL PENGADAAN', 'NAMA ASAL PENGADAAN', 'KETERANGAN', 'URUTAN', 'STATUS AKTIF (1/0)'],
+                'rows' => [
+                    ['YAYASAN', 'Dana Investasi Sarpras Yayasan', 'Pengadaan fasilitas dari dana yayasan', 1, 1],
+                    ['HIBAH', 'Hibah Kompetisi / Lembaga Mitra', 'Bantuan hibah eksternal / kemitraan', 2, 1],
                 ],
             ],
             'aset' => [

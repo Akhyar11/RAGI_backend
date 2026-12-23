@@ -93,6 +93,7 @@ Deskripsi: Mengambil daftar inventaris barang/aset dengan filter kategori, ruang
 - `is_lab_asset` (boolean, optional) - Filter aset laboratorium.
 - `penanggung_jawab_pegawai_id` (integer, optional) - Filter aset berdasarkan PIC pegawai SIMPEG penanggung jawab.
 - `vendor_id` (integer, optional) - Filter aset berdasarkan ID Supplier / Vendor (`sinapra_master_vendor`).
+- `asal_pengadaan_id` (integer, optional) - Filter aset berdasarkan ID Master Asal Pengadaan (`sinapra_master_asal_pengadaan`).
 - `asal_pengadaan` (string, optional) - Filter asal/sumber pengadaan aset.
 - `program_studi_id` (integer|string, optional) - Filter aset berdasarkan Program Studi SIAKAD (`null` atau `umum` untuk aset umum kampus).
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `kode_aset`, `nama`, `harga_perolehan`, `nilai_buku`, `tanggal_perolehan`, `tanggal_pengadaan`, `jumlah`.
@@ -196,7 +197,8 @@ Deskripsi: Menambahkan unit inventaris barang/aset baru ke dalam sistem, baik se
 | `serial_number` | string | ❌ | Nomor seri pabrikan (untuk mode satuan) |
 | `tanggal_perolehan` | string (date) | ❌ | Format YYYY-MM-DD |
 | `tanggal_pengadaan` | string (date) | ❌ | Tanggal pengadaan barang (format YYYY-MM-DD) |
-| `asal_pengadaan` | string | ❌ | Asal / sumber pengadaan (mis. referensi `sumber_anggaran_pengadaan`) |
+| `asal_pengadaan_id` | integer | ❌ | ID Master Asal Pengadaan (`sinapra_master_asal_pengadaan`) |
+| `asal_pengadaan` | string | ❌ | Nama asal / sumber pengadaan (tersinkron otomatis bila `asal_pengadaan_id` diisi) |
 | `harga_perolehan` | numeric | ❌ | Harga beli satuan (Rp) |
 | `kondisi` | string | ✅ | `baik`, `rusak_ringan`, `rusak_berat` |
 | `status` | string | ✅ | `tersedia`, `dipinjam`, `maintenance`, `disetujui_diapkir`, `dihapuskan` |

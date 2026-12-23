@@ -21,6 +21,7 @@
 - `kategori-bhp` — Master Kategori Bahan Habis Pakai
 - `satuan` — Master Satuan Pengukuran
 - `vendor` — Master Vendor & Mitra Rekanan
+- `asal-pengadaan` — Master Asal Pengadaan Aset
 - `aset` — Inventaris Aset & Sarana Kampus
 
 ---

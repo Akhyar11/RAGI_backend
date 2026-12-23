@@ -124,7 +124,7 @@ class AsetController extends Controller
         $this->authorize('viewAny', Aset::class);
 
         $perPage = $this->resolvePerPage($request);
-        $query = Aset::with(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon']);
+        $query = Aset::with(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon', 'masterAsalPengadaan:id,kode,nama']);
 
         if ($request->filled('kategori_id')) {
             $query->where('kategori_id', $request->kategori_id);
@@ -136,6 +136,10 @@ class AsetController extends Controller
 
         if ($request->filled('vendor_id')) {
             $query->where('vendor_id', $request->integer('vendor_id'));
+        }
+
+        if ($request->filled('asal_pengadaan_id')) {
+            $query->where('asal_pengadaan_id', $request->integer('asal_pengadaan_id'));
         }
 
         if ($request->filled('asal_pengadaan')) {
@@ -205,6 +209,7 @@ class AsetController extends Controller
                 'kategori_id' => $request->kategori_id,
                 'ruangan_id' => $request->ruangan_id,
                 'vendor_id' => $request->vendor_id,
+                'asal_pengadaan_id' => $request->asal_pengadaan_id,
                 'asal_pengadaan' => $request->asal_pengadaan,
                 'program_studi_id' => $request->program_studi_id,
                 'kondisi' => $request->kondisi,
@@ -247,7 +252,7 @@ class AsetController extends Controller
             $jumlah = (int) ($validated['jumlah_barang'] ?? $validated['jumlah'] ?? 1);
             $items = $this->service->createBulkAset($validated, $jumlah);
             $loadedItems = Aset::whereIn('id', $items->pluck('id'))
-                ->with(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon'])
+                ->with(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon', 'masterAsalPengadaan:id,kode,nama'])
                 ->orderBy('nomor_urut', 'asc')
                 ->get();
 
@@ -263,7 +268,7 @@ class AsetController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Data aset berhasil ditambahkan',
-            'data' => $aset->load(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon']),
+            'data' => $aset->load(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon', 'masterAsalPengadaan:id,kode,nama']),
         ], 201);
     }
 
@@ -274,7 +279,7 @@ class AsetController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Detail aset berhasil diambil',
-            'data' => $aset->load(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon', 'maintenanceLogs', 'peminjaman', 'riwayatPenyusutan.jurnalUmum']),
+            'data' => $aset->load(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon', 'masterAsalPengadaan:id,kode,nama', 'maintenanceLogs', 'peminjaman', 'riwayatPenyusutan.jurnalUmum']),
         ]);
     }
 
@@ -287,7 +292,7 @@ class AsetController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Data aset berhasil diperbarui',
-            'data' => $updated->load(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon']),
+            'data' => $updated->load(['kategori', 'ruangan.gedung', 'penanggungJawab.unitKerja', 'programStudi:id,kode_prodi,nama,jenjang', 'vendor:id,kode,nama,telepon', 'masterAsalPengadaan:id,kode,nama']),
         ]);
     }
 

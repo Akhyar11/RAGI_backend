@@ -253,7 +253,7 @@ class SinapraImportTest extends TestCase
     {
         Passport::actingAs($this->adminUser);
 
-        $entities = ['gedung', 'tipe-ruangan', 'ruangan', 'kategori-aset', 'kategori-bhp', 'satuan', 'vendor', 'aset'];
+        $entities = ['gedung', 'tipe-ruangan', 'ruangan', 'kategori-aset', 'kategori-bhp', 'satuan', 'vendor', 'asal-pengadaan', 'aset'];
 
         foreach ($entities as $entity) {
             $response = $this->get("/api/sinapra/import/template/{$entity}");

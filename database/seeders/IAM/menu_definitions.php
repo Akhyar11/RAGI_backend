@@ -486,8 +486,9 @@ return [
             ['name' => 'Master Vendor & Rekanan', 'url' => '/sinapra/master/vendor', 'icon' => 'FaHandshake', 'module' => 'sinapra', 'order_index' => 3],
             ['name' => 'Master Kategori BHP Lab', 'url' => '/sinapra/master/kategori-bhp', 'icon' => 'FaBoxes', 'module' => 'sinapra', 'order_index' => 4],
             ['name' => 'Master Satuan Barang', 'url' => '/sinapra/master/satuan', 'icon' => 'FaRulerCombined', 'module' => 'sinapra', 'order_index' => 5],
-            ['name' => 'Master Referensi Status & Kondisi', 'url' => '/sinapra/master/referensi', 'icon' => 'FaDatabase', 'module' => 'sinapra', 'order_index' => 6],
-            ['name' => 'Plotting Role Program Studi', 'url' => '/sinapra/master/prodi-role', 'icon' => 'FaGraduationCap', 'module' => 'sinapra', 'order_index' => 7],
+            ['name' => 'Master Asal Pengadaan', 'url' => '/sinapra/master/asal-pengadaan', 'icon' => 'FaHandHoldingUsd', 'module' => 'sinapra', 'permission_slug' => 'sinapra.asal_pengadaan.read', 'order_index' => 6],
+            ['name' => 'Master Referensi Status & Kondisi', 'url' => '/sinapra/master/referensi', 'icon' => 'FaDatabase', 'module' => 'sinapra', 'order_index' => 7],
+            ['name' => 'Plotting Role Program Studi', 'url' => '/sinapra/master/prodi-role', 'icon' => 'FaGraduationCap', 'module' => 'sinapra', 'order_index' => 8],
         ]
     ],
 

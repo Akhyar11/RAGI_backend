@@ -213,6 +213,7 @@ class AsetService
                 $data['serial_number'] = $data['nomor_seri'];
             }
 
+            $data = $this->syncAsalPengadaanPayload($data);
             $data['jumlah'] = max(1, (int) ($data['jumlah'] ?? $data['jumlah_barang'] ?? 1));
 
             unset($data['mode'], $data['jumlah_barang'], $data['nomor_seri']);
@@ -268,6 +269,7 @@ class AsetService
                 ? (int) $data['nomor_urut']
                 : $this->getNextNomorUrut($tahun);
 
+            $data = $this->syncAsalPengadaanPayload($data);
             unset($data['mode'], $data['jumlah_barang'], $data['nomor_seri']);
             $data['jumlah'] = 1;
 
@@ -317,6 +319,7 @@ class AsetService
             if (!empty($data['nomor_seri']) && empty($data['serial_number'])) {
                 $data['serial_number'] = $data['nomor_seri'];
             }
+            $data = $this->syncAsalPengadaanPayload($data);
             unset($data['mode'], $data['jumlah_barang'], $data['nomor_seri']);
 
             $oldValues = $aset->toArray();
@@ -333,6 +336,30 @@ class AsetService
 
             return $aset->fresh();
         });
+    }
+
+    /**
+     * Sinkronisasi asal_pengadaan_id dan teks asal_pengadaan dengan Master Asal Pengadaan.
+     */
+    private function syncAsalPengadaanPayload(array $data): array
+    {
+        if (! empty($data['asal_pengadaan_id'])) {
+            $master = \App\Models\Sinapra\MasterAsalPengadaan::find($data['asal_pengadaan_id']);
+            if ($master) {
+                $data['asal_pengadaan'] = $master->nama;
+            }
+        } elseif (! empty($data['asal_pengadaan'])) {
+            $needle = strtolower(trim((string) $data['asal_pengadaan']));
+            $master = \App\Models\Sinapra\MasterAsalPengadaan::whereRaw('LOWER(kode) = ?', [$needle])
+                ->orWhereRaw('LOWER(nama) = ?', [$needle])
+                ->first();
+            if ($master) {
+                $data['asal_pengadaan_id'] = $master->id;
+                $data['asal_pengadaan'] = $master->nama;
+            }
+        }
+
+        return $data;
     }
 
     /**

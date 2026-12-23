@@ -25,6 +25,7 @@ class SinapraImportController extends Controller
         'kategori-bhp',
         'satuan',
         'vendor',
+        'asal-pengadaan',
         'aset',
     ];
 
@@ -167,6 +168,10 @@ class SinapraImportController extends Controller
             'vendor' => [
                 'read' => 'sinapra.vendor.read',
                 'create' => 'sinapra.vendor.create',
+            ],
+            'asal-pengadaan' => [
+                'read' => 'sinapra.asal_pengadaan.read',
+                'create' => 'sinapra.asal_pengadaan.create',
             ],
             'aset' => [
                 'read' => 'sinapra.aset.read',
