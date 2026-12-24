@@ -373,3 +373,54 @@ Galat:
 `403` `{"message":"Anda tidak memiliki izin untuk aksi ini."}`
 `422` `{"message":"The selected entity type is invalid.","errors":{"entity_type":["The selected entity type is invalid."]}}`
 `500` `{"status":"error","message":"Permintaan ke Neo Feeder gagal (GetListDosen). Periksa koneksi ke server Feeder."}`
+
+---
+
+## Sync Kelas Kuliah (SIAKAD -> Neo Feeder)
+
+Headers: `Authorization: Bearer {token}`, `Accept: application/json`. Izin `siakad.feeder.manage`.
+
+| Method | Endpoint | Fungsi | Auth |
+|---|---|---|---|
+| GET | `/api/v1/siakad/feeder-sync/kelas/perlu-sync` | Pratinjau kelas baru/berubah/gagal (data lokal, tidak menulis) | Bearer, `siakad.feeder.manage` |
+| GET | `/api/v1/siakad/feeder-sync/kelas/prerequisites` | Prasyarat per `semester` | Bearer, `siakad.feeder.manage` |
+| POST | `/api/v1/siakad/feeder-sync/kelas/sync` | Antrekan pengiriman | Bearer, `siakad.feeder.manage` |
+| GET | `/api/v1/siakad/feeder-sync/progress/{progressId}` | Progres dan hasil | Bearer, `siakad.feeder.manage` |
+
+`200` prasyarat:
+
+```json
+{"status":"success","message":"Prasyarat sinkronisasi berhasil diambil.","data":[{"key":"neo_feeder_push","name":"Kirim kelas ke Feeder diaktifkan di server","required":true,"ready":false,"data_count":0}]}
+```
+
+`200` progres:
+
+```json
+{"status":"success","message":"Progres sinkronisasi berhasil diambil.","data":{"progress_id":"9b1c0f6e-7d0a-4c11-9d55-0c3f7a1e2b44","status":"completed","phase":"saving","progress":100,"processed":1,"total":1,"message":"Sudah memproses 1 dari 1 kelas.","result":{"processed":1,"fetched":1,"created":1,"updated":0,"skipped":0,"alasan_skip":[],"berhasil":1,"gagal":0,"rincian":[{"id":5030,"nama":"SISTEM OPERASI 25A","status":"success","pesan":null}]}}}
+```
+
+Query pratinjau: `semester` (5 digit, bawaan semester aktif), `search`, `program_studi_id`, `alasan` (`baru|berubah|gagal`), `kesiapan` (`siap|tertahan`), `kapasitas_dari/sampai`, `diubah_dari/sampai`, `sync_dari/sampai` (`Y-m-d`), `page`, `per_page` (bawaan 15, maks 50), `sort_order` (`asc` bawaan).
+
+`200` pratinjau:
+
+```json
+{"status":"success","message":"Daftar kelas kuliah perlu sync berhasil diambil.","data":[{"id":5030,"kode_kelas":"TRPLIK4303-25A","nama_kelas":"SISTEM OPERASI 25A","nama_feeder":"25A","mata_kuliah":"SISTEM OPERASI","kode_mk":"TRPLIK4303","program_studi":"Teknologi Rekayasa Perangkat Lunak","program_studi_id":1,"kapasitas":30,"updated_at":"2026-12-24T08:00:00+07:00","last_synced_at":null,"alasan":"baru","pesan":null,"halangan":null}],"meta":{"current_page":1,"last_page":1,"per_page":15,"total":1,"semester":"20262","semester_list":[{"value":"20262","label":"2026/2027 Genap"}]}}
+```
+
+Body kirim: `{"semester":"20262","ids":[5030]}` (1-50 id). `202`:
+
+```json
+{"status":"success","message":"Sinkronisasi kelas kuliah dijadwalkan.","data":{"progress_id":"9b1c0f6e-7d0a-4c11-9d55-0c3f7a1e2b44"}}
+```
+
+Hasil di `progress/{progressId}`: `fetched` (kelas diproses), `created` (ditambahkan di Feeder), `updated` (diperbarui atau ditautkan), `skipped`, `alasan_skip`, `gagal`, `rincian`.
+
+**Pemetaan:** `id_prodi`, `id_semester`, `id_matkul`, `nama_kelas_kuliah` (kata terakhir nama kelas, maks 5 karakter), `kapasitas`. Kelas tanpa ID Feeder dicari dulu lewat `GetListKelasKuliah` (semester + mata kuliah, `limit` 500); bila ada yang sama ditautkan lalu dikirimi `UpdateKelasKuliah`, bila tidak `InsertKelasKuliah`. Kelas ber-ID memakai `UpdateKelasKuliah`. Karena itu pengiriman ulang tidak menggandakan kelas. Kelas yang hilang di Feeder atau lokal tidak dihapus.
+
+**Antrean:** satu kunci per jenis sync; tiap kelas disimpan sebelum kelas berikutnya dikirim. Total progres berasal dari data lokal, jadi tidak memakai action count.
+
+**Uji Koneksi** (Pengaturan API, integrasi `siakad_push_kelas_kuliah`) hanya membaca satu baris `GetListKelasKuliah` dan tidak menulis apa pun. Jalankan `IamApiIntegrationSeeder` untuk mendaftarkannya (aman diulang).
+
+**Saklar:** menulis ke PDDikti hanya bila `NEO_FEEDER_PUSH_KELAS_ENABLED=true` (bawaan `false`).
+
+Galat: `401` `{"message":"Unauthenticated."}`; `403` GET `{"message":"Anda tidak memiliki izin sinkronisasi Feeder."}`, POST `{"message":"This action is unauthorized."}`; `404` progres `{"status":"error","message":"Proses sinkronisasi tidak ditemukan atau sudah kedaluwarsa."}`; `409` sync lain berjalan; `422` `{"status":"error","message":"Prasyarat belum terpenuhi: Kirim kelas ke Feeder diaktifkan di server.","errors":{"prasyarat":["Kirim kelas ke Feeder diaktifkan di server"]}}`; `503` queue tidak tersedia. Galat Feeder per kelas tampil di `rincian[].pesan`, mis. `Feeder menolak InsertKelasKuliah (kode 5). Periksa data kelas; rinciannya ada di log server.` (`error_desc` Feeder hanya dicatat di log).

@@ -166,5 +166,8 @@ class SiakadMenuSeederTest extends TestCase
         $urls = DB::table('core_menus')->where('parent_id', $grup->id)->pluck('url');
         $this->assertContains('/siakad/feeder-sync', $urls);
         $this->assertContains('/siakad/feeder-sync/penugasan', $urls);
+        $this->assertContains('/siakad/feeder-sync/kelas', $urls);
+        $urutan = DB::table('core_menus')->where('parent_id', $grup->id)->pluck('order_index')->all();
+        $this->assertSame(array_unique($urutan), $urutan);
     }
 }

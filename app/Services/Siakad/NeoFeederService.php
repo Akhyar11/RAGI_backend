@@ -124,7 +124,8 @@ class NeoFeederService
      */
     public function request($act, $params = [])
     {
-        if (preg_match('/^(Insert|Update|Delete)/i', (string) $act) && ! config('services.neo_feeder.push_enabled')) {
+        if (preg_match('/^(Insert|Update|Delete)/i', (string) $act) && ! config('services.neo_feeder.push_enabled')
+            && ! (preg_match('/^(Insert|Update)KelasKuliah$/', (string) $act) && config('services.neo_feeder.push_kelas_enabled'))) {
             throw new FeederException(self::PESAN_PUSH_NONAKTIF);
         }
 

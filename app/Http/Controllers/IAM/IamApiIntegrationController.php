@@ -344,6 +344,7 @@ class IamApiIntegrationController extends Controller
                 'nilai' => app(NilaiHistorisIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
                 'tahun_akademik' => app(TahunAkademikIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
                 'penugasan_dosen' => app(\App\Services\Siakad\FeederPenugasanSyncService::class)->testPddiktiConnection($action ?? ''),
+                'kelas_kuliah_push' => app(\App\Services\Siakad\FeederKelasSyncService::class)->testPddiktiConnection($action ?? ''),
                 default => app(MataKuliahIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
             };
             $this->recordIntegrationTestAudit($request, $integration, $oldValues, ['test_status' => 'success']);
@@ -530,6 +531,14 @@ class IamApiIntegrationController extends Controller
             return $this->startPddiktiMahasiswaSync($request, $integration, $oldValues);
         }
 
+        // Kirim ke PDDikti wajib memilih kelas; dari sini seluruh kelas akan terkirim sekaligus.
+        if ($integration->key === 'siakad_push_kelas_kuliah') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Kirim kelas kuliah hanya lewat menu SYNC PDDIKTI > Sync Kelas Kuliah, dengan memilih kelas.',
+            ], 400);
+        }
+
         if ($integration->key === 'siakad_penugasan_dosen' && $integration->source_type === 'pddikti') {
             $service = app(\App\Services\Siakad\FeederPenugasanSyncService::class);
             $kurang = collect($service->prasyarat($service->tahunAktif()))->where('ready', false)->pluck('name')->all();
@@ -698,16 +707,17 @@ class IamApiIntegrationController extends Controller
 
     private function daftarPrasyarat(IamApiIntegration $integration, \App\Services\IAM\ObeSyncPrerequisites $prerequisites): array
     {
-        if ($integration->key !== 'siakad_penugasan_dosen') {
+        if ($integration->key === 'siakad_penugasan_dosen') {
+            $service = app(\App\Services\Siakad\FeederPenugasanSyncService::class);
+            $daftar = $service->prasyarat($service->tahunAktif());
+        } elseif ($integration->key === 'siakad_push_kelas_kuliah') {
+            $service = app(\App\Services\Siakad\FeederKelasSyncService::class);
+            $daftar = $service->prasyarat($service->semesterAktif());
+        } else {
             return $prerequisites->check($integration);
         }
 
-        $service = app(\App\Services\Siakad\FeederPenugasanSyncService::class);
-
-        return array_map(
-            fn (array $item) => $item + ['running' => false, 'last_status' => null, 'last_synced_at' => null],
-            $service->prasyarat($service->tahunAktif())
-        );
+        return array_map(fn (array $item) => $item + ['running' => false, 'last_status' => null, 'last_synced_at' => null], $daftar);
     }
 
     public function studentSyncProgress(Request $request, string $progressId): JsonResponse

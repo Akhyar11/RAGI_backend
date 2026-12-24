@@ -45,9 +45,11 @@ class FeederPushNonaktifTest extends TestCase
     {
         $this->login('admin_siakad');
 
-        foreach (['mahasiswa', 'biodata_mahasiswa', 'riwayat_pendidikan_mahasiswa', 'mata_kuliah', 'kelas', 'ajar_dosen'] as $entity) {
+        foreach (['mahasiswa', 'biodata_mahasiswa', 'riwayat_pendidikan_mahasiswa', 'mata_kuliah', 'ajar_dosen'] as $entity) {
             $this->postJson('/api/v1/siakad/feeder-sync/trigger', ['entity_type' => $entity])->assertStatus(400);
         }
+        // Kirim kelas lama sudah dihapus; diganti Sync Kelas Kuliah.
+        $this->postJson('/api/v1/siakad/feeder-sync/trigger', ['entity_type' => 'kelas'])->assertStatus(422);
         $this->postJson('/api/v1/siakad/mahasiswa/profil/sync-feeder')->assertStatus(400);
 
         foreach (['InsertBiodataMahasiswa', 'UpdateRiwayatPendidikanMahasiswa', 'DeleteKelasKuliah'] as $act) {

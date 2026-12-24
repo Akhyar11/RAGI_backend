@@ -298,3 +298,7 @@ Integrasi `siakad_penugasan_dosen`: `GetListPenugasanDosen` per 500 (maks 40 hal
 **Filter pratinjau:** dosen: `search, program_studi_id, jenis_kelamin, status_aktif, alasan(belum|gagal|berubah)` + `meta.status_list`; penugasan: `search, program_studi_id, homebase(0|1), alasan(Baru|Berubah), kesiapan(siap|tertahan), batch`.
 Rentang tanggal (`Y-m-d`): dosen `lahir_dari, lahir_sampai, diubah_dari, diubah_sampai`; penugasan `tmt_dari, tmt_sampai, surat_dari, surat_sampai`.
 Dosen juga menerima `sync_dari, sync_sampai`; `search` mencakup catatan.
+
+### Sync Kelas Kuliah (SIAKAD -> Feeder)
+`GET feeder-sync/kelas/perlu-sync`, `GET feeder-sync/kelas/prerequisites`, `POST feeder-sync/kelas/sync` `{semester, ids[1..50]}` -> 202 `progress_id`. Antrean berkunci, simpan per kelas, cari sebelum Insert (limit 500), tanpa action count. Ditolak 422 `errors.prasyarat` bila `NEO_FEEDER_PUSH_KELAS_ENABLED` mati. `entity_type` `kelas` dihapus dari `trigger`.
+Mapping: `id_prodi`, `id_semester`, `id_matkul` dari ID Feeder lokal; `nama_kelas_kuliah` kata terakhir nama kelas (maks 5); `kapasitas`. Kelas yang datanya belum lengkap atau ganda di Feeder dilewati dengan alasan; galat Feeder dilaporkan per kelas dengan pesan aman. Sync dari Pengaturan API ditolak 400.

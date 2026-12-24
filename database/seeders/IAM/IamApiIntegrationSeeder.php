@@ -256,6 +256,41 @@ class IamApiIntegrationSeeder extends Seeder
                 'is_active' => true,
             ],
             [
+                'key' => 'siakad_push_kelas_kuliah',
+                'name' => 'Kirim Kelas Kuliah SIAKAD ke Neo Feeder',
+                'module' => 'siakad',
+                'http_method' => 'GET',
+                'description' => 'Mengirim kelas kuliah SIAKAD ke Neo Feeder (menulis ke PDDikti). Semester, program studi, dan mata kuliah harus sudah ber-ID Feeder; saklar kirim di server harus aktif.',
+                'source_type' => 'pddikti',
+                'supported_sources' => ['pddikti'],
+                'source_schemas' => [
+                    'pddikti' => [
+                        'source' => 'Neo Feeder PDDikti',
+                        'action' => 'GetListKelasKuliah',
+                        'connection_managed' => true,
+                        'target_entity' => 'kelas_kuliah_push',
+                        'fields' => [
+                            'id_kelas_kuliah' => 'UUID kelas; disimpan pada siakad_kelas.id_feeder.',
+                            'id_prodi' => 'Dari siakad_program_studi.id_feeder.',
+                            'id_semester' => 'Dari siakad_tahun_akademik.id_feeder.',
+                            'id_matkul' => 'Dari siakad_mata_kuliah.id_feeder.',
+                            'nama_kelas_kuliah' => 'Kata terakhir nama kelas, maks 5 karakter.',
+                        ],
+                    ],
+                ],
+                'expected_schema' => [
+                    'type' => 'object',
+                    'description' => 'Respons GetListKelasKuliah.',
+                    'properties' => [
+                        'data' => ['type' => 'array', 'items' => ['type' => 'object']],
+                        'error_code' => ['type' => 'integer'],
+                        'error_desc' => ['type' => ['string', 'null']],
+                    ],
+                ],
+                'auth_type' => 'bearer',
+                'is_active' => true,
+            ],
+            [
                 'key' => 'siakad_tahun_akademik',
                 'name' => 'Sinkronisasi Semester Neo Feeder SIAKAD',
                 'module' => 'siakad',
