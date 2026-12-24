@@ -294,3 +294,5 @@ Integrasi `siakad_penugasan_dosen`: `GetListPenugasanDosen` per 500 (maks 40 hal
 - `GET penugasan/perlu-sync` -> `502 {status: "error", message}`
 - Uji Koneksi -> `502 {status: "error", message}`
 - Kegagalan di worker, atau data melebihi 40 halaman -> progres `status: failed`, lock dilepas; batch yang sudah tersimpan tetap ada.
+
+**Filter pratinjau:** dosen: `search, program_studi_id, jenis_kelamin, status_aktif, alasan(belum|gagal|berubah)` + `meta.status_list`; penugasan: `search, program_studi_id, homebase(0|1), alasan(Baru|Berubah), kesiapan(siap|tertahan), batch`.

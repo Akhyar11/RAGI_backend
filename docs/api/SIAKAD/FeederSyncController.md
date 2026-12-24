@@ -258,10 +258,10 @@ Galat umum:
 
 ### GET /api/v1/siakad/feeder-sync/dosen/perlu-sync
 
-Query: `page` (1), `per_page` (15, maks 50), `sort_order` (`asc`/`desc`, bawaan `desc`), `search` (nama/NIDN). Muncul bila belum pernah sync, gagal/berbeda, atau `updated_at` lebih baru dari sync terakhir.
+Query: `page` (1), `per_page` (15, maks 50), `sort_order` (`asc`/`desc`, bawaan `desc`), `search` (nama/NIDN/NIP/NUPTK), `program_studi_id`, `jenis_kelamin` (`L`/`P`), `status_aktif`, `alasan` (`belum`/`gagal`/`berubah`); `meta.status_list` berisi pilihan status. Muncul bila belum pernah sync, gagal/berbeda, atau `updated_at` lebih baru dari sync terakhir.
 
 ```json
-{"status":"success","message":"Daftar dosen perlu sync berhasil diambil.","data":[{"id":1,"nidn":"0001","nuptk":null,"nip":null,"nama_lengkap":"Ada","jenis_kelamin":"L","tanggal_lahir":"1990-01-31","program_studi":"D3 Farmasi","status_aktif":"Aktif","id_feeder":null,"updated_at":"2026-12-24T01:00:00+00:00","last_synced_at":null,"alasan":"Belum pernah sync","perubahan":[],"pesan":null}],"meta":{"current_page":1,"last_page":1,"per_page":15,"total":1,"from":1,"to":1}}
+{"status":"success","message":"Daftar dosen perlu sync berhasil diambil.","data":[{"id":1,"nidn":"0001","nuptk":null,"nip":null,"nama_lengkap":"Ada","jenis_kelamin":"L","tanggal_lahir":"1990-01-31","program_studi":"D3 Farmasi","status_aktif":"Aktif","id_feeder":null,"updated_at":"2026-12-24T01:00:00+00:00","last_synced_at":null,"alasan":"Belum pernah sync","perubahan":[],"pesan":null}],"meta":{"current_page":1,"last_page":1,"per_page":15,"total":1,"from":1,"to":1,"status_list":["Aktif"]}}
 ```
 
 ### POST /api/v1/siakad/feeder-sync/dosen/sync
@@ -280,7 +280,7 @@ Pemetaan: `id_feeder`, lalu NIDN. Dicocokkan lewat `GetListDosen` (limit 500); t
 
 ### GET /api/v1/siakad/feeder-sync/penugasan/perlu-sync
 
-Query: `tahun` (bawaan tahun akademik aktif), `page` (1), `per_page` (15, maks 50), `sort_order` (bawaan `asc`), `search`, `batch` (1, maks 40). Pratinjau, tidak menulis: tiap request hanya mengambil satu batch 500 baris Feeder (di-cache 5 menit); `meta` memuat `batch` dan `batch_total` (`null` bila count Feeder tidak tersedia), pencarian berlaku pada batch tersebut.
+Query: `tahun` (bawaan tahun akademik aktif), `page` (1), `per_page` (15, maks 50), `sort_order` (bawaan `asc`), `search` (nama/NIDN/no. surat), `program_studi_id`, `homebase` (`0`/`1`), `alasan` (`Baru`/`Berubah`), `kesiapan` (`siap`/`tertahan`), `batch` (1, maks 40). Pratinjau, tidak menulis: tiap request hanya mengambil satu batch 500 baris Feeder (di-cache 5 menit); `meta` memuat `batch` dan `batch_total` (`null` bila count Feeder tidak tersedia), pencarian berlaku pada batch tersebut.
 
 ```json
 {"status":"success","message":"Daftar penugasan perlu sync berhasil diambil.","data":[{"id":"uuid","dosen_id":1,"program_studi_id":2,"nama_dosen":"Ada","nidn":"0001","program_studi":"Farmasi","nomor_surat_tugas":"ST-1","tanggal_surat_tugas":"2026-05-25","tmt_surat_tugas":"2026-05-25","is_homebase":true,"alasan":"Baru","perubahan":[],"halangan":null}],"meta":{"current_page":1,"last_page":1,"per_page":15,"total":1,"from":1,"to":1,"tahun":2026,"tahun_list":[2026,2025],"batch":1,"batch_total":1}}

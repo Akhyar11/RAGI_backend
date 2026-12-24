@@ -38,7 +38,7 @@ class FeederDosenSyncService implements QueuedPddiktiSyncService
     {
     }
 
-    public function perluSync(?string $search, int $limit, string $sort = 'desc'): LengthAwarePaginator
+    public function perluSync(?string $search, int $limit, string $sort = 'desc', array $filter = []): LengthAwarePaginator
     {
         $page = Dosen::query()
             ->with('programStudi')
@@ -53,7 +53,17 @@ class FeederDosenSyncService implements QueuedPddiktiSyncService
                 ->orWhereColumn('siakad_dosen.updated_at', '>', 'm.last_synced_at'))
             ->when($search, fn (Builder $q) => $q->where(fn (Builder $w) => $w
                 ->where('siakad_dosen.nama_lengkap', 'like', "%{$search}%")
-                ->orWhere('siakad_dosen.nidn', 'like', "%{$search}%")))
+                ->orWhere('siakad_dosen.nidn', 'like', "%{$search}%")
+                ->orWhere('siakad_dosen.nip', 'like', "%{$search}%")
+                ->orWhere('siakad_dosen.nuptk', 'like', "%{$search}%")))
+            ->when($filter['program_studi_id'] ?? null, fn (Builder $q, $v) => $q->where('siakad_dosen.program_studi_id', $v))
+            ->when($filter['jenis_kelamin'] ?? null, fn (Builder $q, $v) => $q->where('siakad_dosen.jenis_kelamin', $v))
+            ->when($filter['status_aktif'] ?? null, fn (Builder $q, $v) => $q->where('siakad_dosen.status_aktif', $v))
+            ->when($filter['alasan'] ?? null, fn (Builder $q, $v) => match ($v) {
+                'belum' => $q->whereNull('m.last_synced_at'),
+                'gagal' => $q->where('m.sync_status', 'failed'),
+                default => $q->where('m.sync_status', '!=', 'failed')->whereColumn('siakad_dosen.updated_at', '>', 'm.last_synced_at'),
+            })
             ->orderBy('siakad_dosen.updated_at', $sort)
             ->paginate($limit, ['siakad_dosen.*', 'm.last_synced_at', 'm.sync_status', 'm.error_message']);
 

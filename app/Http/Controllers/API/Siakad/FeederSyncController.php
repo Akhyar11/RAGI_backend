@@ -4,6 +4,7 @@ namespace App\Http\Controllers\API\Siakad;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use App\Models\Siakad\Dosen;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Cache;
 use App\Services\AuditLogService;
@@ -82,13 +83,19 @@ class FeederSyncController extends Controller
     {
         $this->pastikanBolehKelolaFeeder($request);
 
-        $page = $service->perluSync($request->string('search')->trim()->value() ?: null, $this->perPage($request), $this->sortOrder($request, 'desc'));
+        $filter = $request->validate([
+            'program_studi_id' => 'nullable|integer',
+            'jenis_kelamin' => 'nullable|in:L,P',
+            'status_aktif' => 'nullable|string|max:50',
+            'alasan' => 'nullable|in:belum,gagal,berubah',
+        ]);
+        $page = $service->perluSync($request->string('search')->trim()->value() ?: null, $this->perPage($request), $this->sortOrder($request, 'desc'), $filter);
 
         return response()->json([
             'status' => 'success',
             'message' => 'Daftar dosen perlu sync berhasil diambil.',
             'data' => $page->items(),
-            'meta' => $this->meta($page),
+            'meta' => $this->meta($page) + ['status_list' => Dosen::whereNotNull('status_aktif')->distinct()->orderBy('status_aktif')->pluck('status_aktif')],
         ]);
     }
 
@@ -189,11 +196,16 @@ class FeederSyncController extends Controller
     public function penugasanPerluSync(Request $request, FeederPenugasanSyncService $service)
     {
         $this->pastikanBolehKelolaFeeder($request);
-        $filter = $request->validate(['tahun' => 'nullable|integer|digits:4', 'search' => 'nullable|string|max:100', 'batch' => 'nullable|integer|min:1|max:40']);
+        $filter = $request->validate(['tahun' => 'nullable|integer|digits:4', 'search' => 'nullable|string|max:100', 'batch' => 'nullable|integer|min:1|max:40',
+            'program_studi_id' => 'nullable|integer',
+            'homebase' => 'nullable|in:0,1',
+            'alasan' => 'nullable|in:Baru,Berubah',
+            'kesiapan' => 'nullable|in:siap,tertahan',
+        ]);
         $tahun = (int) ($filter['tahun'] ?? $service->tahunAktif());
 
         try {
-            $hasil = $service->perluSync($tahun, $filter['search'] ?? null, max($request->integer('page', 1), 1), $this->perPage($request), $this->sortOrder($request, 'asc'), (int) ($filter['batch'] ?? 1));
+            $hasil = $service->perluSync($tahun, $filter['search'] ?? null, max($request->integer('page', 1), 1), $this->perPage($request), $this->sortOrder($request, 'asc'), (int) ($filter['batch'] ?? 1), $filter);
         } catch (FeederException $e) {
             return response()->json(['status' => 'error', 'message' => $e->getMessage()], 502);
         }

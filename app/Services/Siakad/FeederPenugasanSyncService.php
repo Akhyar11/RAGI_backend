@@ -53,7 +53,7 @@ class FeederPenugasanSyncService implements QueuedPddiktiSyncService
      *
      * @return array{page: LengthAwarePaginator, batch: int, batch_total: ?int}
      */
-    public function perluSync(int $tahun, ?string $search, int $page, int $limit, string $sort = 'asc', int $batch = 1): array
+    public function perluSync(int $tahun, ?string $search, int $page, int $limit, string $sort = 'asc', int $batch = 1, array $filter = []): array
     {
         // Cache singkat agar ganti halaman / cari tidak memanggil Feeder berulang.
         [$rows, $total] = Cache::remember("feeder_penugasan_{$tahun}_{$batch}", 300, fn () => [
@@ -62,7 +62,11 @@ class FeederPenugasanSyncService implements QueuedPddiktiSyncService
         ]);
 
         $items = $this->bandingkan($rows, $tahun)
-            ->when($search, fn (Collection $c) => $c->filter(fn (array $i) => mb_stripos($i['nama_dosen'].' '.$i['nidn'], $search) !== false))
+            ->when($search, fn (Collection $c) => $c->filter(fn (array $i) => mb_stripos($i['nama_dosen'].' '.$i['nidn'].' '.$i['nomor_surat_tugas'], $search) !== false))
+            ->when($filter['program_studi_id'] ?? null, fn (Collection $c, $v) => $c->where('program_studi_id', (int) $v))
+            ->when(isset($filter['homebase']), fn (Collection $c) => $c->filter(fn (array $i) => $i['is_homebase'] === (bool) $filter['homebase']))
+            ->when($filter['alasan'] ?? null, fn (Collection $c, $v) => $c->where('alasan', $v))
+            ->when($filter['kesiapan'] ?? null, fn (Collection $c, $v) => $c->filter(fn (array $i) => ($i['halangan'] === null) === ($v === 'siap')))
             ->sortBy('nama_dosen', SORT_NATURAL | SORT_FLAG_CASE, $sort === 'desc')
             ->values();
 
