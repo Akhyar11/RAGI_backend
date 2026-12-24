@@ -5,6 +5,7 @@ namespace Tests\Feature\SPMB;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Siakad\ProgramStudi;
+use App\Models\Sikeu\PaymentGatewayConfig;
 use App\Models\Spmb\GelombangPenerimaan;
 use App\Models\Spmb\JalurMasuk;
 use App\Models\Spmb\MasterBiaya;
@@ -116,6 +117,19 @@ class SpmbKodeDiskonKomponenTest extends TestCase
 
         $this->getJson("/api/spmb/biaya-pendaftaran?jalur_masuk_id={$this->jalur->id}&program_studi_id={$this->prodi->id}&gelombang_id={$this->gelombang->id}")
             ->assertOk()->assertJsonPath('data.potongan_gelombang_daftar_ulang', 4500000);
+    }
+
+    public function test_endpoint_biaya_pendaftaran_menyertakan_biaya_admin_h2h(): void
+    {
+        $gateway = PaymentGatewayConfig::updateOrCreate(
+            ['gateway_name' => PaymentGatewayConfig::H2H],
+            ['va_fee' => 2500, 'vat_percent' => 11, 'charge_fee_to_payer' => true, 'environment' => 'sandbox', 'is_active' => true, 'is_default' => true],
+        );
+        $url = "/api/spmb/biaya-pendaftaran?jalur_masuk_id={$this->jalur->id}&program_studi_id={$this->prodi->id}";
+        $this->getJson($url)->assertOk()->assertJsonPath('data.biaya_admin', 2775)->assertJsonPath('data.total_pendaftaran', 300000);
+
+        $gateway->update(['charge_fee_to_payer' => false]);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.biaya_admin', 0);
     }
 
     public function test_maximum_and_target_total_are_respected(): void

@@ -507,6 +507,8 @@ class MasterSpmbController extends Controller
                 'source' => $hasMasterConfig ? 'master' : 'none',
                 'beban_pendaftaran' => $pendaftaran,
                 'total_pendaftaran' => (float) $pendaftaran->sum('nominal'),
+                'biaya_admin' => app(\App\Services\Spmb\SpmbBillingService::class)
+                    ->biayaAdmin($service->buildDetailTagihan($jalurMasukId, $prodiId, true)),
                 'beban_daftar_ulang' => $daftarUlang,
                 'total_daftar_ulang' => (float) $daftarUlang->sum('nominal'),
                 'potongan_gelombang_daftar_ulang' => round(array_sum(array_column($potonganGelombang, 'nominal_potongan')), 2),

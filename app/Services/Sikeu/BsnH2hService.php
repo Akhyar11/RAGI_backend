@@ -53,7 +53,7 @@ class BsnH2hService
         }
     }
 
-    private static function configuredVaFee(): int
+    public static function configuredVaFee(): int
     {
         $config = self::config();
         if (! $config) {

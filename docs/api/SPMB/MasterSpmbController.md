@@ -1,6 +1,6 @@
 # MasterSpmbController
 
-> **Modul**: SPMB / **Base URL**: `/api/spmb/master` / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat/Diperbarui**: 2026-10-01  
+> **Modul**: SPMB / **Base URL**: `/api/spmb/master` / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat/Diperbarui**: 2026-12-24  
 
 Dokumentasi API untuk referensi master SPMB meliputi tahun akademik, jalur pendaftaran, gelombang pendaftaran, dan opsi master SPMB.
 
@@ -950,6 +950,8 @@ Id jalur yang tidak dikenal menghasilkan 422:
 
 > Endpoint GET tidak memerlukan body.
 
+`biaya_admin` (number) adalah biaya admin payment gateway yang ditanggung pendaftar dan **tidak** termasuk dalam `total_pendaftaran`. Dikenakan satu kali bila ada komponen pendaftaran bernominal positif pada kanal `bsn_h2h` aktif dengan `charge_fee_to_payer = true` (`va_fee` + PPN `vat_percent`); selain itu `0`. Checkout SPMB via Midtrans/Xendit menagih persis nominal tagihan.
+
 `potongan_gelombang_daftar_ulang` adalah total potongan persen `potongan_biaya_daftar_ulang` gelombang pada komponen daftar ulang bertanda `berlaku_diskon`. Nilainya `0` bila `gelombang_id` tidak dikirim.
 
 ### Response Sukses
@@ -964,6 +966,7 @@ Id jalur yang tidak dikenal menghasilkan 422:
             { "komponen_biaya_id": 6, "kode": "REG-AWAL", "nama": "Biaya Pendaftaran", "kategori": "pendaftaran", "nominal": 250000 }
         ],
         "total_pendaftaran": 250000,
+        "biaya_admin": 2775,
         "beban_daftar_ulang": [
             { "komponen_biaya_id": 8, "kode": "SERAGAM", "nama": "Paket Seragam", "kategori": "daftar_ulang", "nominal": 2750000 },
             { "komponen_biaya_id": 7, "kode": "DPI", "nama": "Dana Pengembangan Institusi", "kategori": "daftar_ulang", "nominal": 9000000 }

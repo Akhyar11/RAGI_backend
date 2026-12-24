@@ -5,6 +5,7 @@ namespace App\Services\Spmb;
 use App\Models\Sikeu\PaymentGatewayConfig;
 use App\Models\Sikeu\TagihanMahasiswa;
 use App\Models\Spmb\PendaftaranCalonMhs;
+use App\Services\Sikeu\BsnH2hService;
 use App\Services\Sikeu\ExternalTagihanService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -72,6 +73,32 @@ class SpmbBillingService
 
             return $this->envelope($bills);
         });
+    }
+
+    /**
+     * Perkiraan biaya admin payment gateway yang ditanggung pendaftar.
+     * Saat ini hanya billing H2H yang menambahkan biaya di atas nominal tagihan;
+     * checkout SPMB via Midtrans/Xendit menagih persis nominal tagihan.
+     */
+    public function biayaAdmin(array $details): float
+    {
+        $default = PaymentGatewayConfig::activeSpmb();
+        foreach ($details as $detail) {
+            if ((float) ($detail['nominal'] ?? 0) <= 0) {
+                continue;
+            }
+            $id = $detail['payment_gateway_config_id'] ?? null;
+            $name = $detail['payment_gateway_name'] ?? null;
+            $gateway = $id ? PaymentGatewayConfig::find($id) : ($name
+                ? PaymentGatewayConfig::query()->where('gateway_name', $name)->where('is_active', true)->first()
+                : $default);
+            // Satu kanal = satu billing, jadi biaya admin H2H hanya dikenakan sekali.
+            if ($gateway?->is_active && $gateway->gateway_name === PaymentGatewayConfig::H2H) {
+                return (float) BsnH2hService::configuredVaFee();
+            }
+        }
+
+        return 0.0;
     }
 
     public function envelope(array $bills): array
