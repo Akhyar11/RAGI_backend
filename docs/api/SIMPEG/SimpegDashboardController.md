@@ -4,7 +4,7 @@
 > **Base URL**: `/api/simpeg`  
 > **Autentikasi**: Bearer Token (Passport)  
 > **Dibuat**: 2026-09-15  
-> **Diperbarui**: 2026-10-21  
+> **Diperbarui**: 2026-12-24  
 
 Controller ini menyajikan metrik statistik, ringkasan data kepegawaian secara *real-time*, dan visual analitik 2 Tab Dashboard (Kedisiplinan & Presensi serta Kualifikasi & Demografi SDM).
 
@@ -38,6 +38,7 @@ Controller ini menyajikan metrik statistik, ringkasan data kepegawaian secara *r
     "total_pegawai": 205,
     "total_dosen": 142,
     "total_tendik": 63,
+    "total_magang": 8,
     "total_unit_kerja": 12,
     "recent_pegawai": [
       {

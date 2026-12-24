@@ -568,6 +568,19 @@ class PermissionSeeder extends Seeder
             }
         }
 
+        // 3d. Peserta Magang -> akses absensi mandiri (tanpa masuk bundle & payroll)
+        $magangRole = Role::where('slug', 'magang')->first();
+        if ($magangRole) {
+            $magangPerms = Permission::whereIn('slug', [
+                'simpeg.dashboard.read',
+                'simpeg.presensi.read',
+                'simpeg.presensi.create',
+            ])->get();
+            foreach ($magangPerms as $p) {
+                RolePermission::firstOrCreate(['role_id' => $magangRole->id, 'permission_id' => $p->id]);
+            }
+        }
+
         // 4. Operator SDM & Admin SIMPEG
         if ($operatorSdmRole) {
             $simpegPerms = Permission::where('module', 'simpeg')->get();

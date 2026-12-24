@@ -201,6 +201,19 @@ $menus = \App\Support\MenuCatalog::definitions();
             $tendikRole->menus()->syncWithoutDetaching($tendikSimpegMenuIds);
         }
 
+        $magangRole = \App\Models\Role::where('slug', 'magang')->first();
+        if ($magangRole) {
+            $magangMenuIds = Menu::where('module', 'simpeg')
+                ->whereIn('url', [
+                    '/simpeg',
+                    '#layanan_simpeg',
+                    '/simpeg/presensi',
+                ])
+                ->pluck('id')
+                ->toArray();
+            $magangRole->menus()->syncWithoutDetaching($magangMenuIds);
+        }
+
         // Dosen Pengajar biasa: portal SIAKAD hanya operasional pengajaran dan panduan
         if ($dosenRole) {
             $dosenSiakadMenuIds = Menu::where('module', 'siakad')

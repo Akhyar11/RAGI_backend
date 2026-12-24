@@ -2,8 +2,10 @@
 
 namespace App\Services\Simpeg;
 
+use App\Models\Simpeg\Pegawai;
 use App\Models\Simpeg\PresensiPegawai;
 use App\Models\Simpeg\PresensiPeriode;
+use App\Models\SystemSetting;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -70,8 +72,8 @@ class PresensiBundleService
             ?? User::whereHas('roles.permissions', fn($q) => $q->whereIn('slug', ['simpeg.presensi.manage', 'simpeg.presensi.create']))->value('id')
             ?? User::first()?->id;
 
-        // Kumpulkan seluruh tanggal unik yang memiliki catatan presensi (kecuali Dosen Luar)
-        $dates = PresensiPegawai::whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
+        // Kumpulkan seluruh tanggal unik yang memiliki catatan presensi (kecuali Dosen Luar & Peserta Magang)
+        $dates = PresensiPegawai::whereHas('pegawai', fn ($q) => $q->excludeDosenLuar()->excludeMagang())
             ->distinct()
             ->pluck('tanggal')
             ->filter()
@@ -115,28 +117,28 @@ class PresensiBundleService
                     ]);
                 }
 
-                // Lepaskan catatan presensi milik Dosen Luar bila sebelumnya sempat tertaut ke bundle ini
+                // Lepaskan catatan presensi milik Dosen Luar / Peserta Magang bila sebelumnya sempat tertaut ke bundle ini
                 PresensiPegawai::where('presensi_periode_id', $bundle->id)
                     ->whereHas('pegawai', function ($q) {
-                        $q->whereRaw("LOWER(REPLACE(TRIM(status_kepegawaian), ' ', '_')) = 'dosen_luar'");
+                        $q->whereRaw("LOWER(REPLACE(TRIM(status_kepegawaian), ' ', '_')) IN ('dosen_luar', 'magang')");
                     })
                     ->update(['presensi_periode_id' => null]);
 
-                // Tautkan seluruh log presensi (kecuali Dosen Luar) di rentang tanggal tersebut ke bundle ini
+                // Tautkan seluruh log presensi (kecuali Dosen Luar & Peserta Magang) di rentang tanggal tersebut ke bundle ini
                 $affected = PresensiPegawai::whereBetween('tanggal', [$period['tanggal_awal'], $period['tanggal_akhir']])
-                    ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
+                    ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar()->excludeMagang())
                     ->where(function ($q) use ($bundle) {
                         $q->whereNull('presensi_periode_id')
                           ->orWhere('presensi_periode_id', '!=', $bundle->id);
                     })
                     ->update(['presensi_periode_id' => $bundle->id]);
 
-                // Hitung total record aktual yang terhubung ke bundle ini (tidak termasuk Dosen Luar)
+                // Hitung total record aktual yang terhubung ke bundle ini (tidak termasuk Dosen Luar & Peserta Magang)
                 $totalRecord = PresensiPegawai::where('presensi_periode_id', $bundle->id)
-                    ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
+                    ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar()->excludeMagang())
                     ->count();
                 $totalPegawai = PresensiPegawai::where('presensi_periode_id', $bundle->id)
-                    ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
+                    ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar()->excludeMagang())
                     ->distinct('pegawai_id')
                     ->count('pegawai_id');
 
@@ -159,6 +161,75 @@ class PresensiBundleService
         return [
             'total_bundles' => count($syncedBundles),
             'bundles' => $syncedBundles,
+        ];
+    }
+
+    /**
+     * Resolusi jadwal kerja harian pegawai pada tanggal tertentu berdasarkan
+     * ShiftTemplate -> ShiftScheduleDay, dengan fallback standar 08:00 - 16:00.
+     */
+    public function resolvePegawaiDaySchedule(
+        Pegawai $pegawai,
+        string $dateStr,
+        ?int $defaultLateTol = null,
+        ?int $defaultEarlyTol = null
+    ): array {
+        $lateDefault = $defaultLateTol ?? (int) SystemSetting::get('late_tolerance_minutes', 15);
+        $earlyDefault = $defaultEarlyTol ?? (int) SystemSetting::get('early_leave_tolerance_minutes', 15);
+        $dayOfWeek = Carbon::parse($dateStr)->dayOfWeek;
+
+        $template = $pegawai->relationLoaded('shiftTemplate')
+            ? $pegawai->getRelation('shiftTemplate')
+            : $pegawai->shiftTemplate;
+
+        $scheduleDay = null;
+        if ($template) {
+            $scheduleDay = $template->relationLoaded('days')
+                ? $template->days->firstWhere('day_of_week', $dayOfWeek)
+                : $template->getScheduleForDay($dayOfWeek);
+        }
+
+        if ($scheduleDay) {
+            $startTime = substr((string) ($scheduleDay->start_time ?: '08:00:00'), 0, 8);
+            $endTime = substr((string) ($scheduleDay->end_time ?: '16:00:00'), 0, 8);
+            $lateTol = $scheduleDay->late_tolerance_minutes
+                ?? $template?->late_tolerance_minutes
+                ?? $lateDefault;
+            $earlyTol = $scheduleDay->early_leave_tolerance_minutes
+                ?? $template?->early_leave_tolerance_minutes
+                ?? $earlyDefault;
+            $isDayOff = (bool) $scheduleDay->is_day_off;
+            $isOvernight = ! $isDayOff && substr($endTime, 0, 5) <= substr($startTime, 0, 5);
+
+            return [
+                'has_schedule' => true,
+                'is_day_off' => $isDayOff,
+                'is_overnight' => $isOvernight,
+                'start_time' => $startTime,
+                'end_time' => $endTime,
+                'late_tolerance_minutes' => max(0, (int) $lateTol),
+                'early_leave_tolerance_minutes' => max(0, (int) $earlyTol),
+                'applies_national_holidays' => (bool) (
+                    $scheduleDay->applies_national_holidays
+                    ?? $template?->applies_national_holidays
+                    ?? true
+                ),
+            ];
+        }
+
+        return [
+            'has_schedule' => false,
+            'is_day_off' => false,
+            'is_overnight' => false,
+            'start_time' => '08:00:00',
+            'end_time' => '16:00:00',
+            'late_tolerance_minutes' => $template?->late_tolerance_minutes !== null
+                ? max(0, (int) $template->late_tolerance_minutes)
+                : $lateDefault,
+            'early_leave_tolerance_minutes' => $template?->early_leave_tolerance_minutes !== null
+                ? max(0, (int) $template->early_leave_tolerance_minutes)
+                : $earlyDefault,
+            'applies_national_holidays' => (bool) ($template?->applies_national_holidays ?? true),
         ];
     }
 }

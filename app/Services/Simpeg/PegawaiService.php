@@ -132,6 +132,11 @@ class PegawaiService
             $query->where('status', $filters['status']);
         }
 
+        if (!empty($filters['status_kepegawaian'])) {
+            $sk = strtolower(str_replace(' ', '_', trim((string) $filters['status_kepegawaian'])));
+            $query->whereRaw("LOWER(REPLACE(TRIM(status_kepegawaian), ' ', '_')) = ?", [$sk]);
+        }
+
         if (!empty($filters['shift_template_id'])) {
             $query->where('shift_template_id', $filters['shift_template_id']);
         }

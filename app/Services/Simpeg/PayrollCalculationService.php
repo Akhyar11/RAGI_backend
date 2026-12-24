@@ -23,7 +23,9 @@ class PayrollCalculationService
      */
     public function calculatePayroll(string $periode, ?int $pegawaiId = null): array
     {
-        $query = Pegawai::query()->where('is_active', true);
+        $query = Pegawai::query()
+            ->where('is_active', true)
+            ->excludeMagang();
         if ($pegawaiId) {
             $query->where('id', $pegawaiId);
         }
@@ -127,7 +129,10 @@ class PayrollCalculationService
             );
         }
 
-        $hariTerlambat = $presensiLogs->filter(function ($log) use ($izinCoverage, $izinMap, $disposisiCoverage, $disposisiMap, $pegawai) {
+        $bundleService = app(PresensiBundleService::class);
+        $pegawai->loadMissing('shiftTemplate.days');
+
+        $hariTerlambat = $presensiLogs->filter(function ($log) use ($izinCoverage, $izinMap, $disposisiCoverage, $disposisiMap, $pegawai, $bundleService) {
             $dateStr = Carbon::parse($log->tanggal)->toDateString();
             $dayIzins = $izinMap[$pegawai->id][$dateStr] ?? collect();
             $dayDisposisis = $disposisiMap[$pegawai->id][$dateStr] ?? collect();
@@ -144,10 +149,18 @@ class PayrollCalculationService
                     return true;
                 }
                 // Jika sudah di-approve admin dengan late_minutes = 0, tidak dianggap terlambat
-                if ($log->status === 'approved' && (int) ($log->late_minutes ?? 0) === 0 && !empty($log->is_approved_by_admin)) {
+                if (($log->status === 'approved' || !empty($log->is_approved_by_admin)) && (int) ($log->late_minutes ?? 0) === 0) {
                     return false;
                 }
-                return $jamMasuk > '08:15:00';
+
+                $sched = $bundleService->resolvePegawaiDaySchedule($pegawai, $dateStr);
+                if ($sched['is_day_off']) {
+                    return false;
+                }
+                $lateThreshold = Carbon::parse("{$dateStr} {$sched['start_time']}")
+                    ->addMinutes($sched['late_tolerance_minutes']);
+
+                return Carbon::parse("{$dateStr} {$jamMasuk}")->greaterThan($lateThreshold);
             }
 
             if ($log->status_kehadiran === 'terlambat') {

@@ -24,7 +24,7 @@ class SuratPeringatanService
         }
 
         $pegawai = $gaji->pegawai;
-        if (!$pegawai) {
+        if (!$pegawai || $pegawai->isMagang()) {
             return null;
         }
 
@@ -184,8 +184,11 @@ class SuratPeringatanService
     {
         $maxLateAllowed = (int) SystemSetting::get('max_late_per_month', 5);
 
-        // 1. Ambil list pegawai aktif sesuai filter
-        $query = Pegawai::with('unitKerja')->where('is_active', true);
+        // 1. Ambil list pegawai aktif sesuai filter (tidak termasuk Dosen Luar & Peserta Magang)
+        $query = Pegawai::with('unitKerja')
+            ->where('is_active', true)
+            ->excludeDosenLuar()
+            ->excludeMagang();
 
         if (!empty($filters['search'])) {
             $s = $filters['search'];

@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1` dan `/api/simpeg`  
 > **Autentikasi**: Bearer Token (Passport/Sanctum) / X-API-KEY (Integrasi)  
 > **Dibuat**: 2026-09-14  
-> **Diperbarui**: 2026-12-22
+> **Diperbarui**: 2026-12-24
 
 Dokumentasi ini mencakup endpoint presensi karyawan berbasis biometrik wajah (Python port 8001), geofencing Haversine, dan jadwal shift dinamis yang digunakan oleh aplikasi **Mobile Android (Flutter)** dan dashboard **SIMPEG Web**.
 
@@ -539,6 +539,7 @@ Endpoint untuk menyinkronkan seluruh log presensi realtime (`simpeg_presensi_peg
 | `type` | string | ❌ | — | `bundle` untuk melihat daftar periode presensi, atau kosongkan untuk realtime biometrik logs |
 | `search` | string | ❌ | — | Pencarian nama, NIP, NIDN, NUPTK |
 | `status` | string | ❌ | — | Filter status kehadiran (`hadir`, `terlambat`, `izin`, `sakit`, `dinas`, `alfa`) |
+| `status_kepegawaian` | string | ❌ | — | Filter kategori peserta/kepegawaian (`magang`, `pegawai`, atau nilai status kepegawaian spesifik) |
 | `tanggal` | date | ❌ | — | Filter tanggal presensi format YYYY-MM-DD |
 | `start_date` | date | ❌ | — | Tanggal awal rentang presensi |
 | `end_date` | date | ❌ | — | Tanggal akhir rentang presensi |
@@ -859,8 +860,11 @@ Mengambil data rekap matriks presensi bulanan (siklus tanggal 26 s/d 25) per peg
         "status_kepegawaian": "tetap_yayasan",
         "matrix": {
           "2026-09-26": {
+            "id": null,
             "date": "2026-09-26",
             "is_holiday": false,
+            "scheduled_start": "08:00:00",
+            "scheduled_end": "14:00:00",
             "status_kehadiran": "alfa",
             "in_status": "absent",
             "in_time": null,
@@ -916,6 +920,14 @@ Mengambil data rekap matriks presensi bulanan (siklus tanggal 26 s/d 25) per peg
 }
 ```
 
+*403 Forbidden (Akun Dosen Luar / Peserta Magang pada mode bundle):*
+```json
+{
+  "status": "error",
+  "message": "Data rekap bundle presensi hanya tersedia untuk pegawai tetap/kontrak kampus."
+}
+```
+
 *404 Not Found:*
 ```json
 {
@@ -927,7 +939,7 @@ Mengambil data rekap matriks presensi bulanan (siklus tanggal 26 s/d 25) per peg
 ---
 
 ### POST `/api/simpeg/presensi/koreksi`
-Koreksi status/log presensi pada matriks bundle oleh Admin dengan audit trail data asal (merekam status, jam masuk/pulang awal, serta alasan koreksi admin ke catatan/audit logs).
+Koreksi status/log presensi pada matriks bundle oleh Admin dengan audit trail data asal (merekam status, jam masuk/pulang awal, serta alasan koreksi admin ke catatan/audit logs, serta menyinkronkan `status`, `status_kehadiran`, `clock_in`, `jam_masuk`, `clock_out`, `jam_keluar`, `notes`, `catatan`, `late_minutes`, dan `early_leave_minutes` agar konsisten dengan Log Realtime).
 
 **Headers:**
 | Key | Value | Required |
@@ -1019,6 +1031,14 @@ Koreksi status/log presensi pada matriks bundle oleh Admin dengan audit trail da
       "Alasan koreksi presensi wajib diisi oleh admin sebagai catatan audit."
     ]
   }
+}
+```
+
+**Response Error (422 Unprocessable Entity — Peserta Magang / Dosen Luar):**
+```json
+{
+  "status": "error",
+  "message": "Peserta Magang tidak masuk ke rekap bundle presensi pegawai."
 }
 ```
 

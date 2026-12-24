@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Attendance;
 use App\Models\Menu;
 use App\Models\Permission;
 use App\Models\Role;
@@ -405,5 +406,141 @@ class SimpegPresensiAutoBundleTest extends TestCase
         $this->actingAs($dosenLuarUser, 'api')
             ->getJson('/api/simpeg/presensi')
             ->assertStatus(403);
+    }
+
+    public function test_matrix_bundle_respects_saturday_daily_schedule_end_time(): void
+    {
+        $shift = ShiftTemplate::create([
+            'name' => 'Shift 6 Hari Sabtu 14:00',
+            'is_active' => true,
+            'late_tolerance_minutes' => 15,
+            'early_leave_tolerance_minutes' => 0,
+        ]);
+
+        // Sabtu (day_of_week = 6) jam 08:00 s/d 14:00
+        ShiftScheduleDay::create([
+            'shift_template_id' => $shift->id,
+            'day_of_week' => Carbon::SATURDAY,
+            'start_time' => '08:00:00',
+            'end_time' => '14:00:00',
+            'is_day_off' => false,
+        ]);
+
+        $this->pegawai1->update(['shift_template_id' => $shift->id]);
+
+        // 2026-02-07 adalah hari Sabtu: absen pulang 14:30 -> harus on_time (bukan pulang cepat vs 16:00)
+        PresensiPegawai::create([
+            'pegawai_id' => $this->pegawai1->id,
+            'tanggal' => '2026-02-07',
+            'jam_masuk' => '08:05:00',
+            'jam_keluar' => '14:30:00',
+            'status' => 'hadir',
+            'status_kehadiran' => 'hadir',
+            'late_minutes' => 0,
+            'early_leave_minutes' => 0,
+        ]);
+
+        // 2026-02-14 adalah hari Sabtu berikutnya: absen pulang 13:30 -> pulang cepat 30 mnt (vs 14:00, bukan 150 mnt vs 16:00)
+        PresensiPegawai::create([
+            'pegawai_id' => $this->pegawai1->id,
+            'tanggal' => '2026-02-14',
+            'jam_masuk' => '08:00:00',
+            'jam_keluar' => '13:30:00',
+            'status' => 'hadir',
+            'status_kehadiran' => 'hadir',
+            'late_minutes' => 0,
+            'early_leave_minutes' => 30,
+        ]);
+
+        app(PresensiBundleService::class)->autoSyncBundlesFromRealtime($this->admin->id);
+        $bundle = PresensiPeriode::where('bulan_tahun', '2026-02')->firstOrFail();
+
+        $res = $this->actingAs($this->admin, 'api')
+            ->getJson("/api/simpeg/presensi/{$bundle->id}?bundle=1&view=matrix&search=198801012015011001");
+
+        $res->assertStatus(200)
+            ->assertJsonPath('data.matrix.0.matrix.2026-02-07.scheduled_end', '14:00:00')
+            ->assertJsonPath('data.matrix.0.matrix.2026-02-07.out_status', 'on_time')
+            ->assertJsonPath('data.matrix.0.matrix.2026-02-07.out_minutes_early', 0)
+            ->assertJsonPath('data.matrix.0.matrix.2026-02-14.out_status', 'early')
+            ->assertJsonPath('data.matrix.0.matrix.2026-02-14.out_minutes_early', 30)
+            ->assertJsonPath('data.matrix.0.summary.total_pulang_cepat', 1);
+    }
+
+    public function test_koreksi_bundle_syncs_status_and_times_to_realtime_log(): void
+    {
+        $permManage = Permission::firstOrCreate(
+            ['slug' => 'simpeg.presensi.manage'],
+            ['name' => 'Kelola Presensi', 'module' => 'simpeg', 'action' => 'update']
+        );
+        $role = Role::where('slug', 'superadmin')->firstOrFail();
+        $role->permissions()->syncWithoutDetaching([$permManage->id]);
+
+        $attendance = Attendance::create([
+            'pegawai_id' => $this->pegawai1->id,
+            'tanggal' => '2026-02-09',
+            'clock_in' => Carbon::parse('2026-02-09 09:00:00', 'Asia/Jakarta'),
+            'clock_out' => Carbon::parse('2026-02-09 15:30:00', 'Asia/Jakarta'),
+            'status' => 'terlambat',
+            'late_minutes' => 60,
+            'early_leave_minutes' => 30,
+            'source' => 'mobile_gps',
+        ]);
+
+        app(PresensiBundleService::class)->autoSyncBundlesFromRealtime($this->admin->id);
+        $bundle = PresensiPeriode::where('bulan_tahun', '2026-02')->firstOrFail();
+
+        // 1. Admin mengoreksi di Bundle dari 'terlambat' menjadi 'izin' (tanpa jam masuk/pulang)
+        $koreksiRes = $this->actingAs($this->admin, 'api')
+            ->postJson('/api/simpeg/presensi/koreksi', [
+                'presensi_periode_id' => $bundle->id,
+                'pegawai_id' => $this->pegawai1->id,
+                'tanggal' => '2026-02-09',
+                'status_kehadiran' => 'izin',
+                'jam_masuk' => null,
+                'jam_keluar' => null,
+                'alasan_koreksi' => 'Disetujui pindah status ke izin resmi',
+            ]);
+
+        $koreksiRes->assertStatus(200)
+            ->assertJsonPath('status', 'success');
+
+        $logRes = $this->actingAs($this->admin, 'api')
+            ->getJson('/api/simpeg/presensi?pegawai_id=' . $this->pegawai1->id . '&tanggal=2026-02-09');
+
+        $logRes->assertStatus(200)
+            ->assertJsonPath('data.0.id', $attendance->id)
+            ->assertJsonPath('data.0.status', 'izin')
+            ->assertJsonPath('data.0.status_kehadiran', 'izin')
+            ->assertJsonPath('data.0.clock_in', null)
+            ->assertJsonPath('data.0.jam_masuk', null)
+            ->assertJsonPath('data.0.clock_out', null)
+            ->assertJsonPath('data.0.jam_keluar', null)
+            ->assertJsonPath('data.0.late_minutes', 0)
+            ->assertJsonPath('data.0.early_leave_minutes', 0);
+
+        // 2. Admin mengoreksi kembali menjadi 'hadir' dengan jam masuk/keluar baru -> Log Realtime ikut sinkron
+        $this->actingAs($this->admin, 'api')
+            ->postJson('/api/simpeg/presensi/koreksi', [
+                'presensi_periode_id' => $bundle->id,
+                'pegawai_id' => $this->pegawai1->id,
+                'tanggal' => '2026-02-09',
+                'status_kehadiran' => 'hadir',
+                'jam_masuk' => '08:00:00',
+                'jam_keluar' => '16:00:00',
+                'alasan_koreksi' => 'Koreksi jam hadir lengkap oleh admin',
+            ])
+            ->assertStatus(200);
+
+        $logResAfter = $this->actingAs($this->admin, 'api')
+            ->getJson('/api/simpeg/presensi?pegawai_id=' . $this->pegawai1->id . '&tanggal=2026-02-09');
+
+        $logResAfter->assertStatus(200)
+            ->assertJsonPath('data.0.status', 'hadir')
+            ->assertJsonPath('data.0.status_kehadiran', 'hadir')
+            ->assertJsonPath('data.0.jam_masuk', '08:00:00')
+            ->assertJsonPath('data.0.jam_keluar', '16:00:00');
+        $this->assertNotNull($logResAfter->json('data.0.clock_in'));
+        $this->assertNotNull($logResAfter->json('data.0.clock_out'));
     }
 }

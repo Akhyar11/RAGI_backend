@@ -48,6 +48,11 @@ class RoleSeeder extends Seeder
                 'description' => 'Staf pendukung administrasi dengan akses Portal Mandiri Tendik, Presensi, & Cuti',
             ],
             [
+                'name' => 'Magang',
+                'slug' => 'magang',
+                'description' => 'Peserta magang (termasuk mahasiswa magang) dengan akses absensi tanpa masuk ke rekap bundle & payroll',
+            ],
+            [
                 'name' => 'Admin LPPM (SIPPM)',
                 'slug' => 'admin_lppm',
                 'description' => 'Administrator Lembaga Penelitian & Pengabdian Masyarakat (Pengelola Master, Kontrak, & Keuangan SIPPM)',

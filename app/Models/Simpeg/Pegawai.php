@@ -34,6 +34,35 @@ class Pegawai extends Model
         });
     }
 
+    public static function isStatusMagang(?string $status): bool
+    {
+        return strtolower(str_replace(' ', '_', trim((string) $status))) === 'magang';
+    }
+
+    public function isMagang(): bool
+    {
+        if (self::isStatusMagang($this->status_kepegawaian)) {
+            return true;
+        }
+
+        if ($this->user_id) {
+            $user = $this->relationLoaded('user') ? $this->user : $this->user()->with('roles')->first();
+            if ($user && $user->hasRole('magang') && empty($this->status_kepegawaian)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function scopeExcludeMagang($query)
+    {
+        return $query->where(function ($q) {
+            $q->whereNull('status_kepegawaian')
+              ->orWhereRaw("LOWER(REPLACE(TRIM(status_kepegawaian), ' ', '_')) != 'magang'");
+        });
+    }
+
     protected $table = 'simpeg_pegawai';
 
     protected $fillable = [

@@ -49,7 +49,7 @@ class SimpegAnalyticsService
 
         // A. Dari Log yang terikat bundle periode
         $bundleRecords = PresensiPegawai::join('simpeg_presensi_periode', 'simpeg_presensi_pegawai.presensi_periode_id', '=', 'simpeg_presensi_periode.id')
-            ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
+            ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar()->excludeMagang())
             ->where('simpeg_presensi_periode.bulan_tahun', 'like', "{$tahun}-%")
             ->selectRaw("
                 substr(simpeg_presensi_periode.bulan_tahun, 6, 2) as bulan,
@@ -75,7 +75,7 @@ class SimpegAnalyticsService
 
         // B. Dari Log standalone realtime (belum bundle)
         $standaloneRecords = PresensiPegawai::whereNull('presensi_periode_id')
-            ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
+            ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar()->excludeMagang())
             ->whereYear('tanggal', $tahun)
             ->selectRaw("
                 substr(tanggal, 6, 2) as bulan,
@@ -147,7 +147,7 @@ class SimpegAnalyticsService
             ->leftJoin('simpeg_presensi_periode', 'simpeg_presensi_pegawai.presensi_periode_id', '=', 'simpeg_presensi_periode.id')
             ->where(function ($q) {
                 $q->whereNull('simpeg_pegawai.status_kepegawaian')
-                  ->orWhereRaw("LOWER(REPLACE(TRIM(simpeg_pegawai.status_kepegawaian), ' ', '_')) != 'dosen_luar'");
+                  ->orWhereRaw("LOWER(REPLACE(TRIM(simpeg_pegawai.status_kepegawaian), ' ', '_')) NOT IN ('dosen_luar', 'magang')");
             })
             ->where(function ($q) use ($tahun) {
                 $q->where('simpeg_presensi_periode.bulan_tahun', 'like', "{$tahun}-%")

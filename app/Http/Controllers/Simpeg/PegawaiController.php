@@ -177,15 +177,17 @@ class PegawaiController extends Controller
             $nama = $user->name ?: ucfirst($user->username);
             $isTendik = $user->hasRole('tendik');
             $isDosen = $user->hasRole('dosen');
-            $jenis = $isTendik ? 'tendik' : ($isDosen ? 'dosen' : 'pegawai');
+            $isMagang = $user->hasRole('magang');
+            $jenis = $isTendik ? 'tendik' : ($isDosen ? 'dosen' : ($isMagang ? 'tendik' : 'pegawai'));
             $pegawai = Pegawai::create([
                 'user_id' => $user->id,
                 'unit_kerja_id' => $unitKerja?->id,
-                'nip' => '19920815' . rand(100000, 999999),
+                'nip' => $isMagang && !empty($user->username) ? $user->username : ('19920815' . rand(100000, 999999)),
                 'nama_lengkap' => $nama,
                 'jenis_kelamin' => 'P',
                 'jenis_pegawai' => $jenis,
-                'status_kepegawaian' => 'tetap_yayasan',
+                'status_kepegawaian' => $isMagang ? 'magang' : 'tetap_yayasan',
+                'terdampak_absensi' => !$isMagang,
                 'status' => 'aktif',
                 'telepon' => null,
                 'alamat' => null,
@@ -209,7 +211,7 @@ class PegawaiController extends Controller
             ], 403);
         }
 
-        $filters = $request->only(['search', 'unit_kerja_id', 'jenis_pegawai', 'role_id', 'status', 'shift_template_id', 'per_page']);
+        $filters = $request->only(['search', 'unit_kerja_id', 'jenis_pegawai', 'status_kepegawaian', 'role_id', 'status', 'shift_template_id', 'per_page']);
         $pegawai = $this->pegawaiService->getFiltered($filters);
 
         return response()->json([

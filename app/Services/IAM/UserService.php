@@ -102,12 +102,12 @@ class UserService
     }
 
     /**
-     * Auto sync/create Pegawai record in SIMPEG if User has dosen or tendik role
+     * Auto sync/create Pegawai record in SIMPEG if User has dosen, tendik, or magang role
      */
     public function syncPegawaiForUser(User $user): void
     {
         try {
-            $user->loadMissing('roles');
+            $user->load('roles');
             $roles = $user->roles;
 
             $hasDosen = $roles->contains(function ($role) {
@@ -120,6 +120,12 @@ class UserService
                 $slug = strtolower($role->slug ?? '');
                 $name = strtolower($role->name ?? '');
                 return str_contains($slug, 'tendik') || str_contains($name, 'tendik') || str_contains($slug, 'staf') || str_contains($name, 'staf');
+            });
+
+            $hasMagang = $roles->contains(function ($role) {
+                $slug = strtolower($role->slug ?? '');
+                $name = strtolower($role->name ?? '');
+                return $slug === 'magang' || str_contains($slug, 'magang') || str_contains($name, 'magang');
             });
 
             if ($hasDosen || $hasTendik) {
@@ -154,6 +160,51 @@ class UserService
                             'is_active' => true,
                         ]
                     );
+                }
+            } elseif ($hasMagang) {
+                $pegawai = \App\Models\Simpeg\Pegawai::where('user_id', $user->id)->first();
+                $candidateNip = !empty($user->username) ? trim((string) $user->username) : null;
+                if ($candidateNip !== null) {
+                    $nipTaken = \App\Models\Simpeg\Pegawai::where('nip', $candidateNip)
+                        ->when($pegawai, fn ($q) => $q->where('id', '!=', $pegawai->id))
+                        ->exists();
+                    if ($nipTaken) {
+                        $candidateNip = null;
+                    }
+                }
+
+                if (!$pegawai) {
+                    \App\Models\Simpeg\Pegawai::create([
+                        'user_id' => $user->id,
+                        'nama_lengkap' => $user->name ?: ($user->username ?: 'Peserta Magang'),
+                        'email' => $user->email,
+                        'jenis_pegawai' => 'tendik',
+                        'status_kepegawaian' => 'magang',
+                        'terdampak_absensi' => false,
+                        'status' => 'aktif',
+                        'is_active' => true,
+                        'nip' => $candidateNip,
+                    ]);
+                } else {
+                    $pegawai->update([
+                        'nama_lengkap' => $user->name ?: $pegawai->nama_lengkap,
+                        'email' => $user->email ?: $pegawai->email,
+                        'status_kepegawaian' => 'magang',
+                        'terdampak_absensi' => false,
+                        'status' => 'aktif',
+                        'is_active' => true,
+                        'nip' => $pegawai->nip ?: $candidateNip,
+                    ]);
+                }
+            } else {
+                // Jika role magang dicabut, nonaktifkan profil magang tetapi pertahankan status_kepegawaian = 'magang'
+                // agar riwayat absen lama tidak pernah masuk ke rekap bundle pegawai.
+                $pegawai = \App\Models\Simpeg\Pegawai::where('user_id', $user->id)->first();
+                if ($pegawai && $pegawai->isMagang()) {
+                    $pegawai->update([
+                        'status' => 'non_aktif',
+                        'is_active' => false,
+                    ]);
                 }
             }
         } catch (\Throwable $e) {

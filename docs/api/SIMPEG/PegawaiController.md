@@ -4,7 +4,7 @@
 > **Base URL**: `/api/simpeg/pegawai`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-09-14  
-> **Diperbarui**: 2026-12-14  
+> **Diperbarui**: 2026-12-24  
 
 Controller ini mengelola master data pegawai di lingkungan universitas/institusi, mencakup pendaftaran pegawai baru, penetapan multi-role jenis pegawai (`core_roles`), pembuatan akun login SSO otomatis (`core_users`), pengunduhan template import berkas, import pegawai massal via CSV/Excel, manajemen biometrik presensi, serta clearance inventaris aset dinas (SINAPRA).
 
@@ -351,6 +351,8 @@ Accept: application/json
 | `per_page` | integer | `15` | ❌ | Jumlah data per halaman (default 15, maks 100) |
 | `unit_kerja_id` | integer | - | ❌ | Filter berdasarkan ID unit kerja |
 | `role_id` | integer | - | ❌ | Filter berdasarkan ID role SSO |
+| `jenis_pegawai` | string | - | ❌ | Filter jenis pegawai (`dosen`, `tendik`, atau slug/nama role) |
+| `status_kepegawaian` | string | - | ❌ | Filter status kepegawaian (`tetap_yayasan`, `pns`, `non_pns`, `kontrak`, `dosen_luar`, `magang`) |
 | `status` | string | - | ❌ | Filter status keaktifan (`aktif`, `non_aktif`, `pensiun`) |
 | `shift_template_id` | integer | - | ❌ | Filter berdasarkan penugasan shift kerja |
 

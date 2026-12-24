@@ -89,7 +89,7 @@ class PegawaiImportService
         $genders = ['L', 'P'];
         $religions = ['Islam', 'Kristen Protestan', 'Katolik', 'Hindu', 'Buddha', 'Khonghucu'];
         $employeeTypes = ['dosen', 'tendik'];
-        $employmentStatuses = ['tetap_yayasan', 'kontrak', 'pns', 'non_pns', 'dosen_luar'];
+        $employmentStatuses = ['tetap_yayasan', 'kontrak', 'pns', 'non_pns', 'dosen_luar', 'magang'];
 
         // 2. Buat Sheet 2: 'Referensi Data Master'
         $refSheet = $spreadsheet->createSheet(1);
@@ -727,6 +727,8 @@ class PegawaiImportService
                 $statusKepegawaianRaw = strtolower(trim($skVal));
                 if (str_contains($statusKepegawaianRaw, 'dosen_luar') || str_contains($statusKepegawaianRaw, 'dosen luar')) {
                     $statusKepegawaian = 'dosen_luar';
+                } elseif (str_contains($statusKepegawaianRaw, 'magang')) {
+                    $statusKepegawaian = 'magang';
                 } elseif (str_contains($statusKepegawaianRaw, 'pns') && !str_contains($statusKepegawaianRaw, 'non')) {
                     $statusKepegawaian = 'pns';
                 } elseif (str_contains($statusKepegawaianRaw, 'kontrak')) {

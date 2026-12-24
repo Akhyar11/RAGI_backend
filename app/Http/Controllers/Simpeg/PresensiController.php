@@ -8,6 +8,7 @@ use App\Http\Requests\Simpeg\SetKeteranganRequest;
 use App\Http\Requests\Simpeg\UpdatePresensiLogRequest;
 use App\Models\Attendance;
 use App\Models\NationalHoliday;
+use App\Models\SystemSetting;
 use App\Models\Simpeg\GajiDetail;
 use App\Models\Simpeg\GajiPegawai;
 use App\Models\Simpeg\MasterKomponenGaji;
@@ -56,10 +57,10 @@ class PresensiController extends Controller
                 ], 403);
             }
 
-            if (!$user->hasPermission('simpeg.presensi.manage') && !$user->isAdmin() && $user->pegawai?->isDosenLuar()) {
+            if (!$user->hasPermission('simpeg.presensi.manage') && !$user->isAdmin() && ($user->pegawai?->isDosenLuar() || $user->pegawai?->isMagang())) {
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Menu dan data presensi pegawai tidak tersedia untuk Dosen Luar.'
+                    'message' => 'Data rekap bundle presensi hanya tersedia untuk pegawai tetap/kontrak kampus.'
                 ], 403);
             }
 
@@ -94,11 +95,11 @@ class PresensiController extends Controller
 
             $periodes = $query->paginate($limit);
 
-            // Append total distinct pegawai for each periode (tidak termasuk Dosen Luar)
+            // Append total distinct pegawai for each periode (tidak termasuk Dosen Luar & Peserta Magang)
             $periodes->getCollection()->transform(function ($p) {
                 $data = $p->toArray();
                 $data['total_pegawai'] = PresensiPegawai::where('presensi_periode_id', $p->id)
-                    ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
+                    ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar()->excludeMagang())
                     ->distinct('pegawai_id')
                     ->count('pegawai_id');
                 $data['status_pembayaran'] = $p->status_pembayaran ?: 'belum_diproses';
@@ -162,6 +163,21 @@ class PresensiController extends Controller
                 $q->where('nama_lengkap', 'like', "%{$search}%")
                   ->orWhere('nip', 'like', "%{$search}%");
             });
+        }
+
+        if ($request->filled('status_kepegawaian')) {
+            $skFilter = strtolower(str_replace(' ', '_', trim((string) $request->input('status_kepegawaian'))));
+            if ($skFilter === 'magang') {
+                $query->whereHas('employee', function ($q): void {
+                    $q->whereRaw("LOWER(REPLACE(TRIM(status_kepegawaian), ' ', '_')) = 'magang'");
+                });
+            } elseif ($skFilter === 'pegawai') {
+                $query->whereHas('employee', fn ($q) => $q->excludeMagang());
+            } else {
+                $query->whereHas('employee', function ($q) use ($skFilter): void {
+                    $q->whereRaw("LOWER(REPLACE(TRIM(status_kepegawaian), ' ', '_')) = ?", [$skFilter]);
+                });
+            }
         }
 
         if ($request->filled('status')) {
@@ -245,10 +261,10 @@ class PresensiController extends Controller
                 ], 403);
             }
 
-            if (!$user->hasPermission('simpeg.presensi.manage') && !$user->isAdmin() && $user->pegawai?->isDosenLuar()) {
+            if (!$user->hasPermission('simpeg.presensi.manage') && !$user->isAdmin() && ($user->pegawai?->isDosenLuar() || $user->pegawai?->isMagang())) {
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Menu dan data presensi pegawai tidak tersedia untuk Dosen Luar.'
+                    'message' => 'Data rekap bundle presensi hanya tersedia untuk pegawai tetap/kontrak kampus.'
                 ], 403);
             }
 
@@ -294,10 +310,11 @@ class PresensiController extends Controller
                     $curr->addDay();
                 }
 
-                // Query Pegawai aktif selain Dosen Luar (Dosen Luar tidak terekap di bundle presensi)
-                $pegawaiQuery = Pegawai::query()
+                // Query Pegawai aktif selain Dosen Luar & Peserta Magang (keduanya tidak terekap di bundle presensi)
+                $pegawaiQuery = Pegawai::with(['shiftTemplate.days'])
                     ->where('is_active', true)
-                    ->excludeDosenLuar();
+                    ->excludeDosenLuar()
+                    ->excludeMagang();
                 if ($request->filled('search')) {
                     $s = trim($request->search);
                     $pegawaiQuery->where(function ($q) use ($s) {
@@ -346,6 +363,10 @@ class PresensiController extends Controller
                     $pegawaiIds
                 );
 
+                $bundleService = app(PresensiBundleService::class);
+                $defaultLateTol = (int) SystemSetting::get('late_tolerance_minutes', 15);
+                $defaultEarlyTol = (int) SystemSetting::get('early_leave_tolerance_minutes', 15);
+
                 $matrixRows = [];
                 foreach ($paginatedPegawai as $pegawai) {
                     $attendanceMap = [];
@@ -358,10 +379,20 @@ class PresensiController extends Controller
 
                     foreach ($days as $d) {
                         $dateStr = $d['date'];
-                        $isHoliday = $d['is_holiday'];
+                        $sched = $bundleService->resolvePegawaiDaySchedule($pegawai, $dateStr, $defaultLateTol, $defaultEarlyTol);
+                        $isHoliday = $d['is_sunday']
+                            || (!empty($d['holiday_name']) && $sched['applies_national_holidays'])
+                            || $sched['is_day_off'];
                         $carbonDate = Carbon::parse($dateStr);
                         $isFuture = $carbonDate->gt($today);
                         $isPastOrToday = !$isFuture;
+
+                        $scheduledStart = Carbon::parse("{$dateStr} {$sched['start_time']}");
+                        $lateThreshold = $scheduledStart->copy()->addMinutes($sched['late_tolerance_minutes']);
+                        $scheduledEnd = Carbon::parse("{$dateStr} {$sched['end_time']}");
+                        if ($sched['is_overnight']) {
+                            $scheduledEnd->addDay();
+                        }
 
                         if (!$isHoliday && $isPastOrToday) {
                             $totalHariKerjaBerjalan++;
@@ -412,19 +443,20 @@ class PresensiController extends Controller
                                 // 1. Kotak Masuk
                                 if ($jamMasuk) {
                                     $hasAnyScan = true;
-                                    if ($jamMasuk <= '08:15:00') {
+                                    $actualIn = Carbon::parse("{$dateStr} {$jamMasuk}");
+                                    if ($isHoliday || $actualIn->lessThanOrEqualTo($lateThreshold)) {
                                         $inStatus = 'on_time';
                                     } else {
                                         $matchedInIzin = $izinCoverage->findMatchingArrivalIzin(
                                             $dayIzins,
                                             $dateStr,
-                                            Carbon::parse("{$dateStr} {$jamMasuk}")
+                                            $actualIn
                                         );
                                         $matchedInDisposisi = ! $matchedInIzin
                                             ? $disposisiCoverage->findMatchingArrivalDisposisi(
                                                 $dayDisposisis,
                                                 $dateStr,
-                                                Carbon::parse("{$dateStr} {$jamMasuk}")
+                                                $actualIn
                                             )
                                             : null;
                                         if ($matchedInIzin || $matchedInDisposisi) {
@@ -432,12 +464,13 @@ class PresensiController extends Controller
                                             $inStatus = 'on_time';
                                             $inExcusedByIzin = true;
                                             $minutesLate = 0;
+                                        } elseif ($st === 'hadir' && ($rec->source === 'koreksi_admin' || (!empty($rec->is_approved_by_admin) && (int) ($rec->late_minutes ?? 0) === 0))) {
+                                            $inStatus = 'on_time';
+                                            $minutesLate = 0;
                                         } else {
                                             $inStatus = 'late';
                                             $totalTerlambat++;
-                                            $parts = explode(':', $jamMasuk);
-                                            $mIn = ((int)($parts[0] ?? 0)) * 60 + ((int)($parts[1] ?? 0));
-                                            $minutesLate = max(0, $mIn - (8 * 60));
+                                            $minutesLate = max(0, (int) $scheduledStart->diffInMinutes($actualIn, false));
                                         }
                                     }
                                 } else {
@@ -447,25 +480,30 @@ class PresensiController extends Controller
                                 // 2. Kotak Pulang
                                 if ($jamKeluar) {
                                     $hasAnyScan = true;
-                                    if ($jamKeluar >= '16:00:00') {
+                                    $actualOut = Carbon::parse("{$dateStr} {$jamKeluar}");
+                                    if ($sched['is_overnight'] && substr($jamKeluar, 0, 5) <= substr($sched['start_time'], 0, 5)) {
+                                        $actualOut->addDay();
+                                    }
+                                    if ($isHoliday || $actualOut->greaterThanOrEqualTo($scheduledEnd)) {
                                         $outStatus = 'on_time';
                                     } else {
                                         $matchedOutIzin = $izinCoverage->findMatchingEarlyLeaveIzin(
                                             $dayIzins,
                                             $dateStr,
-                                            Carbon::parse("{$dateStr} {$jamKeluar}")
+                                            $actualOut
                                         );
                                         if ($matchedOutIzin) {
                                             // Izin pulang cepat yang telah disetujui -> tampil hijau (tepat waktu / pulang sah)
                                             $outStatus = 'on_time';
                                             $outExcusedByIzin = true;
                                             $minutesEarly = 0;
+                                        } elseif ($st === 'hadir' && ($rec->source === 'koreksi_admin' || (!empty($rec->is_approved_by_admin) && (int) ($rec->early_leave_minutes ?? 0) === 0))) {
+                                            $outStatus = 'on_time';
+                                            $minutesEarly = 0;
                                         } else {
                                             $outStatus = 'early';
                                             $totalPulangCepat++;
-                                            $parts = explode(':', $jamKeluar);
-                                            $mOut = ((int)($parts[0] ?? 0)) * 60 + ((int)($parts[1] ?? 0));
-                                            $minutesEarly = max(0, (16 * 60) - $mOut);
+                                            $minutesEarly = max(0, (int) $actualOut->diffInMinutes($scheduledEnd, false));
                                         }
                                     }
                                 } else {
@@ -489,6 +527,8 @@ class PresensiController extends Controller
                                 'id' => $rec->id,
                                 'date' => $dateStr,
                                 'is_holiday' => $isHoliday,
+                                'scheduled_start' => $sched['start_time'],
+                                'scheduled_end' => $sched['end_time'],
                                 'status_kehadiran' => $resolvedCellStatus,
                                 'in_status' => $inStatus,
                                 'in_time' => $jamMasuk,
@@ -533,6 +573,8 @@ class PresensiController extends Controller
                                 'id' => null,
                                 'date' => $dateStr,
                                 'is_holiday' => $isHoliday,
+                                'scheduled_start' => $sched['start_time'],
+                                'scheduled_end' => $sched['end_time'],
                                 'status_kehadiran' => $statusKehadiran,
                                 'in_status' => $inStatus,
                                 'in_time' => null,
@@ -569,7 +611,10 @@ class PresensiController extends Controller
                     ];
                 }
 
-                $totalPegawaiCount = Pegawai::where('is_active', true)->excludeDosenLuar()->count();
+                $totalPegawaiCount = Pegawai::where('is_active', true)
+                    ->excludeDosenLuar()
+                    ->excludeMagang()
+                    ->count();
                 $bundleData = $periode->toArray();
                 $bundleData['total_pegawai'] = $totalPegawaiCount;
 
@@ -595,7 +640,7 @@ class PresensiController extends Controller
             // Mode Flat List (Default / Legacy)
             $query = PresensiPegawai::with('pegawai')
                 ->where('presensi_periode_id', $periode->id)
-                ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar());
+                ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar()->excludeMagang());
 
             if ($request->filled('search')) {
                 $query->where('pegawai_id', '=', trim($request->search));
@@ -624,7 +669,7 @@ class PresensiController extends Controller
             $presensiList = $query->paginate($limit);
 
             $totalPegawai = PresensiPegawai::where('presensi_periode_id', $periode->id)
-                ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar())
+                ->whereHas('pegawai', fn ($q) => $q->excludeDosenLuar()->excludeMagang())
                 ->distinct('pegawai_id')
                 ->count('pegawai_id');
 
@@ -1111,7 +1156,10 @@ class PresensiController extends Controller
             'is_approved_by_admin' => true,
             'approved_by' => $request->user()->id,
             'approved_at' => $now,
+            'status' => 'hadir',
             'status_kehadiran' => 'hadir',
+            'late_minutes' => 0,
+            'early_leave_minutes' => 0,
             'notes' => ($attendance->notes ? $attendance->notes . ' | ' : '') . 'Disetujui oleh HR pada ' . $now->format('d/m/Y H:i'),
         ];
 
@@ -1173,6 +1221,8 @@ class PresensiController extends Controller
         $oldValues = $attendance->getOriginal();
 
         $tanggal = $validated['tanggal'] ?? Carbon::parse($attendance->getAttribute('tanggal'))->toDateString();
+        $editedJamMasuk = null;
+        $editedJamKeluar = null;
 
         if (!empty($validated['reset_clock_in'])) {
             $attendance->clock_in = null;
@@ -1194,6 +1244,7 @@ class PresensiController extends Controller
                 ], 422);
             }
             $attendance->clock_in = $clockInLocal->setTimezone(config('app.timezone', 'Asia/Jakarta'));
+            $editedJamMasuk = $clockInLocal;
         }
 
         if (!empty($validated['reset_clock_out'])) {
@@ -1216,6 +1267,40 @@ class PresensiController extends Controller
                 ], 422);
             }
             $attendance->clock_out = $clockOutLocal->setTimezone(config('app.timezone', 'Asia/Jakarta'));
+            $editedJamKeluar = $clockOutLocal;
+        }
+
+        if ($targetPegawai && ($editedJamMasuk || $editedJamKeluar)) {
+            $targetPegawai->loadMissing('shiftTemplate.days');
+            $sched = app(PresensiBundleService::class)->resolvePegawaiDaySchedule($targetPegawai, $tanggal);
+            if ($editedJamMasuk) {
+                if ($sched['is_day_off']) {
+                    $attendance->late_minutes = 0;
+                } else {
+                    $scheduledStart = Carbon::parse("{$tanggal} {$sched['start_time']}", 'Asia/Jakarta');
+                    $lateThreshold = $scheduledStart->copy()->addMinutes($sched['late_tolerance_minutes']);
+                    $attendance->late_minutes = $editedJamMasuk->greaterThan($lateThreshold)
+                        ? max(0, (int) $scheduledStart->diffInMinutes($editedJamMasuk, false))
+                        : 0;
+                }
+            }
+            if ($editedJamKeluar) {
+                if ($sched['is_day_off']) {
+                    $attendance->early_leave_minutes = 0;
+                } else {
+                    $scheduledEnd = Carbon::parse("{$tanggal} {$sched['end_time']}", 'Asia/Jakarta');
+                    $adjustedOut = $editedJamKeluar->copy();
+                    if ($sched['is_overnight']) {
+                        $scheduledEnd->addDay();
+                        if ($adjustedOut->format('H:i') <= substr($sched['start_time'], 0, 5)) {
+                            $adjustedOut->addDay();
+                        }
+                    }
+                    $attendance->early_leave_minutes = $adjustedOut->lessThan($scheduledEnd)
+                        ? max(0, (int) $adjustedOut->diffInMinutes($scheduledEnd, false))
+                        : 0;
+                }
+            }
         }
 
         if (isset($validated['tanggal'])) {
@@ -1316,10 +1401,11 @@ class PresensiController extends Controller
         $periodeId = (int) $validated['presensi_periode_id'];
         $pegawaiId = (int) $validated['pegawai_id'];
         $targetPegawai = Pegawai::find($pegawaiId);
-        if ($targetPegawai && $targetPegawai->isDosenLuar()) {
+        if ($targetPegawai && ($targetPegawai->isDosenLuar() || $targetPegawai->isMagang())) {
+            $label = $targetPegawai->isMagang() ? 'Peserta Magang' : 'Pegawai dengan status kepegawaian Dosen Luar';
             return response()->json([
                 'status' => 'error',
-                'message' => 'Pegawai dengan status kepegawaian Dosen Luar tidak mengikuti presensi pegawai dan tidak masuk ke bundle.',
+                'message' => "{$label} tidak masuk ke rekap bundle presensi pegawai.",
             ], 422);
         }
 
@@ -1337,15 +1423,15 @@ class PresensiController extends Controller
             ], 400);
         }
 
-        // Cari record presensi di simpeg_presensi_pegawai
-        $existing = PresensiPegawai::where('presensi_periode_id', $periodeId)
-            ->where('pegawai_id', $pegawaiId)
+        // Cari record presensi pada tabel simpeg_presensi_pegawai (utamakan yang sudah tertaut ke periode ini)
+        $existing = Attendance::where('pegawai_id', $pegawaiId)
             ->whereDate('tanggal', $tanggal)
+            ->orderByRaw('CASE WHEN presensi_periode_id = ? THEN 0 WHEN presensi_periode_id IS NULL THEN 1 ELSE 2 END', [$periodeId])
             ->first();
 
         // Rekam data asal
         if ($existing) {
-            $statusAwal = $existing->status_kehadiran ?? 'alfa';
+            $statusAwal = $existing->status_kehadiran ?? $existing->status ?? 'alfa';
             $jamMasukAwal = $existing->jam_masuk ? substr($existing->jam_masuk, 0, 8) : '-';
             $jamKeluarAwal = $existing->jam_keluar ? substr($existing->jam_keluar, 0, 8) : '-';
             $catatanLama = $existing->catatan ? " (Catatan sebelumnya: {$existing->catatan})" : '';
@@ -1362,30 +1448,59 @@ class PresensiController extends Controller
         $namaAdmin = $user->name ?? $user->username ?? 'Admin';
         $auditKeterangan = "[Koreksi Admin] Oleh: {$namaAdmin} ({$waktuSekarang}) | {$dataAwalStr} | Alasan: {$alasanKoreksi}";
 
-        if ($existing) {
-            $existing->status_kehadiran = $statusKehadiran;
-            $existing->jam_masuk = $jamMasuk;
-            $existing->jam_keluar = $jamKeluar;
-            $existing->is_approved_by_admin = true;
-            $existing->approved_by = $user->id;
-            $existing->approved_at = Carbon::now();
-            $existing->source = 'koreksi_admin';
-            $existing->catatan = $auditKeterangan;
-            $existing->save();
-            $record = $existing;
+        $appTz = config('app.timezone', 'Asia/Jakarta');
+        $clockInCarbon = $jamMasuk !== null
+            ? Carbon::createFromFormat('Y-m-d H:i:s', "{$tanggal} {$jamMasuk}", 'Asia/Jakarta')?->setTimezone($appTz)
+            : null;
+        $clockOutCarbon = null;
+        if ($jamKeluar !== null) {
+            $clockOutDate = $tanggal;
+            if ($targetPegawai) {
+                $targetPegawai->loadMissing('shiftTemplate.days');
+                $sched = app(PresensiBundleService::class)->resolvePegawaiDaySchedule($targetPegawai, $tanggal);
+                if ($sched['is_overnight'] && substr($jamKeluar, 0, 5) <= substr($sched['start_time'], 0, 5)) {
+                    $clockOutDate = Carbon::parse($tanggal)->addDay()->toDateString();
+                }
+            }
+            $clockOutCarbon = Carbon::createFromFormat('Y-m-d H:i:s', "{$clockOutDate} {$jamKeluar}", 'Asia/Jakarta')?->setTimezone($appTz);
+        }
+
+        $record = $existing ?? new Attendance([
+            'pegawai_id' => $pegawaiId,
+            'tanggal' => $tanggal,
+        ]);
+
+        // Sinkronkan seluruh pasangan kolom legacy & modern agar Bundle Matrix dan Log Realtime selalu identik
+        $record->presensi_periode_id = $periodeId;
+        $record->status = $statusKehadiran;
+        $record->status_kehadiran = $statusKehadiran;
+        if ($clockInCarbon !== null) {
+            $record->clock_in = $clockInCarbon;
+            $record->jam_masuk = $jamMasuk;
         } else {
-            $record = PresensiPegawai::create([
-                'presensi_periode_id' => $periodeId,
-                'pegawai_id'          => $pegawaiId,
-                'tanggal'             => $tanggal,
-                'jam_masuk'           => $jamMasuk,
-                'jam_keluar'          => $jamKeluar,
-                'status_kehadiran'    => $statusKehadiran,
-                'is_approved_by_admin'=> true,
-                'approved_by'         => $user->id,
-                'approved_at'         => Carbon::now(),
-                'source'              => 'koreksi_admin',
-                'catatan'             => $auditKeterangan,
+            $record->clock_in = null;
+            $record->jam_masuk = null;
+        }
+        if ($clockOutCarbon !== null) {
+            $record->clock_out = $clockOutCarbon;
+            $record->jam_keluar = $jamKeluar;
+        } else {
+            $record->clock_out = null;
+            $record->jam_keluar = null;
+        }
+        $record->late_minutes = 0;
+        $record->early_leave_minutes = 0;
+        $record->is_approved_by_admin = true;
+        $record->approved_by = $user->id;
+        $record->approved_at = Carbon::now();
+        $record->source = 'koreksi_admin';
+        $record->notes = $auditKeterangan;
+        $record->catatan = $auditKeterangan;
+        $record->save();
+
+        if ($actionAudit === 'create' && $periode) {
+            $periode->update([
+                'total_record' => PresensiPegawai::where('presensi_periode_id', $periodeId)->count(),
             ]);
         }
 
@@ -1623,7 +1738,7 @@ class PresensiController extends Controller
 
                                             $pegId = $rawPegId;
                                             $existingPegawai = Pegawai::find($pegId);
-                                            if ($existingPegawai && $existingPegawai->isDosenLuar()) {
+                                            if ($existingPegawai && ($existingPegawai->isDosenLuar() || $existingPegawai->isMagang())) {
                                                 continue;
                                             }
                                             if (!$existingPegawai) {
@@ -1649,33 +1764,52 @@ class PresensiController extends Controller
 
                                             $statusKehadiran = 'alfa';
                                             $catatanList = [];
+                                            $lateMinutes = 0;
+                                            $earlyLeaveMinutes = 0;
+
+                                            $uploadBundleSvc = app(PresensiBundleService::class);
+                                            if ($existingPegawai) {
+                                                $existingPegawai->loadMissing('shiftTemplate.days');
+                                                $sched = $uploadBundleSvc->resolvePegawaiDaySchedule($existingPegawai, $tglShift);
+                                            } else {
+                                                $sched = [
+                                                    'is_day_off' => false,
+                                                    'is_overnight' => false,
+                                                    'start_time' => '08:00:00',
+                                                    'end_time' => '16:00:00',
+                                                    'late_tolerance_minutes' => 15,
+                                                ];
+                                            }
 
                                             if ($hasScanIn || $hasScanOut) {
                                                 $statusKehadiran = 'hadir';
 
                                                 if ($hasScanIn) {
-                                                    if ($jamMasukTime <= '08:15:00') {
+                                                    $scanInCarbon = Carbon::parse("{$tglShift} {$jamMasukTime}");
+                                                    $scheduledStart = Carbon::parse("{$tglShift} {$sched['start_time']}");
+                                                    $lateThreshold = $scheduledStart->copy()->addMinutes($sched['late_tolerance_minutes']);
+                                                    if ($sched['is_day_off'] || $scanInCarbon->lessThanOrEqualTo($lateThreshold)) {
                                                         $catatanList[] = "Tepat Waktu (Scan In: {$jamMasukTime})";
                                                     } else {
-                                                        $scanInTs = strtotime($scanInStr);
-                                                        $targetTs = strtotime($tglShift . ' 08:00:00');
-                                                        $diffSeconds = max(0, $scanInTs - $targetTs);
-                                                        $diffMinutes = (int)ceil($diffSeconds / 60);
-
-                                                        $catatanList[] = "Terlambat {$diffMinutes} menit (Scan In: {$jamMasukTime})";
+                                                        $lateMinutes = max(0, (int) $scheduledStart->diffInMinutes($scanInCarbon, false));
+                                                        $catatanList[] = "Terlambat {$lateMinutes} menit (Scan In: {$jamMasukTime})";
                                                     }
                                                 } else {
                                                     $catatanList[] = "Tidak Tap Masuk";
                                                 }
 
                                                 if ($hasScanOut) {
-                                                    if ($jamKeluarTime < '16:00:00') {
-                                                        $scanOutTs = strtotime($scanOutStr);
-                                                        $targetPulangTs = strtotime($tglShift . ' 16:00:00');
-                                                        $diffEarlySeconds = max(0, $targetPulangTs - $scanOutTs);
-                                                        $diffEarlyMinutes = (int)ceil($diffEarlySeconds / 60);
-
-                                                        $catatanList[] = "Pulang Awal {$diffEarlyMinutes} menit (Scan Out: {$jamKeluarTime})";
+                                                    $scanOutCarbon = Carbon::parse("{$tglShift} {$jamKeluarTime}");
+                                                    $scheduledEnd = Carbon::parse("{$tglShift} {$sched['end_time']}");
+                                                    if ($sched['is_overnight']) {
+                                                        $scheduledEnd->addDay();
+                                                        if (substr($jamKeluarTime, 0, 5) <= substr($sched['start_time'], 0, 5)) {
+                                                            $scanOutCarbon->addDay();
+                                                        }
+                                                    }
+                                                    if (!$sched['is_day_off'] && $scanOutCarbon->lessThan($scheduledEnd)) {
+                                                        $earlyLeaveMinutes = max(0, (int) $scanOutCarbon->diffInMinutes($scheduledEnd, false));
+                                                        $catatanList[] = "Pulang Awal {$earlyLeaveMinutes} menit (Scan Out: {$jamKeluarTime})";
                                                     } else {
                                                         $catatanList[] = "Jam Pulang Terpenuhi (Scan Out: {$jamKeluarTime})";
                                                     }
@@ -1698,7 +1832,11 @@ class PresensiController extends Controller
                                                 [
                                                     'jam_masuk' => $jamMasukTime,
                                                     'jam_keluar' => $jamKeluarTime,
+                                                    'status' => $statusKehadiran,
                                                     'status_kehadiran' => $statusKehadiran,
+                                                    'late_minutes' => $lateMinutes,
+                                                    'early_leave_minutes' => $earlyLeaveMinutes,
+                                                    'notes' => $catatanStr,
                                                     'catatan' => $catatanStr,
                                                 ]
                                             );
@@ -1885,8 +2023,8 @@ class PresensiController extends Controller
 
         $bulanTahun = $periode->bulan_tahun ?: Carbon::parse($periode->tanggal_akhir)->format('Y-m');
 
-        // Ambil semua pegawai aktif
-        $pegawais = Pegawai::where('is_active', true)->get();
+        // Ambil semua pegawai aktif (kecuali Peserta Magang yang tidak masuk payroll)
+        $pegawais = Pegawai::where('is_active', true)->excludeMagang()->get();
 
         // Hitung hari hadir valid per pegawai dalam rentang tanggal bundle:
         // Syarat kehadiran valid yang ter-record:

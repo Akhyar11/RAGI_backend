@@ -29,21 +29,23 @@ class SimpegDashboardController extends Controller
             ], 403);
         }
 
-        $totalPegawai = Pegawai::count();
+        $totalPegawai = Pegawai::excludeMagang()->count();
 
-        $totalDosen = Pegawai::where(function ($q) {
+        $totalDosen = Pegawai::excludeMagang()->where(function ($q) {
             $q->where('jenis_pegawai', 'like', '%dosen%')
               ->orWhereHas('roles', function ($r) {
                   $r->where('slug', 'dosen')->orWhere('name', 'like', '%dosen%');
               });
         })->count();
 
-        $totalTendik = Pegawai::where(function ($q) {
+        $totalTendik = Pegawai::excludeMagang()->where(function ($q) {
             $q->where('jenis_pegawai', 'like', '%tendik%')
               ->orWhereHas('roles', function ($r) {
                   $r->where('slug', 'tendik')->orWhere('name', 'like', '%tendik%');
               });
         })->count();
+
+        $totalMagang = Pegawai::whereRaw("LOWER(REPLACE(TRIM(status_kepegawaian), ' ', '_')) = 'magang'")->count();
 
         $totalUnitKerja = UnitKerja::count();
 
@@ -58,6 +60,7 @@ class SimpegDashboardController extends Controller
                 'total_pegawai' => $totalPegawai,
                 'total_dosen' => $totalDosen,
                 'total_tendik' => $totalTendik,
+                'total_magang' => $totalMagang,
                 'total_unit_kerja' => $totalUnitKerja,
                 'recent_pegawai' => $recentPegawai,
             ]
