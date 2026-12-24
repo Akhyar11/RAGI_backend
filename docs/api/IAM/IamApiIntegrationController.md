@@ -1280,7 +1280,10 @@ Galat:
 | `siakad_tahun_akademik` (semester ber-ID Feeder) | Wajib |
 | `siakad_program_studi` ber-ID Feeder | Wajib |
 | `siakad_mata_kuliah` ber-ID Feeder | Wajib |
-| `neo_feeder_push` (`NEO_FEEDER_PUSH_KELAS_ENABLED`) | Wajib |
+| `siakad_distribusi_mengajar` (Distribusi Mengajar aktif pada semester) | Wajib |
+| `neo_feeder_push` (`NEO_FEEDER_PUSH_KELAS_ENABLED`) | Wajib (mode `kirim`) |
+| `siakad_penugasan_dosen` ber-ID Feeder | Disarankan (mode `kirim`; dosen menyusul bila belum ada) |
+| `neo_feeder_push_dosen` (`NEO_FEEDER_PUSH_PENGAJAR_ENABLED`) | Disarankan (mode `kirim`) |
 
 Integrasi ini hanya mendukung prasyarat dan Uji Koneksi (membaca `GetListKelasKuliah`, tidak menulis). Sync dari Pengaturan API selalu ditolak `400`, karena pengiriman wajib memilih kelas di menu Sync Kelas Kuliah:
 

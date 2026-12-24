@@ -4,6 +4,11 @@ namespace App\Services\Siakad;
 
 use App\Jobs\SyncPddiktiKelasKuliahJob;
 use App\Models\IamApiIntegration;
+use App\Models\Siakad\DistribusiMengajar;
+use App\Models\Siakad\Dosen;
+use App\Models\Siakad\DosenPenugasan;
+use App\Models\Siakad\FeederKelas;
+use App\Models\Siakad\MasterKelas;
 use App\Models\Siakad\FeederMapping;
 use App\Models\Siakad\FeederSyncLog;
 use App\Models\Siakad\Kelas;
@@ -14,16 +19,15 @@ use App\Services\IAM\ApiIntegrationSyncException;
 use App\Services\IAM\Concerns\QueuesPddiktiSync;
 use App\Services\IAM\Contracts\QueuedPddiktiSyncService;
 use Illuminate\Pagination\LengthAwarePaginator;
-use App\Services\AuditLogService;
-use Illuminate\Support\Carbon;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Kelas kuliah dikirim SIAKAD -> Neo Feeder. Yang tampil hanya kelas yang belum punya ID Feeder,
- * gagal, atau berubah sejak sync terakhir.
+ * Kelas kuliah beserta dosennya dikirim SIAKAD -> Neo Feeder. Sumbernya Distribusi Mengajar:
+ * satu mata kuliah + satu rombel menjadi satu kelas Feeder; dosen mengikuti RPS tahun ajaran yang sama,
+ * bila tidak ada mengikuti distribusi.
  */
 class FeederKelasSyncService implements QueuedPddiktiSyncService
 {
@@ -33,6 +37,10 @@ class FeederKelasSyncService implements QueuedPddiktiSyncService
     private const PER_BATCH = 500;
 
     private const MAKS_RINCIAN = 100;
+
+    private const RENCANA_PERTEMUAN = 16;
+
+    private const EVALUASI_AKADEMIK = 1;
 
     public function __construct(private readonly NeoFeederService $neoFeeder, private readonly KelasSumberService $sumber)
     {
@@ -61,20 +69,19 @@ class FeederKelasSyncService implements QueuedPddiktiSyncService
         $search = $filter['search'] ?? null;
 
         $items = $this->daftar($semester)
-            ->when($search, fn (Collection $c) => $c->filter(fn (array $i) => mb_stripos(implode(' ', [$i['nama_kelas'], $i['kode_kelas'], $i['mata_kuliah'], $i['kode_mk'], $i['nama_feeder'], $i['halangan'], $i['pesan']]), $search) !== false))
+            ->when($search, fn (Collection $c) => $c->filter(fn (array $i) => mb_stripos(implode(' ', [$i['nama_kelas'], $i['mata_kuliah'], $i['kode_mk'], $i['nama_feeder'], $i['halangan'], $i['pesan'], ...array_column($i['dosen'], 'nama')]), $search) !== false))
             ->when($filter['program_studi_id'] ?? null, fn (Collection $c, $v) => $c->where('program_studi_id', (int) $v))
             ->when($filter['alasan'] ?? null, fn (Collection $c, $v) => $c->where('alasan', $v))
             ->when($filter['kesiapan'] ?? null, fn (Collection $c, $v) => $c->filter(fn (array $i) => ($i['halangan'] === null) === ($v === 'siap')))
-            ->when(isset($filter['kapasitas_dari']), fn (Collection $c) => $c->where('kapasitas', '>=', (int) $filter['kapasitas_dari']))
-            ->when(isset($filter['kapasitas_sampai']), fn (Collection $c) => $c->where('kapasitas', '<=', (int) $filter['kapasitas_sampai']))
-            ->when($filter['diubah_dari'] ?? null, fn (Collection $c, $v) => $tanggal($c, 'updated_at', $v, true))
-            ->when($filter['diubah_sampai'] ?? null, fn (Collection $c, $v) => $tanggal($c, 'updated_at', $v, false))
             ->when($filter['sync_dari'] ?? null, fn (Collection $c, $v) => $tanggal($c, 'last_synced_at', $v, true))
             ->when($filter['sync_sampai'] ?? null, fn (Collection $c, $v) => $tanggal($c, 'last_synced_at', $v, false))
             ->sortBy('nama_kelas', SORT_NATURAL | SORT_FLAG_CASE, $sort === 'desc')
             ->values();
 
-        return new LengthAwarePaginator($items->forPage($page, $limit)->values(), $items->count(), $limit, $page);
+        $tampil = $items->forPage($page, $limit)->map(fn (array $i) => Arr::except($i, ['kunci', 'record', 'sidik_kelas', 'sidik_dosen'])
+)->map(fn (array $i) => array_merge($i, ['dosen' => array_map(fn (array $d) => ['nama' => $d['nama'], 'sks' => $d['sks'], 'penugasan' => $d['id_registrasi'] !== null], $i['dosen'])]));
+
+        return new LengthAwarePaginator($tampil->values(), $items->count(), $limit, $page);
     }
 
     public function progressPrefix(): string
@@ -97,6 +104,11 @@ class FeederKelasSyncService implements QueuedPddiktiSyncService
         return (bool) (config('services.neo_feeder.push_kelas_enabled') || config('services.neo_feeder.push_enabled'));
     }
 
+    public function kirimDosenAktif(): bool
+    {
+        return (bool) (config('services.neo_feeder.push_pengajar_enabled') || config('services.neo_feeder.push_enabled'));
+    }
+
     /** Prasyarat sync; `ready=false` pada yang wajib menahan sync. @return array<int, array<string, mixed>> */
     public function prasyarat(string $semester, string $mode = 'kirim'): array
     {
@@ -106,10 +118,17 @@ class FeederKelasSyncService implements QueuedPddiktiSyncService
             $item('siakad_tahun_akademik', "Semester {$semester} ber-ID Feeder", TahunAkademik::where('id_feeder', $semester)->count()),
             $item('siakad_program_studi', 'Program studi ber-ID Feeder', ProgramStudi::whereNotNull('id_feeder')->count()),
             $item('siakad_mata_kuliah', 'Mata kuliah ber-ID Feeder', MataKuliah::whereNotNull('id_feeder')->count()),
+            $item('siakad_distribusi_mengajar', "Distribusi Mengajar aktif semester {$semester}", DistribusiMengajar::where('is_active', true)
+                ->whereIn('tahun_akademik_id', TahunAkademik::where('id_feeder', $semester)->select('id'))->count()),
         ];
         // Tarik ID hanya membaca Feeder, jadi saklar kirim tidak disyaratkan.
         if ($mode !== 'tarik') {
             $daftar[] = $item('neo_feeder_push', 'Kirim kelas ke Feeder diaktifkan di server', $this->kirimAktif() ? 1 : 0);
+            // Tidak menahan kirim kelas: dosen yang belum siap menyusul pada sync berikutnya.
+            $tahun = (int) substr($semester, 0, 4);
+            $daftar[] = ['required' => false] + $item('siakad_penugasan_dosen', "Penugasan dosen {$tahun} ber-ID Feeder", DosenPenugasan::whereNotNull('id_feeder')
+                ->whereHas('tahunAkademik', fn ($q) => $q->where('tahun_mulai', $tahun))->count());
+            $daftar[] = ['required' => false] + $item('neo_feeder_push_dosen', 'Kirim dosen pengajar ke Feeder diaktifkan di server', $this->kirimDosenAktif() ? 1 : 0);
         }
 
         return $daftar;
@@ -168,7 +187,7 @@ class FeederKelasSyncService implements QueuedPddiktiSyncService
                 $tarik ? $this->tarikId($item, $semester, $hasil) : $this->kirim($item, $semester, $hasil);
             } catch (\Throwable $e) {
                 // Satu kelas gagal disimpan tidak menghentikan yang lain; sync ulang akan menautkannya.
-                Log::warning('Simpan hasil kirim kelas gagal', ['kelas_id' => $item['id'], 'exception' => $e]);
+                Log::warning('Simpan hasil kirim kelas gagal', ['kelas' => $item['id'], 'exception' => $e]);
                 $this->catatGagal($hasil, $item['id'], $item['nama_kelas'], 'Kelas gagal diproses. Coba sync ulang.');
             }
             $hasil['processed']++;
@@ -198,294 +217,209 @@ class FeederKelasSyncService implements QueuedPddiktiSyncService
     /** @param  array<string, mixed>  $item */
     private function kirim(array $item, string $semester, array &$hasil): void
     {
-        // Perubahan yang terjadi selama pengiriman harus tetap terbaca sebagai `berubah`.
-        $dibacaPada = now();
-        $kelas = Kelas::with(['mataKuliah', 'programStudi', 'rombels'])->findOrFail($item['id']);
-        $galat = $item['halangan'] !== null ? [$item['halangan']] : [];
-        $aksi = 'updated';
+        // Sidik diambil dari data yang dibaca sebelum kirim; perubahan sesudahnya tetap terbaca `berubah`.
+        if ($item['halangan'] !== null) {
+            $this->catatGagal($hasil, $item['id'], $item['nama_kelas'], $item['halangan']);
 
-        $targets = $galat ? [] : $this->targets($kelas, $semester);
-        if (count($targets) > 1 && in_array('', array_column($targets, 'id_feeder'), true)
-            && filled($kelas->id_feeder) && ! in_array((string) $kelas->id_feeder, array_column($targets, 'id_feeder'), true)) {
-            $galat[] = 'ID Feeder lama belum terpasang ke rombel. Jalankan Tarik ID; bila tetap tidak cocok, samakan nama kelas di Feeder dengan salah satu rombel.';
-            $targets = [];
+            return;
         }
+        $link = $this->link($item);
+        $aksi = 'updated';
+        $record = $item['record'];
 
-        $terkirim = 0;
-        foreach ($targets as $target) {
-            try {
-                $record = $this->record($target, $semester, $kelas);
-                $idFeeder = $target['id_feeder'];
-
-                if ($idFeeder !== '') {
+        try {
+            if (filled($link->id_feeder)) {
+                $this->panggil('UpdateKelasKuliah', ['key' => ['id_kelas_kuliah' => $link->id_feeder], 'record' => $record]);
+            } else {
+                // Cari dulu agar kelas yang sudah ada di Feeder ditautkan, bukan digandakan.
+                $sama = $this->cariDiFeeder($record);
+                if (count($sama) > 1) {
+                    throw new FeederException('Kelas ganda di Feeder; rapikan di Feeder lebih dulu.');
+                }
+                $idFeeder = (string) ($sama === []
+                    ? ($this->panggil('InsertKelasKuliah', ['record' => $record])['id_kelas_kuliah'] ?? '')
+                    : ($sama[0]['id_kelas_kuliah'] ?? ''));
+                if ($idFeeder === '') {
+                    throw new FeederException('Feeder tidak mengembalikan ID kelas.');
+                }
+                if ($this->dipakaiKelasLain($idFeeder, $link)) {
+                    throw new FeederException('ID kelas Feeder sudah dipakai kelas lain (kemungkinan kelas ganda).');
+                }
+                // ID disimpan sebelum langkah berikutnya agar tidak hilang bila langkah itu gagal.
+                $link->id_feeder = $idFeeder;
+                $this->simpanDenganAudit($link);
+                if ($sama !== []) {
                     $this->panggil('UpdateKelasKuliah', ['key' => ['id_kelas_kuliah' => $idFeeder], 'record' => $record]);
                 } else {
-                    // Cari dulu agar kelas yang sudah ada di Feeder ditautkan, bukan digandakan.
-                    $sama = $this->cariDiFeeder($record);
-                    if (count($sama) > 1) {
-                        throw new FeederException('Kelas ganda di Feeder; rapikan di Feeder lebih dulu.');
-                    }
-                    $idFeeder = (string) ($sama === []
-                        ? ($this->panggil('InsertKelasKuliah', ['record' => $record])['id_kelas_kuliah'] ?? '')
-                        : ($sama[0]['id_kelas_kuliah'] ?? ''));
-                    if ($idFeeder === '') {
-                        throw new FeederException('Feeder tidak mengembalikan ID kelas.');
-                    }
-                    if ($this->dipakaiKelasLain($idFeeder, $kelas->id)) {
-                        throw new FeederException('ID kelas Feeder sudah dipakai kelas lain (kemungkinan kelas ganda).');
-                    }
-                    if ($sama !== []) {
-                        $this->panggil('UpdateKelasKuliah', ['key' => ['id_kelas_kuliah' => $idFeeder], 'record' => $record]);
-                    } else {
-                        $aksi = 'created';
-                    }
+                    $aksi = 'created';
                 }
-                // Disimpan per rombel: kegagalan rombel berikutnya tidak menghilangkan ID ini.
-                $this->simpanId($kelas, $target, $idFeeder);
-                $terkirim++;
-            } catch (FeederException $e) {
-                $galat[] = $this->labelGalat($target, $e->getMessage());
-            } catch (\Throwable $e) {
-                // Pesan asli bisa memuat URL Feeder: hanya masuk log server.
-                Log::warning('Kirim kelas ke Feeder gagal', ['kelas_id' => $kelas->id, 'exception' => $e]);
-                $galat[] = $this->labelGalat($target, 'Kirim ke Neo Feeder gagal. Periksa koneksi lalu sync ulang.');
             }
+        } catch (\Throwable $e) {
+            $pesan = $this->pesanAman($e, $item);
+            $this->simpanStatus($link, $pesan);
+            $this->catatGagal($hasil, $item['id'], $item['nama_kelas'], $pesan);
+
+            return;
         }
+
+        $link->sidik_kelas = $item['sidik_kelas'];
+        [$galat, $tertunda] = $this->kirimDosen($link, $item);
+        $link->last_synced_at = now();
+        $this->simpanDenganAudit($link);
 
         $pesan = $galat ? implode(' ', $galat) : null;
-        if ($pesan === null) {
-            $this->selaraskanIdKelas($kelas, $semester);
-        }
-        $this->simpanStatus($kelas, $pesan, $dibacaPada);
-
-        if ($pesan !== null && $terkirim > 0) {
-            // Sebagian rombel sudah berubah di Feeder: tetap dihitung, sekaligus dilaporkan gagal.
-            $hasil[$aksi]++;
+        $this->simpanStatus($link, $pesan);
+        $hasil[$aksi]++;
+        if ($pesan !== null) {
+            // Kelas sudah berubah di Feeder tetapi ada dosen yang ditolak.
             $hasil['gagal']++;
             if (count($hasil['alasan_skip']) < self::MAKS_RINCIAN) {
-                $hasil['alasan_skip'][] = ['id' => $kelas->id, 'pesan' => $pesan];
+                $hasil['alasan_skip'][] = ['id' => $item['id'], 'pesan' => $pesan];
             }
-            $this->catatRincian($hasil, $kelas->id, $kelas->nama_kelas, $pesan);
-
-            return;
+        } else {
+            $hasil['berhasil']++;
+            if ($tertunda !== null && count($hasil['alasan_skip']) < self::MAKS_RINCIAN) {
+                $hasil['alasan_skip'][] = ['id' => null, 'pesan' => "{$item['nama_kelas']}: kelas terkirim, {$tertunda}"];
+            }
         }
-        if ($pesan !== null) {
-            $this->catatGagal($hasil, $kelas->id, $kelas->nama_kelas, $pesan);
-
-            return;
-        }
-
-        $hasil['berhasil']++;
-        $hasil[$aksi]++;
-        $this->catatRincian($hasil, $kelas->id, $kelas->nama_kelas, null);
+        $this->catatRincian($hasil, $item['id'], $item['nama_kelas'], $pesan);
     }
 
-    /** Tautkan kelas lokal ke kelas Feeder yang sama. Feeder hanya dibaca; yang tidak ketemu dibiarkan apa adanya. */
-    private function tarikId(array $item, string $semester, array &$hasil): void
+    /**
+     * Kirim dosen ke kelas yang sudah ber-ID. Sidik dosen hanya disimpan bila semuanya terkirim.
+     *
+     * @return array{0: array<int, string>, 1: string|null} [galat, alasan bila ada dosen yang menyusul]
+     */
+    private function kirimDosen(FeederKelas $link, array $item): array
     {
-        $dibacaPada = now();
-        $kelas = Kelas::with(['mataKuliah', 'programStudi', 'rombels'])->findOrFail($item['id']);
-        $galat = $item['halangan'] !== null ? [$item['halangan']] : [];
-        $targets = $galat ? [] : $this->targets($kelas, $semester);
-        if (! $galat && collect($targets)->every(fn (array $t) => $t['id_feeder'] !== '')) {
-            // Tidak ada yang perlu ditarik: dilewati, bukan gagal.
-            $this->selaraskanIdKelas($kelas, $semester);
-            $hasil['skipped']++;
-            if (count($hasil['alasan_skip']) < self::MAKS_RINCIAN) {
-                $hasil['alasan_skip'][] = ['id' => null, 'pesan' => "{$kelas->nama_kelas}: sudah punya ID Feeder."];
-            }
-
-            return;
+        $link->sidik_dosen = null;
+        if (! $this->kirimDosenAktif()) {
+            return [[], 'kirim dosen masih nonaktif di server.'];
         }
-        // Bila sebagian sudah tertaut, perubahan yang belum dikirim tidak boleh ikut dianggap sinkron.
-        $adaTautanLama = collect($targets)->contains(fn (array $t) => $t['id_feeder'] !== '');
+        $galat = [];
+        $terkirim = $link->dosen_feeder ?? [];
+        $tanpa = [];
+        foreach ($item['dosen'] as $dosen) {
+            if ($dosen['id_registrasi'] === null) {
+                $tanpa[] = $dosen['nama'];
 
-        $tersimpan = 0;
-        foreach ($galat ? [] : $targets as $target) {
-            if ($target['id_feeder'] !== '') {
                 continue;
             }
             try {
-                $sama = $this->cariDiFeeder($this->record($target, $semester, $kelas));
+                $record = [
+                    'id_registrasi_dosen' => $dosen['id_registrasi'],
+                    'id_kelas_kuliah' => $link->id_feeder,
+                    'sks_substansi_total' => $dosen['sks'],
+                    'rencana_minggu_pertemuan' => self::RENCANA_PERTEMUAN,
+                    // Realisasi tidak dikirim: baru diketahui setelah perkuliahan berjalan.
+                    'id_jenis_evaluasi' => self::EVALUASI_AKADEMIK,
+                ];
+                $idAjar = $this->cariPengajar($link->id_feeder, $dosen['id_registrasi']);
+                if ($idAjar === null) {
+                    $idAjar = (string) ($this->panggil('InsertDosenPengajarKelasKuliah', ['record' => $record])['id_aktivitas_mengajar'] ?? '');
+                    if ($idAjar === '') {
+                        throw new FeederException('Feeder tidak mengembalikan ID aktivitas mengajar.');
+                    }
+                } else {
+                    $this->panggil('UpdateDosenPengajarKelasKuliah', ['key' => ['id_aktivitas_mengajar' => $idAjar], 'record' => $record]);
+                }
+                $terkirim[$dosen['dosen_id']] = $idAjar;
+                $link->dosen_feeder = $terkirim;
+                $this->simpanDenganAudit($link);
+            } catch (\Throwable $e) {
+                $galat[] = "[{$dosen['nama']}] {$this->pesanAman($e, $item)}";
+            }
+        }
+        $tertunda = match (true) {
+            $item['dosen'] === [] => 'belum ada dosen di distribusi mengajar.',
+            $tanpa !== [] => 'belum ada ID penugasan untuk '.implode(', ', $tanpa).'.',
+            default => null,
+        };
+        if (! $galat && $tertunda === null) {
+            $link->sidik_dosen = $item['sidik_dosen'];
+        }
+
+        return [$galat, $tertunda];
+    }
+
+    /** Tautkan ke kelas Feeder yang sama. Feeder hanya dibaca; yang tidak ketemu dibiarkan apa adanya. */
+    private function tarikId(array $item, string $semester, array &$hasil): void
+    {
+        if ($item['id_feeder'] !== null) {
+            // Tidak ada yang perlu ditarik: dilewati, bukan gagal.
+            $hasil['skipped']++;
+            if (count($hasil['alasan_skip']) < self::MAKS_RINCIAN) {
+                $hasil['alasan_skip'][] = ['id' => null, 'pesan' => "{$item['nama_kelas']}: sudah punya ID Feeder."];
+            }
+
+            return;
+        }
+        $pesan = $item['halangan'];
+        if ($pesan === null) {
+            try {
+                $link = $this->link($item);
+                $sama = $this->cariDiFeeder($item['record']);
                 $idFeeder = count($sama) === 1 ? (string) ($sama[0]['id_kelas_kuliah'] ?? '') : '';
                 $pesan = match (true) {
                     $sama === [] => 'Belum ada di Feeder.',
                     count($sama) > 1 => 'Kelas ganda di Feeder; rapikan di Feeder lebih dulu.',
                     $idFeeder === '' => 'Feeder tidak mengembalikan ID kelas.',
-                    $this->dipakaiKelasLain($idFeeder, $kelas->id) => 'ID kelas Feeder sudah dipakai kelas lain.',
+                    $this->dipakaiKelasLain($idFeeder, $link) => 'ID kelas Feeder sudah dipakai kelas lain.',
                     default => null,
                 };
-                if ($pesan !== null) {
-                    $galat[] = $this->labelGalat($target, $pesan);
-
-                    continue;
+                if ($pesan === null) {
+                    $link->fill(['id_feeder' => $idFeeder, 'sidik_kelas' => $item['sidik_kelas'], 'last_synced_at' => now()]);
+                    $this->simpanDenganAudit($link);
+                    $this->simpanStatus($link, null);
                 }
-                $this->simpanId($kelas, $target, $idFeeder);
-                $tersimpan++;
-            } catch (FeederException $e) {
-                $galat[] = $this->labelGalat($target, $e->getMessage());
             } catch (\Throwable $e) {
-                Log::warning('Tarik ID kelas dari Feeder gagal', ['kelas_id' => $kelas->id, 'exception' => $e]);
-                $galat[] = $this->labelGalat($target, 'Tarik ID dari Neo Feeder gagal. Periksa koneksi lalu coba lagi.');
+                $pesan = $this->pesanAman($e, $item);
             }
         }
-
-        if ($galat) {
-            $pesan = implode(' ', $galat);
-            $hasil[$tersimpan > 0 ? 'updated' : 'skipped']++;
-            $hasil['gagal']++;
-            if (count($hasil['alasan_skip']) < self::MAKS_RINCIAN) {
-                $hasil['alasan_skip'][] = ['id' => $kelas->id, 'pesan' => $pesan];
-            }
-            $this->catatRincian($hasil, $kelas->id, $kelas->nama_kelas, $pesan);
+        if ($pesan !== null) {
+            $this->catatGagal($hasil, $item['id'], $item['nama_kelas'], $pesan);
 
             return;
-        }
-
-        $this->selaraskanIdKelas($kelas, $semester);
-        if (! $adaTautanLama) {
-            $this->simpanStatus($kelas, null, $dibacaPada);
         }
         $hasil['berhasil']++;
         $hasil['updated']++;
-        $this->catatRincian($hasil, $kelas->id, $kelas->nama_kelas, null);
+        $this->catatRincian($hasil, $item['id'], $item['nama_kelas'], null);
     }
 
-    /** Semua rombel sudah tertaut tetapi kolom kelas masih ber-ID lama: pakai ID rombel pertama. */
-    private function selaraskanIdKelas(Kelas $kelas, string $semester): void
+    private function link(array $item): FeederKelas
     {
-        $ids = array_column($this->targets($kelas->load('rombels'), $semester), 'id_feeder');
-        if (count($ids) > 1 && ! in_array('', $ids, true) && ! in_array((string) $kelas->id_feeder, $ids, true)) {
-            $kelas->id_feeder = $ids[0];
-            $kelas->timestamps = false;
-            $this->simpanDenganAudit($kelas);
+        return FeederKelas::firstOrNew($item['kunci']);
+    }
+
+    private function pesanAman(\Throwable $e, array $item): string
+    {
+        if ($e instanceof FeederException) {
+            return $e->getMessage();
         }
+        // Pesan asli bisa memuat URL Feeder: hanya masuk log server.
+        Log::warning('Sync kelas Feeder gagal', ['kelas' => $item['id'], 'exception' => $e]);
+
+        return 'Kirim ke Neo Feeder gagal. Periksa koneksi lalu sync ulang.';
     }
 
-    /**
-     * Kelas Feeder yang diwakili satu jadwal: satu per rombel. Rombel prodi lain memakai mata kuliah
-     * bernama sama pada distribusi prodinya.
-     *
-     * @return array<int, array{rombel_id: int|null, nama: string|null, id_prodi: string, id_matkul: string, id_feeder: string}>
-     */
-    private function targets(Kelas $kelas, string $semester): array
+    private function dipakaiKelasLain(string $idFeeder, FeederKelas $link): bool
     {
-        $rombel = $kelas->rombels;
-        if ($rombel->count() <= 1) {
-            $satu = $rombel->first();
+        return FeederKelas::where('id_feeder', $idFeeder)->when($link->exists, fn ($q) => $q->whereKeyNot($link->id))->exists();
+    }
 
-            return [[
-                'rombel_id' => $satu?->id,
-                'nama' => $this->namaFeeder($satu?->nama_kelas ?? $kelas->nama_kelas),
-                'id_prodi' => (string) $kelas->programStudi?->id_feeder,
-                'id_matkul' => (string) $kelas->mataKuliah?->id_feeder,
-                'id_feeder' => (string) ($satu?->pivot->id_feeder ?: $kelas->id_feeder),
-            ]];
+    private function simpanStatus(FeederKelas $link, ?string $pesan): void
+    {
+        if (! $link->exists) {
+            $this->simpanDenganAudit($link);
         }
-
-        return $rombel->sortBy('nama_kelas')->map(function ($r) use ($kelas) {
-            $sendiri = (int) $r->program_studi_id === (int) $kelas->program_studi_id;
-            $mk = $sendiri ? $kelas->mataKuliah : $this->sumber->mataKuliahProdi($kelas, (int) $r->program_studi_id, (int) $r->id);
-
-            return [
-                'rombel_id' => $r->id,
-                'nama' => $this->namaFeeder($r->nama_kelas),
-                'id_prodi' => (string) ($sendiri ? $kelas->programStudi : ProgramStudi::find($r->program_studi_id))?->id_feeder,
-                'id_matkul' => (string) $mk?->id_feeder,
-                'id_feeder' => (string) $r->pivot->id_feeder,
-            ];
-        })->values()->all();
-    }
-
-    private function record(array $target, string $semester, Kelas $kelas): array
-    {
-        return [
-            'id_prodi' => $target['id_prodi'],
-            'id_semester' => $semester,
-            'id_matkul' => $target['id_matkul'],
-            'nama_kelas_kuliah' => $target['nama'],
-            'kapasitas' => $kelas->kapasitas,
-        ];
-    }
-
-    private function halangan(array $targets, string $semester): ?string
-    {
-        foreach ($targets as $t) {
-            $pesan = match (true) {
-                $t['nama'] === null => 'Nama kelas harus diakhiri kode rombel, mis. 25A (maks 5 karakter).',
-                ! preg_match('/^[A-Za-z0-9-]+$/', $t['id_prodi']) => 'Program studi belum punya ID Feeder.',
-                ! preg_match('/^[A-Za-z0-9-]+$/', $t['id_matkul']) => 'Mata kuliah belum punya ID Feeder.',
-                ! preg_match('/^\d{5}$/', $semester) => 'ID semester Feeder tidak valid.',
-                default => null,
-            };
-            if ($pesan !== null) {
-                return count($targets) > 1 ? $this->labelGalat($t, $pesan) : $pesan;
-            }
+        $mapping = ['sync_status' => $pesan === null ? 'synced' : 'failed', 'last_synced_at' => now(), 'error_message' => $pesan];
+        if (filled($link->id_feeder)) {
+            $mapping['feeder_id'] = $link->id_feeder;
         }
-
-        // Nama sama pada prodi dan mata kuliah yang sama akan dianggap satu kelas oleh Feeder.
-        $kunci = array_map(fn (array $t) => "{$t['id_prodi']}|{$t['id_matkul']}|{$t['nama']}", $targets);
-
-        return count($kunci) === count(array_unique($kunci)) ? null : 'Dua rombel menghasilkan nama kelas Feeder yang sama.';
+        $this->simpanDenganAudit(FeederMapping::firstOrNew(['entity_type' => 'kelas_kuliah', 'local_id' => $link->id])->fill($mapping));
     }
 
-    private function labelGalat(array $target, string $pesan): string
-    {
-        return $target['nama'] !== null ? "[{$target['nama']}] {$pesan}" : $pesan;
-    }
-
-    private function dipakaiKelasLain(string $idFeeder, int $kelasId): bool
-    {
-        return Kelas::where('id_feeder', $idFeeder)->whereKeyNot($kelasId)->exists()
-            || DB::table('siakad_kelas_rombel')->where('id_feeder', $idFeeder)->where('kelas_id', '!=', $kelasId)->exists();
-    }
-
-    private function simpanId(Kelas $kelas, array $target, string $idFeeder): void
-    {
-        $lama = $target['rombel_id'] !== null
-            ? DB::table('siakad_kelas_rombel')->where('kelas_id', $kelas->id)->where('master_kelas_id', $target['rombel_id'])->value('id_feeder')
-            : null;
-
-        DB::transaction(function () use ($kelas, $target, $idFeeder): void {
-            if ($target['rombel_id'] !== null) {
-                $kelas->rombels()->updateExistingPivot($target['rombel_id'], ['id_feeder' => $idFeeder]);
-            }
-            // Kolom kelas menyimpan ID rombel pertama, dipakai tahap sync berikutnya.
-            if (blank($kelas->id_feeder)) {
-                $kelas->id_feeder = $idFeeder;
-                $kelas->timestamps = false;
-                $this->simpanDenganAudit($kelas);
-            }
-        });
-
-        if ($target['rombel_id'] === null || $lama === $idFeeder) {
-            return;
-        }
-        try {
-            AuditLogService::record(
-                module: 'SIAKAD',
-                action: 'update',
-                tableName: 'siakad_kelas_rombel',
-                recordId: $kelas->id,
-                oldValues: ['master_kelas_id' => $target['rombel_id'], 'id_feeder' => $lama],
-                newValues: ['master_kelas_id' => $target['rombel_id'], 'id_feeder' => $idFeeder],
-                actorId: $this->actorId
-            );
-        } catch (\Throwable $e) {
-            Log::warning('Audit ID Feeder rombel gagal dicatat', ['kelas_id' => $kelas->id, 'error' => $e->getMessage()]);
-        }
-    }
-
-    private function simpanStatus(Kelas $kelas, ?string $pesan, Carbon $dibacaPada): void
-    {
-        $mapping = ['sync_status' => $pesan === null ? 'synced' : 'failed', 'last_synced_at' => $dibacaPada, 'error_message' => $pesan];
-        if (filled($kelas->id_feeder)) {
-            $mapping['feeder_id'] = $kelas->id_feeder;
-        }
-        $this->simpanDenganAudit(FeederMapping::firstOrNew(['entity_type' => 'kelas', 'local_id' => $kelas->id])->fill($mapping));
-    }
-
-    private function catatGagal(array &$hasil, int $id, string $nama, string $pesan): void
+    private function catatGagal(array &$hasil, string $id, string $nama, string $pesan): void
     {
         $hasil['gagal']++;
         $hasil['skipped']++;
@@ -495,7 +429,7 @@ class FeederKelasSyncService implements QueuedPddiktiSyncService
         $this->catatRincian($hasil, $id, $nama, $pesan);
     }
 
-    private function catatRincian(array &$hasil, int $id, string $nama, ?string $pesan): void
+    private function catatRincian(array &$hasil, string $id, string $nama, ?string $pesan): void
     {
         if (count($hasil['rincian']) < self::MAKS_RINCIAN) {
             $hasil['rincian'][] = ['id' => $id, 'nama' => $nama, 'status' => $pesan === null ? 'success' : 'failed', 'pesan' => $pesan];
@@ -516,6 +450,30 @@ class FeederKelasSyncService implements QueuedPddiktiSyncService
         return $res['data'] ?? [];
     }
 
+    private function cariPengajar(string $idKelas, string $idRegistrasi): ?string
+    {
+        if (! preg_match('/^[A-Za-z0-9-]+$/', $idKelas)) {
+            throw new FeederException('ID kelas Feeder tidak valid.');
+        }
+        $rows = $this->panggil('GetDosenPengajarKelasKuliah', ['filter' => "id_kelas_kuliah = '{$idKelas}'", 'limit' => 100, 'offset' => 0]);
+        if (! is_array($rows) || count($rows) >= 100) {
+            throw new FeederException('Respons daftar pengajar Feeder tidak dapat diverifikasi.');
+        }
+        // Baris rusak tidak boleh dianggap "belum ada", karena berujung pengajar ganda.
+        foreach ($rows as $r) {
+            if (! is_array($r) || blank($r['id_registrasi_dosen'] ?? null) || blank($r['id_aktivitas_mengajar'] ?? null)) {
+                throw new FeederException('Respons daftar pengajar Feeder tidak dapat diverifikasi.');
+            }
+        }
+        foreach ($rows as $r) {
+            if ($r['id_registrasi_dosen'] === $idRegistrasi) {
+                return (string) $r['id_aktivitas_mengajar'];
+            }
+        }
+
+        return null;
+    }
+
     /** @return array<int, array<string, mixed>> kelas Feeder dengan prodi, mata kuliah, semester, dan nama yang sama */
     private function cariDiFeeder(array $record): array
     {
@@ -527,6 +485,11 @@ class FeederKelasSyncService implements QueuedPddiktiSyncService
         if (! is_array($rows) || count($rows) >= self::PER_BATCH) {
             throw new FeederException('Respons daftar kelas Feeder tidak dapat diverifikasi.');
         }
+        foreach ($rows as $r) {
+            if (! is_array($r) || blank($r['id_kelas_kuliah'] ?? null)) {
+                throw new FeederException('Respons daftar kelas Feeder tidak dapat diverifikasi.');
+            }
+        }
 
         return array_values(array_filter($rows, fn ($r) => ($r['id_prodi'] ?? null) === $record['id_prodi']
             && mb_strtoupper(trim((string) ($r['nama_kelas_kuliah'] ?? ''))) === $record['nama_kelas_kuliah']));
@@ -535,45 +498,109 @@ class FeederKelasSyncService implements QueuedPddiktiSyncService
     /** @return Collection<int, array<string, mixed>> hanya yang perlu sync */
     private function daftar(string $semester): Collection
     {
-        $mapping = FeederMapping::where('entity_type', 'kelas')->get()->keyBy('local_id');
+        $ta = TahunAkademik::where('id_feeder', $semester)->first();
+        if (! $ta) {
+            return collect();
+        }
+        $distribusi = DistribusiMengajar::with(['mataKuliah', 'programStudi'])
+            ->where('tahun_akademik_id', $ta->id)->where('is_active', true)->get()
+            ->filter(fn ($d) => $d->mataKuliah);
+        $rombel = MasterKelas::whereIn('id', $distribusi->flatMap(fn ($d) => $d->kelas_ids ?? [])->unique())->get()->keyBy('id');
+        $links = FeederKelas::where('tahun_akademik_id', $ta->id)->get()->keyBy(fn ($l) => "{$l->mata_kuliah_id}-{$l->master_kelas_id}");
+        $mapping = FeederMapping::where('entity_type', 'kelas_kuliah')->whereIn('local_id', $links->pluck('id'))->get()->keyBy('local_id');
+        // Kapasitas opsional di Feeder: dikirim hanya bila jadwal kelasnya sudah dibuat.
+        $kapasitas = Kelas::with('rombels')->where('tahun_akademik_id', $ta->id)->get()
+            ->flatMap(fn (Kelas $k) => $k->rombels->mapWithKeys(fn ($r) => ["{$k->mata_kuliah_id}-{$r->id}" => (int) $k->kapasitas]));
 
-        return Kelas::with(['mataKuliah', 'programStudi', 'tahunAkademik', 'rombels'])
-            ->whereHas('tahunAkademik', fn ($q) => $q->where('id_feeder', $semester))
-            ->get()
-            ->map(function (Kelas $k) use ($mapping, $semester) {
-                $m = $mapping[$k->id] ?? null;
-                $sync = $m?->last_synced_at ? Carbon::parse($m->last_synced_at) : null;
-                $targets = $this->targets($k, $semester);
-                $alasan = match (true) {
-                    $m?->sync_status === 'failed' => 'gagal',
-                    collect($targets)->contains(fn (array $t) => $t['id_feeder'] === '') => 'baru',
-                    $sync === null || $k->updated_at?->gt($sync) => 'berubah',
-                    default => null,
-                };
-                if ($alasan === null) {
-                    return null;
+        $items = collect();
+        foreach ($distribusi as $d) {
+            foreach ($d->kelas_ids ?? [] as $rombelId) {
+                $kunci = "{$d->mata_kuliah_id}-".(int) $rombelId;
+                if ($rombel->has((int) $rombelId) && ! $items->has($kunci)) {
+                    $items->put($kunci, [$d, $rombel[(int) $rombelId]]);
                 }
-                $nama = implode(', ', array_filter(array_column($targets, 'nama'))) ?: null;
+            }
+        }
 
-                return [
-                    'id' => $k->id,
-                    'kode_kelas' => $k->kode_kelas,
-                    'nama_kelas' => $k->nama_kelas,
-                    'nama_feeder' => $nama,
-                    'mata_kuliah' => $k->mataKuliah?->nama,
-                    'kode_mk' => $k->mataKuliah?->kode_mk,
-                    'program_studi' => $k->programStudi?->nama,
-                    'program_studi_id' => $k->program_studi_id,
-                    'kapasitas' => (int) $k->kapasitas,
-                    'updated_at' => $k->updated_at?->toIso8601String(),
-                    'last_synced_at' => $sync?->toIso8601String(),
-                    'alasan' => $alasan,
-                    'pesan' => $alasan === 'gagal' ? $m->error_message : null,
-                    'halangan' => $this->halangan($targets, $semester),
-                ];
-            })
-            ->filter()
-            ->values();
+        $pengajar = $items->map(fn (array $i) => $this->sumber->dosenWajib($i[0]->mata_kuliah_id, $ta->id, [$i[0]->program_studi_id], [$i[1]->id]));
+        $semuaDosen = $pengajar->filter()->flatMap(fn (array $p) => [$p['dosen_id'], ...$p['team_teaching_dosen_ids']])->unique();
+        $dosen = Dosen::whereIn('id', $semuaDosen)->get()->keyBy('id');
+        $penugasan = DosenPenugasan::whereIn('dosen_id', $semuaDosen)->whereNotNull('id_feeder')
+            ->whereHas('tahunAkademik', fn ($q) => $q->where('tahun_mulai', $ta->tahun_mulai))->get()->groupBy('dosen_id');
+
+        // Nama sama pada prodi dan mata kuliah yang sama akan dianggap satu kelas oleh Feeder.
+        $kembar = $items->countBy(fn (array $i) => "{$i[0]->program_studi_id}|{$i[0]->mata_kuliah_id}|{$this->namaFeeder($i[1]->nama_kelas)}");
+
+        return $items->map(function (array $i, string $kunci) use ($ta, $semester, $links, $mapping, $kapasitas, $pengajar, $dosen, $penugasan, $kembar) {
+            [$d, $r] = $i;
+            $nama = $this->namaFeeder($r->nama_kelas);
+            $record = [
+                'id_prodi' => (string) $d->programStudi?->id_feeder,
+                'id_semester' => $semester,
+                'id_matkul' => (string) $d->mataKuliah->id_feeder,
+                'nama_kelas_kuliah' => $nama,
+            ] + ($kapasitas->has($kunci) ? ['kapasitas' => $kapasitas[$kunci]] : []);
+
+            $p = $pengajar[$kunci];
+            $daftarDosen = collect($p ? [$p['dosen_id'], ...$p['team_teaching_dosen_ids']] : [])
+                ->filter(fn (int $id) => $dosen->has($id))
+                ->map(fn (int $id) => [
+                    'dosen_id' => $id,
+                    'nama' => $dosen[$id]->nama_lengkap,
+                    'sks' => (float) ($p['sks_dosen'][$id] ?? $d->mataKuliah->total_sks),
+                    // Prodi kelas lalu homebase didahulukan.
+                    'id_registrasi' => $penugasan->get($id)?->sortByDesc(fn ($x) => [(int) ($x->program_studi_id === $d->program_studi_id), (int) $x->is_homebase])->first()?->id_feeder,
+                ])->values()->all();
+
+            $link = $links[$kunci] ?? null;
+            $m = $link ? ($mapping[$link->id] ?? null) : null;
+            $sidikKelas = sha1(json_encode($record));
+            $sidikDosen = sha1(json_encode($daftarDosen));
+            $alasan = match (true) {
+                $m?->sync_status === 'failed' => 'gagal',
+                blank($link?->id_feeder) => 'baru',
+                $link->sidik_kelas !== $sidikKelas || ($link->sidik_dosen !== null && $link->sidik_dosen !== $sidikDosen) => 'berubah',
+                $link->sidik_dosen === null => 'dosen',
+                default => null,
+            };
+            if ($alasan === null) {
+                return null;
+            }
+            $tanpa = array_column(array_filter($daftarDosen, fn ($x) => $x['id_registrasi'] === null), 'nama');
+
+            return [
+                'id' => $kunci,
+                'kunci' => ['tahun_akademik_id' => $ta->id, 'mata_kuliah_id' => $d->mata_kuliah_id, 'master_kelas_id' => $r->id],
+                'record' => $record,
+                'sidik_kelas' => $sidikKelas,
+                'sidik_dosen' => $sidikDosen,
+                'id_feeder' => $link?->id_feeder,
+                'nama_kelas' => "{$d->mataKuliah->nama} {$r->nama_kelas}",
+                'rombel' => $r->nama_kelas,
+                'nama_feeder' => $nama,
+                'mata_kuliah' => $d->mataKuliah->nama,
+                'kode_mk' => $d->mataKuliah->kode_mk,
+                'program_studi' => $d->programStudi?->nama,
+                'program_studi_id' => $d->program_studi_id,
+                'dosen' => $daftarDosen,
+                'last_synced_at' => $link?->last_synced_at?->toIso8601String(),
+                'alasan' => $alasan,
+                'pesan' => match (true) {
+                    $alasan === 'gagal' => $m->error_message,
+                    $daftarDosen === [] => 'Belum ada dosen di distribusi mengajar.',
+                    $tanpa !== [] => 'Dosen menyusul, belum ada ID penugasan: '.implode(', ', $tanpa).'.',
+                    default => null,
+                },
+                'halangan' => match (true) {
+                    $nama === null => 'Nama rombel harus diakhiri kode, mis. 25A (maks 5 karakter).',
+                    ! preg_match('/^[A-Za-z0-9-]+$/', $record['id_prodi']) => 'Program studi belum punya ID Feeder.',
+                    ! preg_match('/^[A-Za-z0-9-]+$/', $record['id_matkul']) => 'Mata kuliah belum punya ID Feeder.',
+                    ! preg_match('/^\d{5}$/', $semester) => 'ID semester Feeder tidak valid.',
+                    $kembar["{$d->program_studi_id}|{$d->mata_kuliah_id}|{$nama}"] > 1 => 'Dua rombel menghasilkan nama kelas Feeder yang sama.',
+                    default => null,
+                },
+            ];
+        })->filter()->values();
     }
 
     /** Feeder membatasi nama kelas 5 karakter: diambil kata terakhir nama rombel atau nama kelas (25A, A, 1). */

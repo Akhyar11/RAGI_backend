@@ -16,7 +16,7 @@ class SyncKelasKuliahRequest extends FormRequest
         return [
             'semester' => 'required|digits:5',
             'ids' => 'required|array|min:1|max:50',
-            'ids.*' => 'integer|distinct',
+            'ids.*' => ['string', 'distinct', 'regex:/^\d+-\d+$/'],
             'mode' => 'sometimes|in:kirim,tarik',
         ];
     }

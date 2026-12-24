@@ -299,17 +299,11 @@ Integrasi `siakad_penugasan_dosen`: `GetListPenugasanDosen` per 500 (maks 40 hal
 Rentang tanggal (`Y-m-d`): dosen `lahir_dari, lahir_sampai, diubah_dari, diubah_sampai`; penugasan `tmt_dari, tmt_sampai, surat_dari, surat_sampai`.
 Dosen juga menerima `sync_dari, sync_sampai`; `search` mencakup catatan.
 
-### Sync Kelas Kuliah (SIAKAD -> Feeder)
-`GET feeder-sync/kelas/perlu-sync`, `GET feeder-sync/kelas/prerequisites`, `POST feeder-sync/kelas/sync` `{semester, ids[1..50]}` -> 202 `progress_id`. Antrean berkunci, simpan per kelas, cari sebelum Insert (limit 500), tanpa action count. Ditolak 422 `errors.prasyarat` bila `NEO_FEEDER_PUSH_KELAS_ENABLED` mati. `entity_type` `kelas` dihapus dari `trigger`.
-Mapping: `id_prodi`, `id_semester`, `id_matkul` dari ID Feeder lokal; `nama_kelas_kuliah` dari rombel kelas, cadangan kata terakhir nama kelas (maks 5); `kapasitas`. Kelas yang datanya belum lengkap atau ganda di Feeder dilewati dengan alasan; galat Feeder dilaporkan per kelas dengan pesan aman. Sync dari Pengaturan API ditolak 400.
+### Sync Kelas Kuliah dan Pengajar (SIAKAD -> Feeder)
+Sumber: Distribusi Mengajar (mata kuliah x rombel); dosen dari RPS tahun ajaran sama, bila tidak ada dari distribusi. `GET feeder-sync/kelas/perlu-sync` (`id` = `"{mata_kuliah_id}-{rombel_id}"`, `alasan` baru|berubah|dosen|gagal, `dosen[]`), `GET kelas/prerequisites?mode=`, `POST kelas/sync` `{semester, ids: string[1..50], mode: kirim|tarik}` -> 202 `progress_id`. Dosen tanpa penugasan menyusul tanpa menahan kelas. Tabel baru `siakad_feeder_kelas`. `entity_type` `kelas` dan `ajar_dosen` dihapus dari `trigger`.
 
 ### Validasi Kelas Kuliah (SIAKAD)
 `POST perkuliahan/kelas`: `kode_kelas` dobel pada mata kuliah dan semester yang sama -> 422 `errors.kode_kelas` (sebelumnya galat database). `POST` dan `PUT perkuliahan/kelas/{id}`: `jam_selesai` wajib setelah `jam_mulai` -> 422 `errors.jam_selesai`.
 
 ### Sumber Pembukaan Kelas (SIAKAD)
 `GET perkuliahan/kelas-sumber?tahun_akademik_id&program_studi_id` -> mata kuliah, rombel, dosen dari Distribusi Mengajar; `rps` bila ada RPS disetujui tahun ajaran sama. `rombel_ids` kini wajib pada `POST/PUT perkuliahan/kelas`; dosen ditentukan server dari RPS lalu distribusi.
-
-`POST feeder-sync/kelas/sync` menerima `mode: kirim|tarik` (bawaan `kirim`). `tarik` = tautkan `id_kelas_kuliah` dari Feeder tanpa mengirim.
-
-### Kelas gabungan
-Kolom baru `siakad_kelas_rombel.id_feeder`: satu kelas Feeder per rombel. `GET perkuliahan/kelas-sumber` menerima `gabungan_program_studi_ids[]`; rombel prodi lain ditandai field `prodi`.

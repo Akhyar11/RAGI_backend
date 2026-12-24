@@ -166,59 +166,6 @@ class SiakadFeederDosenSyncTest extends TestCase
         $this->assertEquals('synced', $penugasan->sync_status);
     }
 
-    public function test_sync_batch_ajar_dosen_posts_with_valid_feeder_columns()
-    {
-        $penugasan = DosenPenugasan::updateOrCreate([
-            'dosen_id' => $this->dosen->id,
-            'program_studi_id' => $this->prodi->id,
-            'tahun_akademik_id' => $this->tahunAkademik->id,
-        ], [
-            'id_feeder' => 'UUID-REG-DOSEN-PT-789',
-            'sync_status' => 'synced',
-        ]);
-
-        $this->dosenPengampu->update([
-            'penugasan_id' => $penugasan->id,
-            'sks_substansi_total' => 3.00,
-            'rencana_minggu_pertemuan' => 16,
-            'realisasi_minggu_pertemuan' => 16,
-        ]);
-
-        $mockFeeder = $this->createMock(NeoFeederService::class);
-        $mockFeeder->expects($this->atLeastOnce())
-            ->method('request')
-            ->with(
-                'InsertDosenPengajarKelasKuliah',
-                $this->callback(function ($payload) {
-                    $record = $payload['record'] ?? [];
-                    return isset($record['id_registrasi_dosen']) &&
-                           $record['id_registrasi_dosen'] === 'UUID-REG-DOSEN-PT-789' &&
-                           isset($record['id_kelas_kuliah']) &&
-                           $record['id_kelas_kuliah'] === 'FE-KLS-UUID-12345' &&
-                           isset($record['rencana_minggu_pertemuan']) &&
-                           $record['rencana_minggu_pertemuan'] === 16 &&
-                           isset($record['realisasi_minggu_pertemuan']) &&
-                           $record['realisasi_minggu_pertemuan'] === 16;
-                })
-            )
-            ->willReturn([
-                'error_code' => 0,
-                'data' => [
-                    'id_aktivitas_mengajar' => 'UUID-AJAR-FEEDER-999',
-                ]
-            ]);
-
-        $service = new NeoFeederSyncService($mockFeeder);
-        $log = $service->syncBatchAjarDosen();
-
-        $this->assertEquals('ajar_dosen', $log->entity_type);
-        $this->assertGreaterThanOrEqual(1, $log->success_count);
-
-        $this->dosenPengampu->refresh();
-        $this->assertEquals('UUID-AJAR-FEEDER-999', $this->dosenPengampu->id_feeder);
-        $this->assertEquals('synced', $this->dosenPengampu->sync_status);
-    }
-
     public function test_controller_trigger_sync_validates_entity_types()
     {
         config(['services.neo_feeder.push_enabled' => false]);
@@ -245,7 +192,7 @@ class SiakadFeederDosenSyncTest extends TestCase
         $responseAjar = $this->postJson('/api/v1/siakad/feeder-sync/trigger', [
             'entity_type' => 'ajar_dosen',
         ]);
-        $responseAjar->assertStatus(400); // push dinonaktifkan secara bawaan
+        $responseAjar->assertStatus(422); // digabung ke feeder-sync/kelas/sync
 
         $responsePull = $this->postJson('/api/v1/siakad/feeder-sync/trigger', [
             'entity_type' => 'pull_dosen',
@@ -386,44 +333,6 @@ class SiakadFeederDosenSyncTest extends TestCase
         $this->assertEquals('non_aktif', $pegawaiInactive->status);
         $this->assertNull($pegawaiInactive->user_id);
         $this->assertDatabaseMissing('core_users', ['username' => '0699001122']);
-    }
-
-    public function test_sync_batch_ajar_dosen_gracefully_handles_non_nidn_lecturers()
-    {
-        $dosenNonNidn = Dosen::create([
-            'nip' => 'NIP-BARU-AJAR-002',
-            'nidn' => null,
-            'nama_lengkap' => 'Dosen Mengajar Tanpa NIDN',
-            'program_studi_id' => $this->prodi->id,
-            'is_active' => true,
-        ]);
-
-        $kelasBaru = Kelas::create([
-            'mata_kuliah_id' => $this->kelas->mata_kuliah_id,
-            'tahun_akademik_id' => $this->tahunAkademik->id,
-            'program_studi_id' => $this->prodi->id,
-            'kode_kelas' => 'KLS-TI-B',
-            'nama_kelas' => 'TI-2026-B',
-            'kapasitas' => 30,
-            'status' => 'aktif',
-            'id_feeder' => 'FE-KLS-UUID-99999',
-        ]);
-
-        $pengampuNonNidn = DosenPengampu::create([
-            'kelas_id' => $kelasBaru->id,
-            'dosen_id' => $dosenNonNidn->id,
-            'peran' => 'pengampu_utama',
-        ]);
-
-        $mockFeeder = $this->createMock(NeoFeederService::class);
-        // Pastikan kelas ini di-skip tanpa melempar exception fatal
-        $service = new NeoFeederSyncService($mockFeeder);
-        $log = $service->syncBatchAjarDosen();
-
-        $this->assertEquals('ajar_dosen', $log->entity_type);
-        $pengampuNonNidn->refresh();
-        $this->assertEquals('pending', $pengampuNonNidn->sync_status);
-        $this->assertNull($pengampuNonNidn->id_feeder);
     }
 
     public function test_list_dosen_is_pure_read_only_and_does_not_mutate_database()

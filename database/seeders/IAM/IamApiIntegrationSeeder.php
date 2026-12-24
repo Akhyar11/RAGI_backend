@@ -260,7 +260,7 @@ class IamApiIntegrationSeeder extends Seeder
                 'name' => 'Kirim Kelas Kuliah SIAKAD ke Neo Feeder',
                 'module' => 'siakad',
                 'http_method' => 'GET',
-                'description' => 'Mengirim kelas kuliah SIAKAD ke Neo Feeder (menulis ke PDDikti). Semester, program studi, dan mata kuliah harus sudah ber-ID Feeder; saklar kirim di server harus aktif.',
+                'description' => 'Mengirim kelas kuliah dan dosen pengajarnya dari Distribusi Mengajar ke Neo Feeder (menulis ke PDDikti). Semester, program studi, dan mata kuliah harus sudah ber-ID Feeder; saklar kirim di server harus aktif.',
                 'source_type' => 'pddikti',
                 'supported_sources' => ['pddikti'],
                 'source_schemas' => [
@@ -270,11 +270,11 @@ class IamApiIntegrationSeeder extends Seeder
                         'connection_managed' => true,
                         'target_entity' => 'kelas_kuliah_push',
                         'fields' => [
-                            'id_kelas_kuliah' => 'UUID kelas; disimpan pada siakad_kelas.id_feeder.',
+                            'id_kelas_kuliah' => 'UUID kelas; disimpan pada siakad_feeder_kelas.id_feeder (per mata kuliah dan rombel distribusi).',
                             'id_prodi' => 'Dari siakad_program_studi.id_feeder.',
                             'id_semester' => 'Dari siakad_tahun_akademik.id_feeder.',
                             'id_matkul' => 'Dari siakad_mata_kuliah.id_feeder.',
-                            'nama_kelas_kuliah' => 'Kata terakhir nama kelas, maks 5 karakter.',
+                            'nama_kelas_kuliah' => 'Kode rombel, maks 5 karakter.',
                         ],
                     ],
                 ],

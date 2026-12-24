@@ -7,6 +7,7 @@ return [
         'push_enabled' => (bool) env('NEO_FEEDER_PUSH_ENABLED', false),
         // Hanya Insert/UpdateKelasKuliah (halaman Sync Kelas Kuliah).
         'push_kelas_enabled' => (bool) env('NEO_FEEDER_PUSH_KELAS_ENABLED', false),
+        'push_pengajar_enabled' => (bool) env('NEO_FEEDER_PUSH_PENGAJAR_ENABLED', false),
     ],
 
     /*

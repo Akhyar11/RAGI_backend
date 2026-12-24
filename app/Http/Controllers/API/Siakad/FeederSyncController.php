@@ -174,10 +174,8 @@ class FeederSyncController extends Controller
             'semester' => 'nullable|digits:5',
             'search' => 'nullable|string|max:100',
             'program_studi_id' => 'nullable|integer',
-            'alasan' => 'nullable|in:baru,berubah,gagal',
+            'alasan' => 'nullable|in:baru,berubah,dosen,gagal',
             'kesiapan' => 'nullable|in:siap,tertahan',
-            'kapasitas_dari' => 'nullable|integer|min:0', 'kapasitas_sampai' => 'nullable|integer|min:0',
-            'diubah_dari' => 'nullable|date_format:Y-m-d', 'diubah_sampai' => 'nullable|date_format:Y-m-d',
             'sync_dari' => 'nullable|date_format:Y-m-d', 'sync_sampai' => 'nullable|date_format:Y-m-d',
         ]);
         $semester = (string) ($filter['semester'] ?? $service->semesterAktif());
@@ -204,7 +202,7 @@ class FeederSyncController extends Controller
     {
         $semester = (string) $request->validated('semester');
         $mode = (string) $request->validated('mode', 'kirim');
-        $kurang = collect($service->prasyarat($semester, $mode))->where('ready', false)->pluck('name')->values()->all();
+        $kurang = collect($service->prasyarat($semester, $mode))->where('required', true)->where('ready', false)->pluck('name')->values()->all();
         // Standar sync (audit 03, butir 4): data wajib belum ada ditolak 422 dengan `errors.prasyarat`.
         if ($kurang !== []) {
             return response()->json([
@@ -214,7 +212,7 @@ class FeederSyncController extends Controller
             ], 422);
         }
 
-        return $this->antrekan($request, $service, 'siakad_push_kelas_kuliah', ['semester' => $semester, 'mode' => $mode, 'ids' => array_map('intval', $request->validated('ids'))]);
+        return $this->antrekan($request, $service, 'siakad_push_kelas_kuliah', ['semester' => $semester, 'mode' => $mode, 'ids' => array_values($request->validated('ids'))]);
     }
 
     /** Menambah alasan gagal/lewati agar operator tahu apa yang tidak diproses. */
@@ -318,7 +316,7 @@ class FeederSyncController extends Controller
         $entity = $request->entity_type;
 
         // Ditolak di awal agar batch tidak mencatat ribuan baris gagal.
-        $entitasPush = ['mahasiswa', 'biodata_mahasiswa', 'riwayat_pendidikan_mahasiswa', 'mata_kuliah', 'ajar_dosen'];
+        $entitasPush = ['mahasiswa', 'biodata_mahasiswa', 'riwayat_pendidikan_mahasiswa', 'mata_kuliah'];
         if (in_array($entity, $entitasPush, true) && ! config('services.neo_feeder.push_enabled')) {
             return response()->json(['status' => 'error', 'message' => NeoFeederService::PESAN_PUSH_NONAKTIF], 400);
         }
@@ -332,7 +330,6 @@ class FeederSyncController extends Controller
                 'dosen' => $this->syncService->syncBatchDosen($userId),
                 'pull_dosen' => $this->syncService->pullBatchDosenFromFeeder($userId),
                 'penugasan_dosen' => $this->syncService->syncBatchPenugasanDosen($userId),
-                'ajar_dosen' => $this->syncService->syncBatchAjarDosen($userId),
                 'mata_kuliah' => $this->syncService->syncBatchMataKuliah($userId),
                 'prodi' => $this->syncService->syncProgramStudiFromFeeder($userId),
             };
