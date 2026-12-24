@@ -1063,3 +1063,16 @@ Nilai `status` pada create, update, update status tunggal/bulk, dan filter dafta
 | `U` | Menunggu Ujian |
 
 > **Catatan (2026-11-25):** kode, nama, dan SKS mata kuliah pada data KRS dibaca dari mata kuliah efektif (`kelas.mata_kuliah`, atau `mata_kuliah` bila baris KRS historis tidak memiliki kelas).
+
+---
+
+## POST /api/v1/siakad/mahasiswa/profil/sync-feeder — dinonaktifkan sementara
+
+Headers: `Authorization: Bearer {token}`, `Accept: application/json`. Body opsional `mahasiswa_id`.
+
+Selama `NEO_FEEDER_PUSH_ENABLED` tidak `true`, tidak ada data yang dikirim.
+
+`400`:
+```json
+{"status":"error","message":"Kirim data ke Neo Feeder sedang dinonaktifkan."}
+```

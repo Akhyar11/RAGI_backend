@@ -30,7 +30,7 @@ use App\Http\Controllers\API\Siakad\TugasAkhirController;
 Route::get('/dashboard/summary', [AkademikController::class, 'dashboardSummary']);
 
 // --- Neo Feeder Sync & Staging ---
-Route::prefix('feeder-sync')->group(function () {
+Route::prefix('feeder-sync')->middleware('permission:siakad.feeder.manage')->group(function () {
     Route::get('/config', [FeederSyncController::class, 'getConfig']);
     Route::post('/config', [FeederSyncController::class, 'saveConfig']);
     Route::get('/token', [FeederSyncController::class, 'getToken']);

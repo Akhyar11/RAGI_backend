@@ -1506,6 +1506,10 @@ class MahasiswaController extends Controller
      */
     public function syncProfilToFeeder(Request $request, \App\Services\Siakad\NeoFeederSyncService $syncService)
     {
+        if (! config('services.neo_feeder.push_enabled')) {
+            return response()->json(['status' => 'error', 'message' => \App\Services\Siakad\NeoFeederService::PESAN_PUSH_NONAKTIF], 400);
+        }
+
         $user = $request->user();
         $mhs = null;
 

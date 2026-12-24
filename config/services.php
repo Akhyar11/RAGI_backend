@@ -2,6 +2,11 @@
 
 return [
 
+    'neo_feeder' => [
+        // Aksi tulis ke Neo Feeder (Insert/Update/Delete) sengaja mati sampai validasi & pratinjau tersedia.
+        'push_enabled' => (bool) env('NEO_FEEDER_PUSH_ENABLED', false),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Third Party Services

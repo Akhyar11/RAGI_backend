@@ -12,7 +12,7 @@
 |---|---|---|---|
 | GET | `/api/v1/siakad/feeder-sync/config` | Mengambil konfigurasi koneksi Neo Feeder (URL & Username, password masked) | ✅ Admin |
 | POST | `/api/v1/siakad/feeder-sync/config` | Menyimpan konfigurasi URL, username, dan password Neo Feeder | ✅ Admin |
-| GET | `/api/v1/siakad/feeder-sync/token` | Mendapatkan token autentikasi aktif dari Neo Feeder | ✅ Admin |
+| GET | `/api/v1/siakad/feeder-sync/token` | Uji koneksi ke Neo Feeder (token tidak dikirim) | ✅ Admin |
 | POST | `/api/v1/siakad/feeder-sync/trigger` | Menjalankan proses sinkronisasi/tarik data per entitas | ✅ Admin |
 | GET | `/api/v1/siakad/feeder-sync/logs` | Riwayat log eksekusi sinkronisasi (paginated) | ✅ Admin |
 | GET | `/api/v1/siakad/feeder-sync/mappings` | Pemetaan ID Lokal dengan ID Feeder PDDikti | ✅ Admin |
@@ -67,7 +67,7 @@
 
 ## GET /api/v1/siakad/feeder-sync/token
 
-> Mendapatkan token autentikasi aktif dari Web Service Neo Feeder PDDikti secara STRICT.
+> Uji koneksi dan autentikasi ke Web Service Neo Feeder PDDikti secara STRICT. Token Feeder tidak dikirim ke klien.
 
 ### Headers
 | Key | Value | Required |
@@ -81,7 +81,7 @@
     "status": "success",
     "message": "Berhasil terhubung ke Web Service Neo Feeder",
     "data": {
-        "token": "79b389f4284d72851a6659c235ba92b1"
+        "connected": true
     }
 }
 ```
@@ -230,4 +230,29 @@
     ],
     "meta": { "current_page": 1, "per_page": 15, "total": 1 }
 }
+```
+
+---
+
+## Izin dan push nonaktif (berlaku untuk semua endpoint di atas)
+
+Headers: `Authorization: Bearer {token}`, `Accept: application/json`.
+
+Seluruh `/api/v1/siakad/feeder-sync/*` butuh izin `siakad.feeder.manage`.
+
+Aksi tulis Feeder (`Insert*`, `Update*`, `Delete*`) mati selama `NEO_FEEDER_PUSH_ENABLED` tidak `true` (bawaan `false`). `POST /trigger` dengan `entity_type` `mahasiswa`, `biodata_mahasiswa`, `riwayat_pendidikan_mahasiswa`, `mata_kuliah`, `kelas`, atau `ajar_dosen` ditolak:
+
+`400`:
+```json
+{"status":"error","message":"Kirim data ke Neo Feeder sedang dinonaktifkan."}
+```
+
+`401` (tanpa token):
+```json
+{"message":"Unauthenticated."}
+```
+
+`403` (tanpa izin):
+```json
+{"message":"Anda tidak memiliki izin untuk aksi ini."}
 ```

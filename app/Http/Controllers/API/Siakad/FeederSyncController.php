@@ -52,11 +52,12 @@ class FeederSyncController extends Controller
     public function getToken()
     {
         try {
-            $token = $this->feederService->getToken();
+            // Token WS Feeder hanya dipakai di server; klien cukup tahu koneksinya berhasil.
+            $this->feederService->getToken();
             return response()->json([
                 'status' => 'success',
                 'message' => 'Berhasil terhubung ke Web Service Neo Feeder',
-                'data' => ['token' => $token]
+                'data' => ['connected' => true]
             ]);
         } catch (\Exception $e) {
             return response()->json([
@@ -73,6 +74,12 @@ class FeederSyncController extends Controller
         ini_set('max_execution_time', '120');
 
         $entity = $request->entity_type;
+
+        // Ditolak di awal agar batch tidak mencatat ribuan baris gagal.
+        $entitasPush = ['mahasiswa', 'biodata_mahasiswa', 'riwayat_pendidikan_mahasiswa', 'mata_kuliah', 'kelas', 'ajar_dosen'];
+        if (in_array($entity, $entitasPush, true) && ! config('services.neo_feeder.push_enabled')) {
+            return response()->json(['status' => 'error', 'message' => NeoFeederService::PESAN_PUSH_NONAKTIF], 400);
+        }
         $userId = $request->user()?->id;
 
         try {

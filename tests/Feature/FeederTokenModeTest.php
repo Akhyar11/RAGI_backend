@@ -51,6 +51,17 @@ class FeederTokenModeTest extends TestCase
         $this->assertNotEmpty($message);
     }
 
+    public function test_token_feeder_tidak_dikirim_ke_klien(): void
+    {
+        \Illuminate\Support\Facades\Cache::put('neo_feeder_token', 'TOKEN-RAHASIA', 3600);
+
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->token())
+            ->getJson('/api/v1/siakad/feeder-sync/token');
+
+        $response->assertStatus(200)->assertJsonPath('data.connected', true)->assertJsonMissingPath('data.token');
+        $this->assertStringNotContainsString('TOKEN-RAHASIA', $response->getContent());
+    }
+
     public function test_update_kredensial_feeder_membuang_token_cache(): void
     {
         \Illuminate\Support\Facades\Cache::put('neo_feeder_token', 'TOKEN-LAMA', 3600);

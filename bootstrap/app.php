@@ -51,6 +51,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'payment.callback' => \App\Http\Middleware\VerifyPaymentCallbackToken::class,
             'h2h.bank.auth' => \App\Http\Middleware\H2hBankAuthMiddleware::class,
             'turnstile' => \App\Http\Middleware\VerifyTurnstile::class,
+            'permission' => \App\Http\Middleware\EnsurePermission::class,
         ]);
     })
     ->withProviders([

@@ -32,6 +32,7 @@ class SiakadFeederDosenSyncTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['services.neo_feeder.push_enabled' => true]);
 
         $this->prodi = MasterProgramStudi::firstOrCreate([
             'kode_prodi' => 'TI-TEST',
@@ -220,6 +221,7 @@ class SiakadFeederDosenSyncTest extends TestCase
 
     public function test_controller_trigger_sync_validates_entity_types()
     {
+        config(['services.neo_feeder.push_enabled' => false]);
         $admin = User::factory()->create();
         Passport::actingAs($admin);
 
@@ -243,7 +245,7 @@ class SiakadFeederDosenSyncTest extends TestCase
         $responseAjar = $this->postJson('/api/v1/siakad/feeder-sync/trigger', [
             'entity_type' => 'ajar_dosen',
         ]);
-        $responseAjar->assertStatus(200);
+        $responseAjar->assertStatus(400); // push dinonaktifkan secara bawaan
 
         $responsePull = $this->postJson('/api/v1/siakad/feeder-sync/trigger', [
             'entity_type' => 'pull_dosen',

@@ -9,6 +9,8 @@ use App\Models\SystemSetting;
 
 class NeoFeederService
 {
+    public const PESAN_PUSH_NONAKTIF = 'Kirim data ke Neo Feeder sedang dinonaktifkan.';
+
     /**
      * Dapatkan konfigurasi Feeder dari SystemSetting (IAM → Pengaturan Sistem).
      * Sumber kebenaran tunggal adalah database; tidak ada fallback .env
@@ -83,7 +85,7 @@ class NeoFeederService
             $config = $this->getConfig();
 
             if (empty($config['url']) || empty($config['username'])) {
-                throw new \RuntimeException("Konfigurasi Neo Feeder belum disetting (URL atau Username kosong). Silakan atur di IAM → Pengaturan Sistem.");
+                throw new FeederException("Konfigurasi Neo Feeder belum disetting (URL atau Username kosong). Silakan atur di IAM → Pengaturan Sistem.");
             }
 
             try {
@@ -94,7 +96,7 @@ class NeoFeederService
                 ]);
 
                 if (!$response->successful()) {
-                    throw new \RuntimeException("Server Neo Feeder mengembalikan HTTP status {$response->status()}.");
+                    throw new FeederException("Server Neo Feeder mengembalikan HTTP status {$response->status()}.");
                 }
 
                 $result = $response->json();
@@ -104,13 +106,13 @@ class NeoFeederService
                 }
 
                 $errorDesc = $result['error_desc'] ?? 'Respon tidak valid dari Neo Feeder.';
-                throw new \RuntimeException("Autentikasi Neo Feeder gagal: {$errorDesc}");
+                throw new FeederException("Autentikasi Neo Feeder gagal: {$errorDesc}");
 
             } catch (\Exception $e) {
                 Cache::forget('neo_feeder_token');
                 $friendlyError = $this->describeTokenError($e, $config);
                 Log::error('Neo Feeder Connection Failed: ' . $e->getMessage());
-                throw new \RuntimeException($friendlyError, 0, $e);
+                throw new FeederException($friendlyError, 0, $e);
             }
         });
     }
@@ -122,6 +124,10 @@ class NeoFeederService
      */
     public function request($act, $params = [])
     {
+        if (preg_match('/^(Insert|Update|Delete)/i', (string) $act) && ! config('services.neo_feeder.push_enabled')) {
+            throw new FeederException(self::PESAN_PUSH_NONAKTIF);
+        }
+
         $token = $this->getToken();
         $config = $this->getConfig();
 
@@ -134,7 +140,7 @@ class NeoFeederService
             $response = Http::timeout(120)->post($config['url'], $payload);
 
             if (!$response->successful()) {
-                throw new \RuntimeException("WS Neo Feeder mengembalikan HTTP {$response->status()} pada aksi {$act}.");
+                throw new FeederException("WS Neo Feeder mengembalikan HTTP {$response->status()} pada aksi {$act}.");
             }
 
             $result = $response->json();
@@ -151,11 +157,15 @@ class NeoFeederService
                 return $result;
             }
 
-            throw new \RuntimeException("Respon tidak valid dari Neo Feeder pada aksi {$act}.");
+            throw new FeederException("Respon tidak valid dari Neo Feeder pada aksi {$act}.");
 
-        } catch (\Exception $e) {
+        } catch (FeederException $e) {
             Log::error("Neo Feeder Request Failed ({$act}): " . $e->getMessage());
-            throw new \RuntimeException("Permintaan ke Neo Feeder gagal ({$act}): " . $e->getMessage(), 0, $e);
+            throw $e;
+        } catch (\Exception $e) {
+            // Pesan HTTP client memuat host/URL internal: cukup masuk log.
+            Log::error("Neo Feeder Request Failed ({$act}): " . $e->getMessage());
+            throw new FeederException("Permintaan ke Neo Feeder gagal ({$act}). Periksa koneksi ke server Feeder.", 0, $e);
         }
     }
 }
