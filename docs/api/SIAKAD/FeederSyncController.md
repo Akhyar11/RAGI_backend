@@ -467,7 +467,7 @@ Headers: `Authorization: Bearer {token}`, `Accept: application/json`. Izin `siak
 | POST | `/api/v1/siakad/feeder-sync/peserta/sync` | Antrekan pengiriman | Bearer, `siakad.feeder.manage` |
 | GET | `/api/v1/siakad/feeder-sync/progress/{progressId}` | Progres dan hasil | Bearer, `siakad.feeder.manage` |
 
-Query pratinjau: `semester` (5 digit, bawaan semester aktif), `search` (maks 100), `program_studi_id`, `alasan` (`baru|berubah|gagal`), `kesiapan` (`siap|tertahan`), `page`, `per_page` (bawaan 15, maks 50), `sort_order` (`asc` bawaan).
+Query pratinjau: `semester` (5 digit, bawaan semester aktif), `search` (maks 100), `program_studi_id`, `alasan` (`baru|berubah|gagal`), `kesiapan` (`siap|tertahan`), `peserta_dari/sampai` (angka, jumlah peserta), `sync_dari/sampai` (`Y-m-d`), `page`, `per_page` (bawaan 15, maks 50), `sort_order` (`asc` bawaan).
 
 `200` pratinjau (`id` = `{mata_kuliah_id}-{rombel_id}`; rombel `0` bila tidak bisa ditentukan):
 

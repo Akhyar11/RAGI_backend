@@ -78,6 +78,9 @@ class FeederPesertaSyncTest extends TestCase
 
         $this->getJson(self::URL.'/perlu-sync')->assertOk()->assertJsonPath('data.0.id', $this->kunci)->assertJsonPath('data.0.jumlah_kirim', 1)
             ->assertJsonPath('data.0.halangan', null)->assertJsonMissingPath('data.0.kirim');
+        $this->getJson(self::URL.'/perlu-sync?peserta_dari=2')->assertJsonPath('meta.total', 0);
+        $this->getJson(self::URL.'/perlu-sync?peserta_sampai=1')->assertJsonPath('meta.total', 1);
+        $this->getJson(self::URL.'/perlu-sync?sync_dari=2026-01-01')->assertJsonPath('meta.total', 0);
         $this->assertSame(1, $this->sync()['result']['created']);
 
         Http::assertSent(fn ($r) => $r['act'] === 'InsertPesertaKelasKuliah' && $r['record']['id_kelas_kuliah'] === 'kk-1' && $r['record']['id_registrasi_mahasiswa'] === 'reg-1');

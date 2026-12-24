@@ -178,6 +178,8 @@ class FeederSyncController extends Controller
             'program_studi_id' => 'nullable|integer',
             'alasan' => 'nullable|in:baru,berubah,gagal',
             'kesiapan' => 'nullable|in:siap,tertahan',
+            'peserta_dari' => 'nullable|integer|min:0', 'peserta_sampai' => 'nullable|integer|min:0',
+            'sync_dari' => 'nullable|date_format:Y-m-d', 'sync_sampai' => 'nullable|date_format:Y-m-d',
         ]);
         $semester = (string) ($filter['semester'] ?? $service->semesterAktif());
         $page = $service->perluSync($semester, max($request->integer('page', 1), 1), $this->perPage($request), $this->sortOrder($request, 'asc'), $filter);

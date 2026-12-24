@@ -63,6 +63,10 @@ class FeederPesertaSyncService implements QueuedPddiktiSyncService
             ->when($filter['program_studi_id'] ?? null, fn (Collection $c, $v) => $c->where('program_studi_id', (int) $v))
             ->when($filter['alasan'] ?? null, fn (Collection $c, $v) => $c->where('alasan', $v))
             ->when($filter['kesiapan'] ?? null, fn (Collection $c, $v) => $c->filter(fn (array $i) => ($i['halangan'] === null) === ($v === 'siap')))
+            ->when(isset($filter['peserta_dari']), fn (Collection $c) => $c->where('jumlah_peserta', '>=', (int) $filter['peserta_dari']))
+            ->when(isset($filter['peserta_sampai']), fn (Collection $c) => $c->where('jumlah_peserta', '<=', (int) $filter['peserta_sampai']))
+            ->when($filter['sync_dari'] ?? null, fn (Collection $c, $v) => $c->filter(fn (array $i) => $i['last_synced_at'] !== null && substr($i['last_synced_at'], 0, 10) >= $v))
+            ->when($filter['sync_sampai'] ?? null, fn (Collection $c, $v) => $c->filter(fn (array $i) => $i['last_synced_at'] !== null && substr($i['last_synced_at'], 0, 10) <= $v))
             ->sortBy('nama_kelas', SORT_NATURAL | SORT_FLAG_CASE, $sort === 'desc')
             ->values();
 
