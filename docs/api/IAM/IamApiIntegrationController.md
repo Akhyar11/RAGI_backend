@@ -1273,6 +1273,20 @@ Galat:
 `422` `{"status":"error","message":"Prasyarat belum terpenuhi: Dosen ber-ID Feeder.","errors":{"prasyarat":["Dosen ber-ID Feeder"]}}`
 `502` `{"status":"error","message":"Koneksi Neo Feeder gagal. Periksa konfigurasi dan hak akses GetListPenugasanDosen."}`
 
+### Prasyarat `siakad_push_peserta_kelas`
+
+| Prasyarat | Sifat |
+|---|---|
+| `siakad_krs` (KRS disetujui/dikunci pada semester) | Wajib |
+| `siakad_kelas` (kelas semester ber-ID Feeder) | Wajib |
+| `neo_feeder_push` (`NEO_FEEDER_PUSH_PESERTA_ENABLED`) | Wajib |
+
+Uji Koneksi membaca `GetPesertaKelasKuliah` (tidak menulis); `502` bila Feeder menolak atau tidak terjangkau. Sync dari Pengaturan API ditolak `400`:
+
+```json
+{"status":"error","message":"Kirim peserta kelas hanya lewat menu SYNC PDDIKTI > Sync Peserta Kelas, dengan memilih kelas."}
+```
+
 ### Prasyarat `siakad_push_kelas_kuliah`
 
 | Prasyarat | Sifat |

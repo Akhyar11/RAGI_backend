@@ -5,6 +5,8 @@ namespace App\Http\Controllers\API\Siakad;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Siakad\SyncKelasKuliahRequest;
 use App\Services\Siakad\FeederKelasSyncService;
+use App\Services\Siakad\FeederPesertaSyncService;
+use App\Http\Requests\Siakad\SyncPesertaKelasRequest;
 use Illuminate\Http\Request;
 use App\Models\Siakad\Dosen;
 use Illuminate\Support\Facades\Log;
@@ -134,11 +136,11 @@ class FeederSyncController extends Controller
         return $this->antrekan($request, $service, 'siakad_dosen', ['dosen_ids' => array_map('intval', $request->validated('dosen_ids'))]);
     }
 
-    public function progres(Request $request, string $progressId, FeederDosenSyncService $dosen, FeederPenugasanSyncService $penugasan, FeederKelasSyncService $kelas)
+    public function progres(Request $request, string $progressId, FeederDosenSyncService $dosen, FeederPenugasanSyncService $penugasan, FeederKelasSyncService $kelas, FeederPesertaSyncService $peserta)
     {
         $this->pastikanBolehKelolaFeeder($request);
         $progres = \Illuminate\Support\Str::isUuid($progressId)
-            ? (Cache::get($dosen->progressPrefix().$progressId) ?? Cache::get($penugasan->progressPrefix().$progressId) ?? Cache::get($kelas->progressPrefix().$progressId))
+            ? (Cache::get($dosen->progressPrefix().$progressId) ?? Cache::get($penugasan->progressPrefix().$progressId) ?? Cache::get($kelas->progressPrefix().$progressId) ?? Cache::get($peserta->progressPrefix().$progressId))
             : null;
 
         if (! is_array($progres)) {
@@ -165,6 +167,51 @@ class FeederSyncController extends Controller
         $tahun = (int) ($request->validate(['tahun' => 'nullable|integer|digits:4'])['tahun'] ?? $service->tahunAktif());
 
         return response()->json(['status' => 'success', 'message' => 'Prasyarat sinkronisasi berhasil diambil.', 'data' => $service->prasyarat($tahun)]);
+    }
+
+    public function pesertaPerluSync(Request $request, FeederPesertaSyncService $service)
+    {
+        $this->pastikanBolehKelolaFeeder($request);
+        $filter = $request->validate([
+            'semester' => 'nullable|digits:5',
+            'search' => 'nullable|string|max:100',
+            'program_studi_id' => 'nullable|integer',
+            'alasan' => 'nullable|in:baru,berubah,gagal',
+            'kesiapan' => 'nullable|in:siap,tertahan',
+        ]);
+        $semester = (string) ($filter['semester'] ?? $service->semesterAktif());
+        $page = $service->perluSync($semester, max($request->integer('page', 1), 1), $this->perPage($request), $this->sortOrder($request, 'asc'), $filter);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Daftar peserta kelas perlu sync berhasil diambil.',
+            'data' => $page->items(),
+            'meta' => $this->meta($page) + ['semester' => $semester, 'semester_list' => $service->daftarSemester()],
+        ]);
+    }
+
+    public function pesertaPrasyarat(Request $request, FeederPesertaSyncService $service)
+    {
+        $this->pastikanBolehKelolaFeeder($request);
+        $semester = (string) ($request->validate(['semester' => 'nullable|digits:5'])['semester'] ?? $service->semesterAktif());
+
+        return response()->json(['status' => 'success', 'message' => 'Prasyarat sinkronisasi berhasil diambil.', 'data' => $service->prasyarat($semester)]);
+    }
+
+    public function syncPeserta(SyncPesertaKelasRequest $request, FeederPesertaSyncService $service)
+    {
+        $semester = (string) $request->validated('semester');
+        $kurang = collect($service->prasyarat($semester))->where('required', true)->where('ready', false)->pluck('name')->values()->all();
+        // Standar sync (audit 03, butir 4): data wajib belum ada ditolak 422 dengan `errors.prasyarat`.
+        if ($kurang !== []) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Prasyarat belum terpenuhi: '.implode(', ', $kurang).'.',
+                'errors' => ['prasyarat' => $kurang],
+            ], 422);
+        }
+
+        return $this->antrekan($request, $service, 'siakad_push_peserta_kelas', ['semester' => $semester, 'ids' => array_values($request->validated('ids'))]);
     }
 
     public function kelasPerluSync(Request $request, FeederKelasSyncService $service)
@@ -233,7 +280,7 @@ class FeederSyncController extends Controller
         abort_unless($request->user()?->hasPermission('siakad.feeder.manage'), 403, 'Anda tidak memiliki izin sinkronisasi Feeder.');
     }
 
-    private function antrekan(Request $request, FeederDosenSyncService|FeederPenugasanSyncService|FeederKelasSyncService $service, string $key, array $opsi)
+    private function antrekan(Request $request, FeederDosenSyncService|FeederPenugasanSyncService|FeederKelasSyncService|FeederPesertaSyncService $service, string $key, array $opsi)
     {
         $integrasi = IamApiIntegration::where('key', $key)->first();
         if ($integrasi === null) {

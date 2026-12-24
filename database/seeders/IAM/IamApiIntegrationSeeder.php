@@ -291,6 +291,38 @@ class IamApiIntegrationSeeder extends Seeder
                 'is_active' => true,
             ],
             [
+                'key' => 'siakad_push_peserta_kelas',
+                'name' => 'Kirim Peserta Kelas SIAKAD ke Neo Feeder',
+                'module' => 'siakad',
+                'http_method' => 'GET',
+                'description' => 'Mengirim peserta kelas dari KRS yang disetujui ke Neo Feeder (menulis ke PDDikti). Kelas harus sudah ber-ID Feeder; saklar kirim di server harus aktif.',
+                'source_type' => 'pddikti',
+                'supported_sources' => ['pddikti'],
+                'source_schemas' => [
+                    'pddikti' => [
+                        'source' => 'Neo Feeder PDDikti',
+                        'action' => 'GetPesertaKelasKuliah',
+                        'connection_managed' => true,
+                        'target_entity' => 'peserta_kelas_push',
+                        'fields' => [
+                            'id_kelas_kuliah' => 'Dari siakad_feeder_kelas.id_feeder.',
+                            'id_registrasi_mahasiswa' => 'Dari siakad_mahasiswa_registrasi.id_registrasi_feeder pada prodi kelas.',
+                        ],
+                    ],
+                ],
+                'expected_schema' => [
+                    'type' => 'object',
+                    'description' => 'Respons GetPesertaKelasKuliah.',
+                    'properties' => [
+                        'data' => ['type' => 'array', 'items' => ['type' => 'object']],
+                        'error_code' => ['type' => 'integer'],
+                        'error_desc' => ['type' => ['string', 'null']],
+                    ],
+                ],
+                'auth_type' => 'bearer',
+                'is_active' => true,
+            ],
+            [
                 'key' => 'siakad_tahun_akademik',
                 'name' => 'Sinkronisasi Semester Neo Feeder SIAKAD',
                 'module' => 'siakad',

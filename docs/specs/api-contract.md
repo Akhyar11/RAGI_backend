@@ -307,3 +307,6 @@ Sumber: Distribusi Mengajar (mata kuliah x rombel); dosen dari RPS tahun ajaran 
 
 ### Sumber Pembukaan Kelas (SIAKAD)
 `GET perkuliahan/kelas-sumber?tahun_akademik_id&program_studi_id` -> mata kuliah, rombel, dosen dari Distribusi Mengajar; `rps` bila ada RPS disetujui tahun ajaran sama. `rombel_ids` kini wajib pada `POST/PUT perkuliahan/kelas`; dosen ditentukan server dari RPS lalu distribusi.
+
+### Sync Peserta Kelas (SIAKAD -> Feeder)
+`GET feeder-sync/peserta/perlu-sync`, `GET feeder-sync/peserta/prerequisites`, `POST feeder-sync/peserta/sync` `{semester, ids: string[1..50]}` -> 202 `progress_id`. Sumber KRS disetujui/dikunci; kelas harus ber-ID Feeder. Seperti semua sync Feeder, data wajib yang belum ada ditolak 422 `errors.prasyarat` (standar sync proyek, bukan 400). Cari (`GetPesertaKelasKuliah`) lalu `InsertPesertaKelasKuliah`; tidak menghapus. Saklar `NEO_FEEDER_PUSH_PESERTA_ENABLED`. Kolom baru `siakad_feeder_kelas.peserta_feeder`, `peserta_synced_at`.

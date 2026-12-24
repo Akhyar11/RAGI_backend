@@ -447,7 +447,7 @@ class FeederKelasSyncService implements QueuedPddiktiSyncService
             throw new FeederException("Feeder menolak {$action} (kode {$kode}). Periksa data kelas; rinciannya ada di log server.");
         }
 
-        return $res['data'] ?? [];
+        return $res['data'] ?? null;
     }
 
     private function cariPengajar(string $idKelas, string $idRegistrasi): ?string
@@ -456,7 +456,7 @@ class FeederKelasSyncService implements QueuedPddiktiSyncService
             throw new FeederException('ID kelas Feeder tidak valid.');
         }
         $rows = $this->panggil('GetDosenPengajarKelasKuliah', ['filter' => "id_kelas_kuliah = '{$idKelas}'", 'limit' => 100, 'offset' => 0]);
-        if (! is_array($rows) || count($rows) >= 100) {
+        if (! is_array($rows) || ! array_is_list($rows) || count($rows) >= 100) {
             throw new FeederException('Respons daftar pengajar Feeder tidak dapat diverifikasi.');
         }
         // Baris rusak tidak boleh dianggap "belum ada", karena berujung pengajar ganda.
@@ -482,7 +482,7 @@ class FeederKelasSyncService implements QueuedPddiktiSyncService
             'limit' => self::PER_BATCH,
             'offset' => 0,
         ]);
-        if (! is_array($rows) || count($rows) >= self::PER_BATCH) {
+        if (! is_array($rows) || ! array_is_list($rows) || count($rows) >= self::PER_BATCH) {
             throw new FeederException('Respons daftar kelas Feeder tidak dapat diverifikasi.');
         }
         foreach ($rows as $r) {

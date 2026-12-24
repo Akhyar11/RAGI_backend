@@ -344,6 +344,7 @@ class IamApiIntegrationController extends Controller
                 'nilai' => app(NilaiHistorisIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
                 'tahun_akademik' => app(TahunAkademikIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
                 'penugasan_dosen' => app(\App\Services\Siakad\FeederPenugasanSyncService::class)->testPddiktiConnection($action ?? ''),
+                'peserta_kelas_push' => app(\App\Services\Siakad\FeederPesertaSyncService::class)->testPddiktiConnection($action ?? ''),
                 'kelas_kuliah_push' => app(\App\Services\Siakad\FeederKelasSyncService::class)->testPddiktiConnection($action ?? ''),
                 default => app(MataKuliahIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
             };
@@ -539,6 +540,13 @@ class IamApiIntegrationController extends Controller
             ], 400);
         }
 
+        if ($integration->key === 'siakad_push_peserta_kelas') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Kirim peserta kelas hanya lewat menu SYNC PDDIKTI > Sync Peserta Kelas, dengan memilih kelas.',
+            ], 400);
+        }
+
         if ($integration->key === 'siakad_penugasan_dosen' && $integration->source_type === 'pddikti') {
             $service = app(\App\Services\Siakad\FeederPenugasanSyncService::class);
             $kurang = collect($service->prasyarat($service->tahunAktif()))->where('ready', false)->pluck('name')->all();
@@ -712,6 +720,9 @@ class IamApiIntegrationController extends Controller
             $daftar = $service->prasyarat($service->tahunAktif());
         } elseif ($integration->key === 'siakad_push_kelas_kuliah') {
             $service = app(\App\Services\Siakad\FeederKelasSyncService::class);
+            $daftar = $service->prasyarat($service->semesterAktif());
+        } elseif ($integration->key === 'siakad_push_peserta_kelas') {
+            $service = app(\App\Services\Siakad\FeederPesertaSyncService::class);
             $daftar = $service->prasyarat($service->semesterAktif());
         } else {
             return $prerequisites->check($integration);
