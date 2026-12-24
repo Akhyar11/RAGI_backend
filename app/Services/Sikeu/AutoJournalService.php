@@ -33,12 +33,22 @@ class AutoJournalService
             $akunPiutang = self::akunPiutang();
             $akunBebanPg = $feeAmount > 0 ? self::akunBebanPaymentGateway() : null;
 
+            $tagihan->loadMissing(['mahasiswa', 'calonMahasiswa']);
+            if ($tagihan->mahasiswa && filled($tagihan->mahasiswa->nama_lengkap)) {
+                $identitas = "{$tagihan->mahasiswa->nama_lengkap} (NIM: {$tagihan->mahasiswa->nim})";
+            } elseif ($tagihan->calonMahasiswa && filled($tagihan->calonMahasiswa->nama_lengkap)) {
+                $noReg = $tagihan->calonMahasiswa->no_pendaftaran;
+                $identitas = $noReg ? "{$tagihan->calonMahasiswa->nama_lengkap} ({$noReg})" : $tagihan->calonMahasiswa->nama_lengkap;
+            } else {
+                $identitas = "Mhs ID: {$tagihan->mahasiswa_id}";
+            }
+
             $jurnal = JurnalUmum::create([
                 'nomor_jurnal' => $nomorJurnal,
                 'tanggal_jurnal' => date('Y-m-d'),
                 'jenis_sumber' => 'pembayaran_mahasiswa',
                 'referensi_id' => $tagihan->id,
-                'keterangan' => "Pelunasan Tagihan {$tagihan->nomor_tagihan} - Mhs ID: {$tagihan->mahasiswa_id}",
+                'keterangan' => "Pelunasan Tagihan {$tagihan->nomor_tagihan} - {$identitas}",
                 'status_posting' => 'posted',
                 'total_debet' => $nominalBayar,
                 'total_kredit' => $nominalBayar,

@@ -84,9 +84,33 @@ class AkuntansiController extends Controller
 
         if ($request->filled('search')) {
             $search = $request->search;
-            $query->where(function ($q) use ($search) {
+            $matchingTagihanIds = \App\Models\Sikeu\TagihanMahasiswa::whereHas('mahasiswa', function ($mq) use ($search) {
+                $mq->where('nama_lengkap', 'like', "%{$search}%")
+                    ->orWhere('nim', 'like', "%{$search}%");
+            })->orWhereHas('calonMahasiswa', function ($cq) use ($search) {
+                $cq->where('nama_lengkap', 'like', "%{$search}%")
+                    ->orWhere('no_pendaftaran', 'like', "%{$search}%");
+            })->pluck('id');
+
+            $matchingPembayaranIds = $matchingTagihanIds->isNotEmpty()
+                ? \App\Models\Sikeu\Pembayaran::whereIn('tagihan_id', $matchingTagihanIds)->pluck('id')
+                : collect();
+
+            $query->where(function ($q) use ($search, $matchingTagihanIds, $matchingPembayaranIds) {
                 $q->where('nomor_jurnal', 'like', "%{$search}%")
                     ->orWhere('keterangan', 'like', "%{$search}%");
+                if ($matchingTagihanIds->isNotEmpty()) {
+                    $q->orWhere(function ($sub) use ($matchingTagihanIds) {
+                        $sub->where('jenis_sumber', JurnalUmum::SUMBER_PEMBAYARAN_MAHASISWA)
+                            ->whereIn('referensi_id', $matchingTagihanIds);
+                    });
+                }
+                if ($matchingPembayaranIds->isNotEmpty()) {
+                    $q->orWhere(function ($sub) use ($matchingPembayaranIds) {
+                        $sub->where('jenis_sumber', JurnalUmum::SUMBER_PEMBAYARAN_MAHASISWA)
+                            ->whereIn('referensi_id', $matchingPembayaranIds);
+                    });
+                }
             });
         }
 
