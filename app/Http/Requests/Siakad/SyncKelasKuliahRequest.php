@@ -17,6 +17,7 @@ class SyncKelasKuliahRequest extends FormRequest
             'semester' => 'required|digits:5',
             'ids' => 'required|array|min:1|max:50',
             'ids.*' => 'integer|distinct',
+            'mode' => 'sometimes|in:kirim,tarik',
         ];
     }
 }

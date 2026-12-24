@@ -20,6 +20,7 @@ Kelas, KRS, nilai, transkrip, pertemuan & absensi. Validasi `program_studi_id` m
 |---|---|---|---|
 | GET | `/api/v1/siakad/perkuliahan/ref/ruangan` | Referensi ruangan (SINAPRA) | ✅ |
 | GET | `/api/v1/siakad/perkuliahan/kelas` | Daftar kelas | ✅ |
+| GET | `/api/v1/siakad/perkuliahan/kelas-sumber` | Sumber pembukaan kelas (distribusi & RPS) | ✅ |
 | POST | `/api/v1/siakad/perkuliahan/kelas` | Tambah kelas | ✅ |
 | PUT | `/api/v1/siakad/perkuliahan/kelas/{id}` | Perbarui kelas | ✅ |
 | DELETE | `/api/v1/siakad/perkuliahan/kelas/{id}` | Hapus kelas | ✅ |
@@ -98,6 +99,31 @@ Kelas, KRS, nilai, transkrip, pertemuan & absensi. Validasi `program_studi_id` m
 
 ---
 
+## [GET] /api/v1/siakad/perkuliahan/kelas-sumber
+
+Isi form buka kelas: mata kuliah dan rombel dari Distribusi Mengajar, dosen dari RPS atau distribusi. Izin `siakad.kelas.manage`.
+
+**Headers:** `Authorization: Bearer {token}`, `Accept: application/json`
+
+| Parameter | Type | Required | Deskripsi |
+|---|---|---|---|
+| `tahun_akademik_id` | integer | ✅ | Semester kelas |
+| `program_studi_id` | integer | ✅ | Prodi utama |
+| `gabungan_program_studi_ids[]` | integer | ❌ | Prodi peserta kelas gabungan, maks 20 |
+
+**200 OK**
+```json
+{ "status": "success", "message": "Sumber pembukaan kelas berhasil dimuat",
+  "data": [ { "mata_kuliah_id": 708, "kode_mk": "TI101", "nama": "Basis Data", "total_sks": 3, "rps": null,
+    "rombel": [ { "id": 212, "nama": "25A", "prodi": null,
+      "dosen": [ { "id": 1, "nama_lengkap": "Nama Dosen", "nidn": "001", "sks": 3 } ] } ] } ] }
+```
+`rps` berisi `{kode, tahun_ajaran, dosen[]}` hanya bila ada RPS berstatus `disetujui` pada tahun ajaran semester tersebut. `rombel[].prodi` terisi untuk rombel prodi lain. `dosen[].sks` bisa `null`.
+
+**401** `{ "status": "error", "message": "Unauthenticated." }`
+**403** `{ "status": "error", "message": "This action is unauthorized." }`
+**422** `{ "status": "error", "message": "The tahun akademik id field is required.", "errors": { "tahun_akademik_id": ["The tahun akademik id field is required."] } }`
+
 ## [POST] /api/v1/siakad/perkuliahan/kelas
 
 ### Request Body
@@ -108,15 +134,26 @@ Kelas, KRS, nilai, transkrip, pertemuan & absensi. Validasi `program_studi_id` m
     "program_studi_id": 7,
     "tahun_akademik_id": 1,
     "dosen_id": 3,
-    "nama_kelas": "TI-1A",
+    "kode_kelas": "IF101-25A",
+    "nama_kelas": "Dasar Pemrograman 25A",
     "kapasitas": 40,
+    "kuota_krs": 40,
+    "hari": "senin",
+    "jam_mulai": "08:00",
+    "jam_selesai": "10:30",
     "tipe_sesi": "gabungan | teori | praktik",
     "parent_kelas_id": "integer, nullable, exists:siakad_jadwal_kelas,id — wajib untuk tipe praktik (1 level, satu periode dengan induk; MK boleh beda)",
-    "rombel_ids": "array, nullable — ID siakad_master_kelas peserta (cth. 24A/24B); praktik cukup 1 rombel, teori gabungan bisa banyak"
+    "rombel_ids": "array, wajib, min 1 — ID siakad_master_kelas peserta (cth. 24A/24B); harus ada di Distribusi Mengajar; praktik cukup 1 rombel, teori gabungan bisa banyak"
 }
 ```
 
 > **Aturan induk-anak (teori digabung, praktik per rombel):** kelas `teori` sebagai induk gabungan (1 dosen, 1 ruang besar, rombel 24A+24B); kelas `praktik` sebagai anak per rombel (ruang lab, dosen, jam beda, `parent_kelas_id` ke induk). Teori dan praktik masing-masing MK sendiri (boleh beda `mata_kuliah_id`), syarat hanya satu periode; nilai & absensi mengikuti model OBE per kelas masing-masing (waktu bisa berbeda). KRS: bila teori+praktik satu MK yang sama, diizinkan maksimal 1 induk + 1 anak per semester; dua praktik saudara dari induk yang sama ditolak.
+
+**Rombel dan dosen:** `rombel_ids` wajib (min 1) pada `POST` dan `PUT`; pada `POST` semua rombel, dan pada `PUT` rombel yang baru ditambahkan, harus ada di Distribusi Mengajar mata kuliah dan semester itu. `dosen_id` dan `team_teaching_dosen_ids` ditimpa server dengan dosen RPS (tahun ajaran sama, disetujui; pengembang = pengampu utama) atau, bila tidak ada, dosen distribusi rombel tersebut.
+
+**422 rombel di luar distribusi:** `{ "status": "error", "message": "Rombel tidak ada pada Distribusi Mata Kuliah semester ini.", "errors": { "rombel_ids": ["Rombel tidak ada pada Distribusi Mata Kuliah semester ini."] } }`
+
+**Validasi:** `kode_kelas` (maks 20) unik per `mata_kuliah_id` + `tahun_akademik_id`, termasuk kelas yang sudah dihapus. `jam_selesai` harus setelah `jam_mulai`; aturan jam ini juga berlaku di `PUT /kelas/{id}`.
 
 ### Response Sukses
 

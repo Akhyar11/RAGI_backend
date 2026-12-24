@@ -101,7 +101,7 @@ class Kelas extends Model
             'siakad_kelas_rombel',
             'kelas_id',
             'master_kelas_id'
-        );
+        )->withPivot('id_feeder');
     }
 
     public function dosenPengampu()

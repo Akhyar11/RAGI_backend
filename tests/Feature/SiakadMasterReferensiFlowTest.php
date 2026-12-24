@@ -424,7 +424,17 @@ class SiakadMasterReferensiFlowTest extends TestCase
 
         $hari = $this->masterKode('hari_kuliah');
 
+        $rombel = \App\Models\Siakad\MasterKelas::create(['program_studi_id' => $prodiId, 'nama_kelas' => '25A', 'tahun_angkatan' => 2025]);
+        \App\Models\Siakad\DistribusiMengajar::create([
+            'program_studi_id' => $prodiId,
+            'tahun_akademik_id' => $ta->json('data.id'),
+            'mata_kuliah_id' => $mk->json('data.id'),
+            'kelas_ids' => [$rombel->id],
+            'is_active' => true,
+        ]);
+
         $response = $this->postJson('/api/v1/siakad/perkuliahan/kelas', [
+            'rombel_ids' => [$rombel->id],
             'mata_kuliah_id' => $mk->json('data.id'),
             'tahun_akademik_id' => $ta->json('data.id'),
             'program_studi_id' => $prodiId,
@@ -442,6 +452,34 @@ class SiakadMasterReferensiFlowTest extends TestCase
             'kode_kelas' => 'IF2101-A',
             'hari' => $hari,
         ]);
+
+        // Kode kelas dobel dan jam terbalik ditolak sebagai 422, bukan galat server.
+        $isi = [
+            'rombel_ids' => [$rombel->id],
+            'mata_kuliah_id' => $mk->json('data.id'),
+            'tahun_akademik_id' => $ta->json('data.id'),
+            'program_studi_id' => $prodiId,
+            'kode_kelas' => 'IF2101-A',
+            'nama_kelas' => 'Pemrograman Web Lanjut A',
+            'kapasitas' => 40,
+            'kuota_krs' => 40,
+            'hari' => $hari,
+            'jam_mulai' => '10:30',
+            'jam_selesai' => '08:00',
+        ];
+        $this->postJson('/api/v1/siakad/perkuliahan/kelas', $isi)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['kode_kelas', 'jam_selesai']);
+
+        // Ubah kelas: rombel di luar distribusi ditolak.
+        $asing = \App\Models\Siakad\MasterKelas::create(['program_studi_id' => $prodiId, 'nama_kelas' => '25Z', 'tahun_angkatan' => 2025]);
+        $this->putJson('/api/v1/siakad/perkuliahan/kelas/'.$response->json('data.id'), ['jam_mulai' => '08:00', 'jam_selesai' => '10:30', 'rombel_ids' => [$rombel->id, $asing->id]] + $isi)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['rombel_ids']);
+
+        // Kelas paralel untuk mata kuliah dan semester yang sama tetap boleh.
+        $this->postJson('/api/v1/siakad/perkuliahan/kelas', ['kode_kelas' => 'IF2101-B', 'jam_mulai' => '08:00', 'jam_selesai' => '10:30'] + $isi)
+            ->assertStatus(201);
     }
 
     public function test_get_prodi_dapat_diakses_tanpa_siakad_master_manage_dan_mendukung_scoping_obe()

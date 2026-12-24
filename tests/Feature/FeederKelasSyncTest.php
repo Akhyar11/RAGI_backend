@@ -71,6 +71,76 @@ class FeederKelasSyncTest extends TestCase
         Http::assertSent(fn ($r) => $r['act'] === 'UpdateKelasKuliah' && $r['key']['id_kelas_kuliah'] === 'kk-1');
     }
 
+    public function test_tarik_id_hanya_membaca_dan_jalan_saat_kirim_mati(): void
+    {
+        config(['services.neo_feeder.push_kelas_enabled' => false, 'services.neo_feeder.push_enabled' => false]);
+        $prodi = DB::table('siakad_program_studi')->where('id', $this->kelas->program_studi_id)->value('id_feeder');
+        Http::fake(fn () => Http::response(['error_code' => 0, 'data' => [['id_kelas_kuliah' => 'kk-9', 'id_prodi' => $prodi, 'nama_kelas_kuliah' => '25A']]]));
+
+        $this->assertSame(1, $this->sync(null, 'tarik')['result']['berhasil']);
+
+        $this->assertSame('kk-9', $this->kelas->fresh()->id_feeder);
+        Http::assertNotSent(fn ($r) => str_starts_with((string) ($r['act'] ?? ''), 'Insert') || str_starts_with((string) ($r['act'] ?? ''), 'Update'));
+    }
+
+    public function test_kelas_dua_rombel_menyimpan_id_feeder_per_rombel(): void
+    {
+        $ids = collect(['24A', '24B'])->map(fn ($n) => \App\Models\Siakad\MasterKelas::create(['program_studi_id' => $this->kelas->program_studi_id, 'nama_kelas' => $n, 'tahun_angkatan' => 2024])->id);
+        $this->kelas->rombels()->sync($ids->all());
+        Http::fake(fn ($r) => Http::response(['error_code' => 0, 'data' => $r['act'] === 'InsertKelasKuliah' ? ['id_kelas_kuliah' => 'kk-'.$r['record']['nama_kelas_kuliah']] : []]));
+
+        $this->getJson(self::URL.'/perlu-sync')->assertOk()->assertJsonPath('data.0.nama_feeder', '24A, 24B')->assertJsonPath('data.0.halangan', null);
+        $this->assertSame(1, $this->sync()['result']['berhasil']);
+
+        $this->assertSame(['kk-24A', 'kk-24B'], DB::table('siakad_kelas_rombel')->where('kelas_id', $this->kelas->id)->orderBy('id_feeder')->pluck('id_feeder')->all());
+        $this->assertSame('kk-24A', $this->kelas->fresh()->id_feeder);
+        $this->getJson(self::URL.'/perlu-sync')->assertJsonCount(0, 'data');
+    }
+
+    public function test_tarik_id_kelas_yang_sudah_tertaut_dilewati_bukan_gagal(): void
+    {
+        DB::table('siakad_jadwal_kelas')->where('id', $this->kelas->id)->update(['id_feeder' => 'kk-1']);
+        Http::fake(fn () => Http::response(['error_code' => 0, 'data' => []]));
+
+        $hasil = $this->sync(null, 'tarik')['result'];
+
+        $this->assertSame([0, 1], [$hasil['gagal'], $hasil['skipped']]);
+    }
+
+    public function test_id_lama_diselaraskan_setelah_semua_rombel_tertaut_dan_kirim_sebagian_tercatat(): void
+    {
+        $prodi = DB::table('siakad_program_studi')->where('id', $this->kelas->program_studi_id)->value('id_feeder');
+        $ids = collect(['24A', '24B'])->map(fn ($n) => \App\Models\Siakad\MasterKelas::create(['program_studi_id' => $this->kelas->program_studi_id, 'nama_kelas' => $n, 'tahun_angkatan' => 2024])->id);
+        $this->kelas->rombels()->sync($ids->all());
+        DB::table('siakad_jadwal_kelas')->where('id', $this->kelas->id)->update(['id_feeder' => 'kk-lama']);
+        $tolak = false;
+        Http::fake(function ($r) use ($prodi, &$tolak) {
+            if ($r['act'] === 'GetListKelasKuliah') {
+                return Http::response(['error_code' => 0, 'data' => collect(['24A', '24B'])->map(fn ($n) => ['id_kelas_kuliah' => "kk-{$n}", 'id_prodi' => $prodi, 'nama_kelas_kuliah' => $n])->all()]);
+            }
+
+            return Http::response(['error_code' => $tolak && $r['record']['nama_kelas_kuliah'] === '24B' ? 100 : 0, 'data' => []]);
+        });
+
+        $this->assertSame(1, $this->sync(null, 'tarik')['result']['berhasil']);
+        $this->assertSame('kk-24A', $this->kelas->fresh()->id_feeder);
+
+        $tolak = true;
+        // Kelas diubah setelah ditautkan sehingga masuk daftar kirim lagi.
+        DB::table('siakad_jadwal_kelas')->where('id', $this->kelas->id)->update(['updated_at' => now()->addHour()]);
+        $hasil = $this->sync()['result'];
+
+        $this->assertSame([1, 1], [$hasil['updated'], $hasil['gagal']]);
+    }
+
+    public function test_nama_feeder_diambil_dari_rombel(): void
+    {
+        $rombel = \App\Models\Siakad\MasterKelas::create(['program_studi_id' => $this->kelas->program_studi_id, 'nama_kelas' => '24B', 'tahun_angkatan' => 2024]);
+        $this->kelas->rombels()->sync([$rombel->id]);
+
+        $this->getJson(self::URL.'/perlu-sync')->assertOk()->assertJsonPath('data.0.nama_feeder', '24B');
+    }
+
     public function test_kelas_yang_sudah_ada_ditautkan_tanpa_insert(): void
     {
         Http::fake(fn () => Http::response(['error_code' => 0, 'data' => [['id_kelas_kuliah' => 'kk-lama', 'id_prodi' => 'prodi-1', 'nama_kelas_kuliah' => '25A']]]));
@@ -151,10 +221,10 @@ class FeederKelasSyncTest extends TestCase
     }
 
     /** Kirim, pastikan antre, lalu jalankan job seperti worker. */
-    private function sync(?array $ids = null): array
+    private function sync(?array $ids = null, string $mode = 'kirim'): array
     {
         Queue::fake();
-        $id = $this->postJson(self::URL.'/sync', ['semester' => '20262', 'ids' => $ids ?? [$this->kelas->id]])->assertStatus(202)->json('data.progress_id');
+        $id = $this->postJson(self::URL.'/sync', ['semester' => '20262', 'ids' => $ids ?? [$this->kelas->id], 'mode' => $mode])->assertStatus(202)->json('data.progress_id');
         Queue::assertPushed(\App\Jobs\SyncPddiktiKelasKuliahJob::class, function ($job) {
             $job->handle();
 

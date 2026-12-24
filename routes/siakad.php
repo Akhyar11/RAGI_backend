@@ -168,6 +168,7 @@ Route::prefix('perkuliahan')->group(function () {
     Route::get('/ref/ruangan', [PerkuliahanController::class, 'getRefRuanganSinapra']);
     Route::get('/kelas', [PerkuliahanController::class, 'listKelas']);
     Route::post('/kelas', [PerkuliahanController::class, 'storeKelas']);
+    Route::get('/kelas-sumber', [PerkuliahanController::class, 'sumberKelas']);
     Route::get('/kelas-gabungan', [KelasGabunganController::class, 'index']);
     Route::post('/kelas-gabungan', [KelasGabunganController::class, 'store']);
     Route::get('/kelas-gabungan/{id}', [KelasGabunganController::class, 'show']);

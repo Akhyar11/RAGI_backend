@@ -415,7 +415,28 @@ Body kirim: `{"semester":"20262","ids":[5030]}` (1-50 id). `202`:
 
 Hasil di `progress/{progressId}`: `fetched` (kelas diproses), `created` (ditambahkan di Feeder), `updated` (diperbarui atau ditautkan), `skipped`, `alasan_skip`, `gagal`, `rincian`.
 
-**Pemetaan:** `id_prodi`, `id_semester`, `id_matkul`, `nama_kelas_kuliah` (kata terakhir nama kelas, maks 5 karakter), `kapasitas`. Kelas tanpa ID Feeder dicari dulu lewat `GetListKelasKuliah` (semester + mata kuliah, `limit` 500); bila ada yang sama ditautkan lalu dikirimi `UpdateKelasKuliah`, bila tidak `InsertKelasKuliah`. Kelas ber-ID memakai `UpdateKelasKuliah`. Karena itu pengiriman ulang tidak menggandakan kelas. Kelas yang hilang di Feeder atau lokal tidak dihapus.
+**Kelas gabungan:** jadwal dengan beberapa rombel menjadi satu kelas Feeder per rombel; `id_kelas_kuliah` disimpan di `siakad_kelas_rombel.id_feeder` (kolom kelas memakai ID rombel pertama). Rombel prodi lain memakai mata kuliah bernama sama pada distribusi prodinya. `nama_feeder` berisi daftar nama, mis. `24A, 24B`.
+
+`GET feeder-sync/kelas/prerequisites` menerima `mode=kirim|tarik`; `tarik` tanpa prasyarat saklar kirim. Kelas gabungan yang sudah ber-ID tetapi belum terpasang ke rombel ditahan saat `kirim`.
+
+**Tarik ID:** `POST feeder-sync/kelas/sync` menerima `mode` = `kirim` (bawaan) atau `tarik`. `tarik` hanya membaca Feeder (`GetListKelasKuliah`), tidak mensyaratkan saklar kirim, mengisi `id_feeder` bila tepat satu kelas cocok, dan membiarkan yang lain apa adanya.
+
+**Request tarik:** `{"semester":"20262","ids":[5030],"mode":"tarik"}`, respons `202` sama dengan kirim. Log sync tercatat sebagai `pull`.
+
+| Kondisi (`tarik`) | Hitungan |
+|---|---|
+| Semua rombel berhasil ditautkan | `berhasil`, `updated` |
+| Sudah punya ID Feeder | `skipped` |
+| Gagal, tidak ada ID yang tersimpan | `gagal`, `skipped` |
+| Gagal, sebagian rombel tersimpan | `gagal`, `updated` |
+
+`created` selalu 0 pada `tarik`. Pada `kirim`, kelas yang hanya sebagian rombelnya berhasil dihitung `gagal` sekaligus `created`/`updated`.
+
+**Batas pencarian:** `GetListKelasKuliah` per semester dan mata kuliah dibaca satu halaman `limit` 500; bila respons mencapai 500 baris, kelas itu ditolak dengan `Respons daftar kelas Feeder tidak dapat diverifikasi.` agar tidak salah menautkan.
+
+**Galat upstream (`tarik`, di `rincian[].pesan`):** `[24A] Tarik ID dari Neo Feeder gagal. Periksa koneksi lalu coba lagi.`, `[24A] Belum ada di Feeder.`
+
+**Pemetaan:** `id_prodi`, `id_semester`, `id_matkul`, `nama_kelas_kuliah` (rombel kelas; bila rombel kosong atau lebih dari satu, kata terakhir nama kelas; maks 5 karakter), `kapasitas`. Kelas tanpa ID Feeder dicari dulu lewat `GetListKelasKuliah` (semester + mata kuliah, `limit` 500); bila ada yang sama ditautkan lalu dikirimi `UpdateKelasKuliah`, bila tidak `InsertKelasKuliah`. Kelas ber-ID memakai `UpdateKelasKuliah`. Karena itu pengiriman ulang tidak menggandakan kelas. Kelas yang hilang di Feeder atau lokal tidak dihapus.
 
 **Antrean:** satu kunci per jenis sync; tiap kelas disimpan sebelum kelas berikutnya dikirim. Total progres berasal dari data lokal, jadi tidak memakai action count.
 

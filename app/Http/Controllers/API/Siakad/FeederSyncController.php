@@ -194,15 +194,17 @@ class FeederSyncController extends Controller
     public function kelasPrasyarat(Request $request, FeederKelasSyncService $service)
     {
         $this->pastikanBolehKelolaFeeder($request);
-        $semester = (string) ($request->validate(['semester' => 'nullable|digits:5'])['semester'] ?? $service->semesterAktif());
+        $input = $request->validate(['semester' => 'nullable|digits:5', 'mode' => 'nullable|in:kirim,tarik']);
+        $semester = (string) ($input['semester'] ?? $service->semesterAktif());
 
-        return response()->json(['status' => 'success', 'message' => 'Prasyarat sinkronisasi berhasil diambil.', 'data' => $service->prasyarat($semester)]);
+        return response()->json(['status' => 'success', 'message' => 'Prasyarat sinkronisasi berhasil diambil.', 'data' => $service->prasyarat($semester, $input['mode'] ?? 'kirim')]);
     }
 
     public function syncKelas(SyncKelasKuliahRequest $request, FeederKelasSyncService $service)
     {
         $semester = (string) $request->validated('semester');
-        $kurang = collect($service->prasyarat($semester))->where('ready', false)->pluck('name')->all();
+        $mode = (string) $request->validated('mode', 'kirim');
+        $kurang = collect($service->prasyarat($semester, $mode))->where('ready', false)->pluck('name')->values()->all();
         // Standar sync (audit 03, butir 4): data wajib belum ada ditolak 422 dengan `errors.prasyarat`.
         if ($kurang !== []) {
             return response()->json([
@@ -212,7 +214,7 @@ class FeederSyncController extends Controller
             ], 422);
         }
 
-        return $this->antrekan($request, $service, 'siakad_push_kelas_kuliah', ['semester' => $semester, 'ids' => array_map('intval', $request->validated('ids'))]);
+        return $this->antrekan($request, $service, 'siakad_push_kelas_kuliah', ['semester' => $semester, 'mode' => $mode, 'ids' => array_map('intval', $request->validated('ids'))]);
     }
 
     /** Menambah alasan gagal/lewati agar operator tahu apa yang tidak diproses. */

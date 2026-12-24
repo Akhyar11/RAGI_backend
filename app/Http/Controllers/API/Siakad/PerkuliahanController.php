@@ -18,6 +18,7 @@ use App\Models\Siakad\KonversiTransferDetail;
 use App\Models\Siakad\TahunAkademik;
 use App\Services\Siakad\SiakadAkademikService;
 use App\Services\Siakad\KrsService;
+use App\Services\Siakad\KelasSumberService;
 use App\Http\Requests\Siakad\StoreKelasRequest;
 use App\Http\Requests\Siakad\UpdateKelasRequest;
 use App\Http\Requests\Siakad\StoreAbsensiRequest;
@@ -179,6 +180,12 @@ class PerkuliahanController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Kelas anak pecahan praktik wajib bertipe sesi praktik.'], 422);
         }
 
+        // Dosen mengikuti RPS tahun ajaran yang sama, lalu Distribusi Mengajar; isian pengguna hanya dipakai bila keduanya kosong.
+        $validated = array_merge($validated, app(KelasSumberService::class)->dosenWajib(
+            (int) $validated['mata_kuliah_id'], (int) $validated['tahun_akademik_id'],
+            array_merge([(int) $validated['program_studi_id']], ! empty($validated['is_gabungan']) ? $validated['gabungan_program_studi_ids'] ?? [] : []), $validated['rombel_ids']
+        ) ?? []);
+
         return DB::transaction(function () use ($validated, $parent, $tipeSesi) {
             $mk = MataKuliah::find($validated['mata_kuliah_id']);
 
@@ -218,7 +225,7 @@ class PerkuliahanController extends Controller
                     'kelas_id' => $kelas->id,
                     'dosen_id' => $validated['dosen_id'],
                     'peran' => 'pengampu_utama',
-                    'sks_substansi_total' => $mk?->total_sks ?? 3,
+                    'sks_substansi_total' => $validated['sks_dosen'][$validated['dosen_id']] ?? $mk?->total_sks ?? 3,
                     'rencana_tatap_muka' => 16,
                 ]);
             }
@@ -231,7 +238,7 @@ class PerkuliahanController extends Controller
                             'kelas_id' => $kelas->id,
                             'dosen_id' => $ttDosenId,
                             'peran' => 'co_pengampu',
-                            'sks_substansi_total' => $mk?->total_sks ?? 3,
+                            'sks_substansi_total' => $validated['sks_dosen'][$ttDosenId] ?? $mk?->total_sks ?? 3,
                             'rencana_tatap_muka' => 16,
                         ]);
                     }
@@ -244,6 +251,23 @@ class PerkuliahanController extends Controller
                 'data' => $kelas->load(['mataKuliah', 'ruangan', 'dosenPengampu.dosen', 'programStudis', 'parent', 'children', 'rombels'])
             ], 201);
         });
+    }
+
+    public function sumberKelas(Request $request, KelasSumberService $sumber)
+    {
+        Gate::authorize('siakad.kelas.manage');
+        $input = $request->validate([
+            'tahun_akademik_id' => ['required', 'integer', 'exists:siakad_tahun_akademik,id'],
+            'program_studi_id' => ['required', 'integer', 'exists:siakad_program_studi,id'],
+            'gabungan_program_studi_ids' => ['nullable', 'array', 'max:20'],
+            'gabungan_program_studi_ids.*' => ['integer', 'exists:siakad_program_studi,id'],
+        ]);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Sumber pembukaan kelas berhasil dimuat',
+            'data' => $sumber->daftar((int) $input['tahun_akademik_id'], (int) $input['program_studi_id'], $input['gabungan_program_studi_ids'] ?? []),
+        ]);
     }
 
     public function showKelas($id)
@@ -291,6 +315,13 @@ class PerkuliahanController extends Controller
             }
         }
 
+        $validated = array_merge($validated, app(KelasSumberService::class)->dosenWajib(
+            (int) $kelas->mata_kuliah_id, (int) $kelas->tahun_akademik_id,
+            array_merge([(int) $kelas->program_studi_id], ($validated['is_gabungan'] ?? $kelas->is_gabungan)
+                ? $validated['gabungan_program_studi_ids'] ?? $kelas->programStudis->modelKeys()
+                : []), $validated['rombel_ids']
+        ) ?? []);
+
         return DB::transaction(function () use ($validated, $kelas) {
             $parentId = array_key_exists('parent_kelas_id', $validated) ? $validated['parent_kelas_id'] : $kelas->parent_kelas_id;
             $tipeSesi = $validated['tipe_sesi'] ?? $kelas->tipe_sesi ?? 'gabungan';
@@ -333,7 +364,7 @@ class PerkuliahanController extends Controller
                         'kelas_id' => $kelas->id,
                         'dosen_id' => $validated['dosen_id'],
                         'peran' => 'pengampu_utama',
-                        'sks_substansi_total' => $mk?->total_sks ?? 3,
+                        'sks_substansi_total' => $validated['sks_dosen'][$validated['dosen_id']] ?? $mk?->total_sks ?? 3,
                         'rencana_tatap_muka' => 16,
                     ]);
                 }
@@ -345,7 +376,7 @@ class PerkuliahanController extends Controller
                                 'kelas_id' => $kelas->id,
                                 'dosen_id' => $ttDosenId,
                                 'peran' => 'co_pengampu',
-                                'sks_substansi_total' => $mk?->total_sks ?? 3,
+                                'sks_substansi_total' => $validated['sks_dosen'][$ttDosenId] ?? $mk?->total_sks ?? 3,
                                 'rencana_tatap_muka' => 16,
                             ]);
                         }
