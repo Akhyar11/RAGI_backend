@@ -165,6 +165,19 @@ class FeederSyncController extends Controller
         return response()->json(['status' => 'success', 'message' => 'Prasyarat sinkronisasi berhasil diambil.', 'data' => $service->prasyarat($tahun)]);
     }
 
+    /** Menambah alasan gagal/lewati agar operator tahu apa yang tidak diproses. */
+    private function ringkasanTarikDosen(FeederSyncLog $log): array
+    {
+        $ganda = max(0, (int) $log->success_count - (int) $log->created_count - (int) $log->updated_count);
+
+        return $log->toArray() + [
+            'rincian' => collect($log->details)->where('status', 'failed')->map(fn (array $d) => [
+                'id' => $d['nama'] ?? '-', 'nama' => $d['nama'] ?? '-', 'status' => 'failed', 'pesan' => $d['error'] ?? null,
+            ])->values()->all(),
+            'alasan_skip' => $ganda > 0 ? [['id' => null, 'pesan' => "{$ganda} baris merujuk dosen yang sama dalam satu tarikan."]] : [],
+        ];
+    }
+
     private function pastikanBolehKelolaFeeder(Request $request): void
     {
         abort_unless($request->user()?->hasPermission('siakad.feeder.manage'), 403, 'Anda tidak memiliki izin sinkronisasi Feeder.');
@@ -276,12 +289,15 @@ class FeederSyncController extends Controller
             return response()->json([
                 'status' => 'success',
                 'message' => "Sinkronisasi {$entity} ke Neo Feeder PDDikti selesai",
-                'data' => $log
+                'data' => $entity === 'pull_dosen' ? $this->ringkasanTarikDosen($log) : $log
             ]);
         } catch (\Exception $e) {
+            Log::error('Trigger sync Feeder gagal', ['exception' => $e]);
+
             return response()->json([
                 'status' => 'error',
-                'message' => $e->getMessage()
+                // Galat database memuat SQL: hanya masuk log server.
+                'message' => $e instanceof \PDOException ? 'Sinkronisasi gagal. Detail ada di log server.' : $e->getMessage()
             ], 500);
         }
     }

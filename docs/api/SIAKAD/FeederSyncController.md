@@ -338,3 +338,38 @@ Aksi tulis Feeder (`Insert*`, `Update*`, `Delete*`) mati selama `NEO_FEEDER_PUSH
 ```json
 {"message":"Anda tidak memiliki izin untuk aksi ini."}
 ```
+
+---
+
+## POST /api/v1/siakad/feeder-sync/trigger dengan `entity_type: "pull_dosen"`
+
+Headers: `Authorization: Bearer {token}`, `Accept: application/json`, `Content-Type: application/json`. Izin `siakad.feeder.manage`.
+
+Request body:
+
+```json
+{"entity_type":"pull_dosen"}
+```
+
+`200`:
+
+```json
+{"status":"success","message":"Sinkronisasi pull_dosen ke Neo Feeder PDDikti selesai","data":{"id":1,"entity_type":"dosen","sync_type":"pull","status":"partial","total_records":3,"success_count":2,"failed_count":1,"created_count":1,"updated_count":0,"rincian":[{"id":"Rusak","nama":"Rusak","status":"failed","pesan":"Gagal disimpan. Detail ada di log server."}],"alasan_skip":[{"id":null,"pesan":"1 baris merujuk dosen yang sama dalam satu tarikan."}]}}
+```
+
+| Field | Arti |
+|---|---|
+| `total_records` | baris yang diambil (fetched), dari `GetCountDosen` bila tersedia |
+| `created_count` | dosen baru |
+| `updated_count` | dosen diperbarui |
+| `failed_count` | baris gagal, dirinci di `rincian` (maks 100; `id` berisi nama dosen) |
+| `alasan_skip` | baris berhasil yang merujuk dosen yang sama (`success - created - updated`) |
+
+**Idempotensi:** dosen dicocokkan lewat `id_feeder`, NIDN, lalu NUPTK; tarikan ulang memperbarui baris yang sama. **Paginasi:** 500 baris per halaman, maks 100 halaman.
+
+Galat:
+
+`401` `{"message":"Unauthenticated."}`
+`403` `{"message":"Anda tidak memiliki izin untuk aksi ini."}`
+`422` `{"message":"The selected entity type is invalid.","errors":{"entity_type":["The selected entity type is invalid."]}}`
+`500` `{"status":"error","message":"Permintaan ke Neo Feeder gagal (GetListDosen). Periksa koneksi ke server Feeder."}`

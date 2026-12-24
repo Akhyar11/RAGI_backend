@@ -1302,7 +1302,8 @@ class NeoFeederSyncService
                         $details[] = [
                             'nama' => $item['nama_dosen'] ?? 'N/A',
                             'status' => 'failed',
-                            'error' => $e->getMessage(),
+                            // Galat database memuat SQL: hanya masuk log server.
+                            'error' => $e instanceof \PDOException ? 'Gagal disimpan. Detail ada di log server.' : $e->getMessage(),
                         ];
                     }
                     try {

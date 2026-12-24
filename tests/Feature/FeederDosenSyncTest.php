@@ -110,6 +110,31 @@ class FeederDosenSyncTest extends TestCase
         $this->assertTrue(Cache::lock('siakad-dosen-pddikti-sync:lock', 5)->get());
     }
 
+    public function test_tarik_dosen_merinci_gagal_tanpa_membocorkan_sql_dan_menjelaskan_baris_ganda(): void
+    {
+        $this->login('admin_siakad');
+        Http::fake(function ($r) {
+            $baris = ['id_dosen' => 'uuid-9', 'nama_dosen' => 'Ganda', 'nidn' => '0009', 'jenis_kelamin' => 'L'];
+            $rusak = ['id_dosen' => 'uuid-8', 'nama_dosen' => 'Rusak', 'nidn' => '0008', 'jenis_kelamin' => 'L'];
+
+            return Http::response(['error_code' => 0, 'data' => match ($r['act']) {
+                'GetCountDosen' => '3',
+                'GetListDosen' => [$baris, $baris, $rusak],
+                default => [],
+            }]);
+        });
+        Dosen::creating(function (Dosen $dosen) {
+            throw_if($dosen->nidn === '0008', new \PDOException('SQLSTATE rahasia'));
+        });
+
+        $data = $this->postJson('/api/v1/siakad/feeder-sync/trigger', ['entity_type' => 'pull_dosen'])->assertOk()->json('data');
+
+        $this->assertStringNotContainsString('SQLSTATE', json_encode($data));
+        $this->assertSame([['id' => 'Rusak', 'nama' => 'Rusak', 'status' => 'failed', 'pesan' => 'Gagal disimpan. Detail ada di log server.']], $data['rincian']);
+        $this->assertSame('1 baris merujuk dosen yang sama dalam satu tarikan.', $data['alasan_skip'][0]['pesan']);
+        $this->postJson('/api/v1/siakad/feeder-sync/trigger', ['entity_type' => 'asal'])->assertStatus(422);
+    }
+
     /** Kirim sync, pastikan antre, lalu jalankan job-nya. */
     private function sync(array $ids): array
     {
