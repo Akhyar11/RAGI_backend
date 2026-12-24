@@ -5,11 +5,14 @@ namespace App\Http\Controllers\API\Spmb;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Spmb\PaymentGatewayOptionsRequest;
 use App\Http\Requests\Spmb\SpmbCheckoutRequest;
+use App\Http\Requests\Spmb\SpmbPaymentHistoryRequest;
 use App\Http\Requests\Spmb\SpmbPaymentListRequest;
 use App\Models\Sikeu\PaymentGatewayConfig;
 use App\Models\Sikeu\TagihanMahasiswa;
 use App\Models\Spmb\PendaftaranCalonMhs;
 use App\Services\Sikeu\SpmbCheckoutService;
+use App\Services\Spmb\SpmbBillingService;
+use App\Services\Spmb\SpmbRiwayatPembayaranService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\JsonResponse;
 
@@ -81,11 +84,25 @@ class SpmbPaymentController extends Controller
                 'total_denda' => (float) $bill->total_denda, 'total_bayar' => (float) $bill->total_bayar,
                 'sisa_tagihan' => max(0, (float) $bill->total_tagihan + (float) $bill->total_denda - (float) $bill->total_potongan - (float) $bill->total_bayar),
                 'jatuh_tempo' => $bill->jatuh_tempo?->toDateString(),
+                'biaya_admin' => app(SpmbBillingService::class)->biayaAdminTermasuk($bill),
                 'details' => $bill->detailTagihan->map(fn ($detail) => ['id' => $detail->id, 'keterangan' => $detail->keterangan, 'nominal' => (float) $detail->nominal])->all(),
                 'virtual_account' => $bill->virtualAccount ? ['va_number' => $bill->virtualAccount->va_number, 'bank_nama' => $bill->virtualAccount->bank_nama] : null,
             ]);
 
         return $this->paginated($items, 'Tagihan pembayaran SPMB berhasil dimuat.');
+    }
+
+    public function riwayat(SpmbPaymentHistoryRequest $request, SpmbRiwayatPembayaranService $service): JsonResponse
+    {
+        // Parameter kosong (`?per_page=`) menjadi null, jadi default dipakai lewat `?:`.
+        $items = $service->filter($service->untukAkun((int) $request->user()->id), $request->validated())
+            ->sortBy($request->input('sort_by') ?: 'waktu', SORT_REGULAR, $request->input('sort_order') !== 'asc');
+        $perPage = min(100, $request->integer('per_page') ?: 15);
+        $page = $request->integer('page') ?: 1;
+
+        return $this->paginated(new \Illuminate\Pagination\LengthAwarePaginator(
+            $items->forPage($page, $perPage)->values(), $items->count(), $perPage, $page,
+        ), 'Riwayat transaksi SPMB berhasil dimuat.');
     }
 
     public function checkout(SpmbCheckoutRequest $request, int $id, SpmbCheckoutService $service): JsonResponse

@@ -557,6 +557,7 @@ Route::prefix('spmb')->group(function () {
 
 Route::middleware('auth:api')->prefix('spmb')->group(function () {
     Route::get('pembayaran', [\App\Http\Controllers\API\Spmb\SpmbPaymentController::class, 'index']);
+    Route::get('pembayaran/riwayat', [\App\Http\Controllers\API\Spmb\SpmbPaymentController::class, 'riwayat']);
     Route::post('pembayaran/{id}/checkout', [\App\Http\Controllers\API\Spmb\SpmbPaymentController::class, 'checkout']);
     Route::get('laporan/statistik', [App\Http\Controllers\API\Spmb\LaporanSpmbController::class, 'statistik']);
     Route::get('laporan/export', [App\Http\Controllers\API\Spmb\LaporanSpmbController::class, 'exportCsv']);

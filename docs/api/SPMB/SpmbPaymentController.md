@@ -3,7 +3,7 @@
 > **Modul:** SPMB / SIKEU
 > **Base URL:** `/api/spmb`
 > **Autentikasi:** Bearer Passport
-> **Diperbarui:** 2026-11-11
+> **Diperbarui:** 2026-12-24
 
 ## Daftar endpoint
 
@@ -11,6 +11,7 @@
 |---|---|---|---|
 | GET | `/api/spmb/master/payment-gateway-options` | Pilihan kanal untuk komponen biaya | ✅ `spmb.manage` |
 | GET | `/api/spmb/pembayaran` | Tagihan calon yang login | ✅ Pemilik pendaftaran atau `spmb.manage` / `spmb.pendaftaran.read` |
+| GET | `/api/spmb/pembayaran/riwayat` | Riwayat transaksi akun yang login | ✅ Sama dengan daftar tagihan; data selalu milik sendiri |
 | POST | `/api/spmb/pembayaran/{id}/checkout` | Siapkan pembayaran tagihan | ✅ Pemilik atau petugas pembayaran |
 
 ## Request Headers
@@ -72,13 +73,14 @@ Hanya menampilkan tagihan milik pendaftaran pengguna yang login. Petugas dengan 
       "payment_gateway_config_id": 12,
       "gateway_name": "midtrans",
       "environment": "sandbox",
-      "total_tagihan": 100000,
+      "total_tagihan": 104440,
+      "biaya_admin": 4440,
       "total_potongan": 10000,
       "total_denda": 0,
       "total_bayar": 0,
-      "sisa_tagihan": 90000,
+      "sisa_tagihan": 94440,
       "jatuh_tempo": "2026-12-11",
-      "details": [{"id": 101, "keterangan": "Biaya pendaftaran", "nominal": 100000}],
+      "details": [{"id": 101, "keterangan": "Biaya pendaftaran", "nominal": 100000}, {"id": 102, "keterangan": "Biaya Layanan Virtual Account (fee + PPN)", "nominal": 4440}],
       "virtual_account": null
     }
   ],
@@ -86,7 +88,68 @@ Hanya menampilkan tagihan milik pendaftaran pengguna yang login. Petugas dengan 
 }
 ```
 
+`biaya_admin` (number) adalah biaya gateway yang **sudah termasuk** dalam `total_tagihan`, sehingga tidak dijumlahkan lagi; `0` bila tidak ada.
+
 Envelope list hanya memakai `status`, `message`, `data`, dan `meta`. Daftar kosong menghasilkan 200 dan `data: []`.
+
+## GET /api/spmb/pembayaran/riwayat
+
+Pembayaran yang tercatat di SIKEU atas tagihan SPMB milik akun yang login, ditambah checkout online yang masih menunggu atau kedaluwarsa. Diperbarui 2026-12-24.
+
+| Query | Tipe | Keterangan |
+|---|---|---|
+| `search` | string | Nomor tagihan, kode transaksi, atau metode |
+| `tahap` | `pendaftaran` \| `daftar_ulang` | Filter tahap tagihan |
+| `status` | lihat nilai `status` di bawah | Filter status |
+| `metode` | string | Sebagian nama metode |
+| `tanggal_dari`, `tanggal_sampai` | `Y-m-d` | Rentang tanggal transaksi |
+| `nominal_min`, `nominal_max` | number | Rentang nominal |
+| `sort_by` | `waktu` \| `nominal` | Default `waktu` |
+| `sort_order` | `asc` \| `desc` | Default `desc` |
+| `page`, `per_page` | integer | Default 1 dan 15, maksimum 100 |
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "Riwayat transaksi SPMB berhasil dimuat.",
+    "data": [
+        {
+            "id": "bayar-12",
+            "kode_transaksi": "SPMB-CHECKOUT-7",
+            "waktu": "2026-12-22T09:15:00+07:00",
+            "nominal": 2000000,
+            "biaya_bank": 0,
+            "metode": "MIDTRANS_BANK_TRANSFER",
+            "status": "success",
+            "status_label": "Berhasil",
+            "punya_kwitansi": true,
+            "nomor_tagihan": "INV-SPMB-20261221-ABCDE",
+            "tahap": "daftar_ulang"
+        }
+    ],
+    "meta": { "current_page": 1, "per_page": 15, "total": 1, "last_page": 1, "from": 1, "to": 1 }
+}
+```
+
+Nilai `status`: `success`, `pending`, `failed`, `reversed`, `rejected`, `menunggu`, `expired`. Hanya `success` yang sudah mengurangi tagihan.
+
+**401 Unauthorized** (belum login)
+```json
+{ "status": "error", "message": "Token tidak valid atau sesi telah berakhir." }
+```
+
+**403 Forbidden** (akun tanpa pendaftaran dan tanpa izin SPMB)
+```json
+{ "status": "error", "message": "This action is unauthorized." }
+```
+
+**422 Unprocessable Content** (mis. `?sort_by=abc`)
+```json
+{ "status": "error", "message": "The selected sort by is invalid.", "errors": { "sort_by": ["The selected sort by is invalid."] } }
+```
+
+---
 
 ## POST /api/spmb/pembayaran/{id}/checkout
 

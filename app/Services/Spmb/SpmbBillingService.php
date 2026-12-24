@@ -14,7 +14,7 @@ use Illuminate\Validation\ValidationException;
 class SpmbBillingService
 {
     /** Sama dengan keterangan rincian biaya gateway di ExternalTagihanService. */
-    private const KETERANGAN_BIAYA_GATEWAY = 'Biaya Layanan Virtual Account (fee + PPN)';
+    public const KETERANGAN_BIAYA_GATEWAY = 'Biaya Layanan Virtual Account (fee + PPN)';
 
     public function __construct(private readonly ExternalTagihanService $issuer, private readonly SpmbBillAllocator $allocator) {}
 
@@ -113,13 +113,19 @@ class SpmbBillingService
         return ['total' => round($tetap + $h2h, 2), 'tetap' => round($tetap, 2)];
     }
 
+    /** Biaya gateway yang sudah termasuk di dalam total tagihan. */
+    public function biayaAdminTermasuk(TagihanMahasiswa $bill): float
+    {
+        return (float) $bill->detailTagihan->where('keterangan', self::KETERANGAN_BIAYA_GATEWAY)->sum('nominal');
+    }
+
     public function envelope(array $bills): array
     {
         $items = array_map(function (TagihanMahasiswa $bill): array {
             $bill->loadMissing(['virtualAccount', 'detailTagihan']);
 
             // Biaya gateway yang sudah termasuk di total_tagihan, agar bisa dirinci terpisah.
-            $biayaAdmin = (float) $bill->detailTagihan->where('keterangan', self::KETERANGAN_BIAYA_GATEWAY)->sum('nominal');
+            $biayaAdmin = $this->biayaAdminTermasuk($bill);
 
             return ['tagihan' => $bill, 'virtual_account' => $bill->virtualAccount, 'biaya_admin_termasuk' => $biayaAdmin];
         }, $bills);
