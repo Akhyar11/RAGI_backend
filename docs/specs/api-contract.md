@@ -296,3 +296,5 @@ Integrasi `siakad_penugasan_dosen`: `GetListPenugasanDosen` per 500 (maks 40 hal
 - Kegagalan di worker, atau data melebihi 40 halaman -> progres `status: failed`, lock dilepas; batch yang sudah tersimpan tetap ada.
 
 **Filter pratinjau:** dosen: `search, program_studi_id, jenis_kelamin, status_aktif, alasan(belum|gagal|berubah)` + `meta.status_list`; penugasan: `search, program_studi_id, homebase(0|1), alasan(Baru|Berubah), kesiapan(siap|tertahan), batch`.
+Rentang tanggal (`Y-m-d`): dosen `lahir_dari, lahir_sampai, diubah_dari, diubah_sampai`; penugasan `tmt_dari, tmt_sampai, surat_dari, surat_sampai`.
+Dosen juga menerima `sync_dari, sync_sampai`; `search` mencakup catatan.

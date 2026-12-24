@@ -55,10 +55,17 @@ class FeederDosenSyncService implements QueuedPddiktiSyncService
                 ->where('siakad_dosen.nama_lengkap', 'like', "%{$search}%")
                 ->orWhere('siakad_dosen.nidn', 'like', "%{$search}%")
                 ->orWhere('siakad_dosen.nip', 'like', "%{$search}%")
-                ->orWhere('siakad_dosen.nuptk', 'like', "%{$search}%")))
+                ->orWhere('siakad_dosen.nuptk', 'like', "%{$search}%")
+                ->orWhere('m.error_message', 'like', "%{$search}%")))
             ->when($filter['program_studi_id'] ?? null, fn (Builder $q, $v) => $q->where('siakad_dosen.program_studi_id', $v))
             ->when($filter['jenis_kelamin'] ?? null, fn (Builder $q, $v) => $q->where('siakad_dosen.jenis_kelamin', $v))
             ->when($filter['status_aktif'] ?? null, fn (Builder $q, $v) => $q->where('siakad_dosen.status_aktif', $v))
+            ->when($filter['lahir_dari'] ?? null, fn (Builder $q, $v) => $q->whereDate('siakad_dosen.tanggal_lahir', '>=', $v))
+            ->when($filter['lahir_sampai'] ?? null, fn (Builder $q, $v) => $q->whereDate('siakad_dosen.tanggal_lahir', '<=', $v))
+            ->when($filter['diubah_dari'] ?? null, fn (Builder $q, $v) => $q->whereDate('siakad_dosen.updated_at', '>=', $v))
+            ->when($filter['diubah_sampai'] ?? null, fn (Builder $q, $v) => $q->whereDate('siakad_dosen.updated_at', '<=', $v))
+            ->when($filter['sync_dari'] ?? null, fn (Builder $q, $v) => $q->whereDate('m.last_synced_at', '>=', $v))
+            ->when($filter['sync_sampai'] ?? null, fn (Builder $q, $v) => $q->whereDate('m.last_synced_at', '<=', $v))
             ->when($filter['alasan'] ?? null, fn (Builder $q, $v) => match ($v) {
                 'belum' => $q->whereNull('m.last_synced_at'),
                 'gagal' => $q->where('m.sync_status', 'failed'),

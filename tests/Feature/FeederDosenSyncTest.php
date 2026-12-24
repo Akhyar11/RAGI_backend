@@ -73,6 +73,12 @@ class FeederDosenSyncTest extends TestCase
         $this->getJson('/api/v1/siakad/feeder-sync/dosen/perlu-sync')
             ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.pesan', 'Dosen tidak ditemukan di Feeder.');
 
+        $url = '/api/v1/siakad/feeder-sync/dosen/perlu-sync';
+        $this->getJson("{$url}?search=ditemukan")->assertJsonPath('meta.total', 1);
+        $this->getJson("{$url}?sync_dari=".now()->toDateString())->assertJsonPath('meta.total', 1);
+        $this->getJson("{$url}?sync_sampai=2000-01-01")->assertJsonPath('meta.total', 0);
+        $this->getJson("{$url}?sync_dari=bukan-tanggal")->assertStatus(422);
+
         // Diubah sesudah sync terakhir: muncul lagi beserta perbedaannya.
         $this->travel(1)->minutes();
         $sudah->update(['nama_lengkap' => 'Sudah Baru']);

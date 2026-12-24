@@ -88,6 +88,9 @@ class FeederSyncController extends Controller
             'jenis_kelamin' => 'nullable|in:L,P',
             'status_aktif' => 'nullable|string|max:50',
             'alasan' => 'nullable|in:belum,gagal,berubah',
+            'lahir_dari' => 'nullable|date_format:Y-m-d', 'lahir_sampai' => 'nullable|date_format:Y-m-d',
+            'diubah_dari' => 'nullable|date_format:Y-m-d', 'diubah_sampai' => 'nullable|date_format:Y-m-d',
+            'sync_dari' => 'nullable|date_format:Y-m-d', 'sync_sampai' => 'nullable|date_format:Y-m-d',
         ]);
         $page = $service->perluSync($request->string('search')->trim()->value() ?: null, $this->perPage($request), $this->sortOrder($request, 'desc'), $filter);
 
@@ -201,6 +204,8 @@ class FeederSyncController extends Controller
             'homebase' => 'nullable|in:0,1',
             'alasan' => 'nullable|in:Baru,Berubah',
             'kesiapan' => 'nullable|in:siap,tertahan',
+            'tmt_dari' => 'nullable|date_format:Y-m-d', 'tmt_sampai' => 'nullable|date_format:Y-m-d',
+            'surat_dari' => 'nullable|date_format:Y-m-d', 'surat_sampai' => 'nullable|date_format:Y-m-d',
         ]);
         $tahun = (int) ($filter['tahun'] ?? $service->tahunAktif());
 
