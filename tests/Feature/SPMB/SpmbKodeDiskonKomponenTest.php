@@ -15,6 +15,7 @@ use App\Models\Spmb\PendaftaranCalonMhs;
 use App\Models\Spmb\SpmbKodeDiskon;
 use App\Models\User;
 use App\Services\Spmb\MasterBiayaService;
+use App\Services\Spmb\SpmbBillingService;
 use App\Services\Spmb\SpmbKodeDiskonService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
@@ -130,6 +131,34 @@ class SpmbKodeDiskonKomponenTest extends TestCase
 
         $gateway->update(['charge_fee_to_payer' => false]);
         $this->getJson($url)->assertOk()->assertJsonPath('data.biaya_admin', 0);
+    }
+
+    public function test_biaya_admin_midtrans_sama_antara_perkiraan_dan_invoice(): void
+    {
+        $gateway = PaymentGatewayConfig::updateOrCreate(
+            ['gateway_name' => PaymentGatewayConfig::MIDTRANS],
+            ['va_fee' => 4000, 'vat_percent' => 11, 'charge_fee_to_payer' => true, 'environment' => 'sandbox', 'is_active' => true, 'is_default' => true],
+        );
+        $this->getJson("/api/spmb/biaya-pendaftaran?jalur_masuk_id={$this->jalur->id}&program_studi_id={$this->prodi->id}")
+            ->assertOk()->assertJsonPath('data.biaya_admin', 4440)->assertJsonPath('data.biaya_admin_tetap', 4440);
+
+        $calon = new PendaftaranCalonMhs([
+            'user_id' => $this->admin->id, 'gelombang_id' => $this->gelombang->id, 'jalur_masuk_id' => $this->jalur->id,
+            'program_studi_id' => $this->prodi->id, 'no_pendaftaran' => 'REG-FEE', 'nama_lengkap' => 'UJI',
+            'status' => 'draft', 'status_pembayaran' => 'belum_bayar', 'sumber_pendaftaran' => 'online',
+        ]);
+        $calon->asal_lulusan = 'sekolah';
+        $calon->save();
+        $this->actingAs($this->admin, 'api');
+        $issued = app(SpmbBillingService::class)->issue([
+            'calon_mahasiswa_id' => $calon->id, 'tipe_referensi' => 'spmb_pendaftaran', 'source_system' => 'SPMB',
+            'master_biaya_tipe' => \App\Models\Sikeu\MasterBiaya::TIPE_SPMB_ADM, 'requires_approval' => false,
+            'details' => app(MasterBiayaService::class)->buildDetailBebanPendaftaran($this->jalur->id, $this->prodi->id),
+        ]);
+
+        $this->assertSame($gateway->id, $issued['tagihan']->payment_gateway_config_id);
+        $this->assertSame(4440.0, $issued['tagihan_list'][0]['biaya_admin_termasuk']);
+        $this->assertSame(304440.0, (float) $issued['tagihan']->total_tagihan);
     }
 
     public function test_maximum_and_target_total_are_respected(): void

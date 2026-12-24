@@ -13,6 +13,9 @@ use Illuminate\Validation\ValidationException;
 
 class SpmbBillingService
 {
+    /** Sama dengan keterangan rincian biaya gateway di ExternalTagihanService. */
+    private const KETERANGAN_BIAYA_GATEWAY = 'Biaya Layanan Virtual Account (fee + PPN)';
+
     public function __construct(private readonly ExternalTagihanService $issuer, private readonly SpmbBillAllocator $allocator) {}
 
     public function stageQuery(int $applicationId, bool $reenrollment = false): Builder
@@ -76,29 +79,38 @@ class SpmbBillingService
     }
 
     /**
-     * Perkiraan biaya admin payment gateway yang ditanggung pendaftar.
-     * Saat ini hanya billing H2H yang menambahkan biaya di atas nominal tagihan;
-     * checkout SPMB via Midtrans/Xendit menagih persis nominal tagihan.
+     * Perkiraan biaya admin payment gateway yang ditanggung pendaftar, per kanal tagihan.
+     * Midtrans/Xendit: ditambahkan ke tagihan saat invoice terbit, walau nominal habis terpotong.
+     * H2H: ditambahkan saat billing bank, hanya bila masih ada yang harus dibayar.
+     *
+     * @return array{total: float, tetap: float} `tetap` = bagian yang tetap ditagih bila nominal habis.
      */
-    public function biayaAdmin(array $details): float
+    public function biayaAdmin(array $details): array
     {
         $default = PaymentGatewayConfig::activeSpmb();
+        $kanal = [];
         foreach ($details as $detail) {
-            if ((float) ($detail['nominal'] ?? 0) <= 0) {
-                continue;
-            }
             $id = $detail['payment_gateway_config_id'] ?? null;
             $name = $detail['payment_gateway_name'] ?? null;
             $gateway = $id ? PaymentGatewayConfig::find($id) : ($name
                 ? PaymentGatewayConfig::query()->where('gateway_name', $name)->where('is_active', true)->first()
                 : $default);
-            // Satu kanal = satu billing, jadi biaya admin H2H hanya dikenakan sekali.
-            if ($gateway?->is_active && $gateway->gateway_name === PaymentGatewayConfig::H2H) {
-                return (float) BsnH2hService::configuredVaFee();
+            if ($gateway?->is_active && in_array($gateway->gateway_name, PaymentGatewayConfig::SPMB_CHANNELS, true)) {
+                $kanal[$gateway->id] = $gateway;
             }
         }
 
-        return 0.0;
+        $tetap = 0.0;
+        $h2h = 0.0;
+        foreach ($kanal as $gateway) {
+            if ($gateway->gateway_name === PaymentGatewayConfig::H2H) {
+                $h2h = (float) BsnH2hService::configuredVaFee();
+            } elseif ($gateway->charge_fee_to_payer) {
+                $tetap += $gateway->computeVaFee();
+            }
+        }
+
+        return ['total' => round($tetap + $h2h, 2), 'tetap' => round($tetap, 2)];
     }
 
     public function envelope(array $bills): array
@@ -106,7 +118,10 @@ class SpmbBillingService
         $items = array_map(function (TagihanMahasiswa $bill): array {
             $bill->loadMissing(['virtualAccount', 'detailTagihan']);
 
-            return ['tagihan' => $bill, 'virtual_account' => $bill->virtualAccount];
+            // Biaya gateway yang sudah termasuk di total_tagihan, agar bisa dirinci terpisah.
+            $biayaAdmin = (float) $bill->detailTagihan->where('keterangan', self::KETERANGAN_BIAYA_GATEWAY)->sum('nominal');
+
+            return ['tagihan' => $bill, 'virtual_account' => $bill->virtualAccount, 'biaya_admin_termasuk' => $biayaAdmin];
         }, $bills);
 
         return array_merge($items[0] ?? ['tagihan' => null, 'virtual_account' => null], ['tagihan_list' => $items]);

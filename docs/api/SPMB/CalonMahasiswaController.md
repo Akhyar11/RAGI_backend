@@ -1,6 +1,6 @@
 # CalonMahasiswaController
 
-> **Modul**: SPMB / **Base URL**: `/api/spmb/pendaftaran` / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat/Diperbarui**: 2026-11-06
+> **Modul**: SPMB / **Base URL**: `/api/spmb/pendaftaran` / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat/Diperbarui**: 2026-12-24
 
 ## Daftar Endpoint
 
@@ -52,6 +52,18 @@
             "virtual_account": {}
         }
     }
+}
+```
+
+### Field `biaya_admin_termasuk` (Diperbarui 2026-12-24)
+
+Setiap item `tagihan_list` memuat `biaya_admin_termasuk` (number): biaya payment gateway (Midtrans/Xendit) yang **sudah termasuk** dalam `total_tagihan`, jadi jangan dijumlahkan lagi. Nilainya `0` bila tidak ada rincian biaya gateway (termasuk H2H, yang biayanya ada di `tagihan.h2h_admin_fee`). Berlaku untuk `GET /pendaftaran/my` dan `POST /pendaftaran/terbitkan-tagihan`; pada yang kedua, item pertama juga tersalin ke level atas `data`.
+
+```json
+{
+    "tagihan_list": [
+        { "tagihan": { "total_tagihan": 304440 }, "virtual_account": null, "biaya_admin_termasuk": 4440 }
+    ]
 }
 ```
 
