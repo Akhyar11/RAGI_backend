@@ -222,6 +222,7 @@ Penerbitan invoice membuat beban per kanal yang ditetapkan pada komponen biaya. 
 
 - Referensi `kewarganegaraan_id` harus mengarah ke item aktif dengan tipe `kewarganegaraan`. Kode WNI mewajibkan NIK 16 digit saat finalisasi. Kode WNA melarang NIK dan mewajibkan `nomor_paspor`, `negara_penerbit_paspor`, `negara_kewarganegaraan`, serta `kode_negara_kewarganegaraan` ISO 3166-1 alpha-2.
 - Draft tetap dapat disimpan bertahap sebelum identitas lengkap. `POST /api/spmb/pendaftaran/finalize` menjalankan ulang aturan identitas dan alamat.
+- Unggah berkas bersifat opsional (Diperbarui 2026-12-24): `finalize` tidak lagi menolak pendaftaran karena berkas belum diunggah, termasuk requirement bertanda `wajib`.
 - `alamat` wajib untuk semua pendaftar. Jika `negara_domisili` adalah Indonesia (atau kosong pada data lama), `provinsi`, `kota_kabupaten`, dan `kecamatan` harus terisi. Untuk negara lain ketiga field administratif tersebut opsional.
 - WNA perlu memilih dokumen paspor melalui Master Syarat Berkas untuk jalur masuk yang sesuai. Dokumen tetap divalidasi menggunakan `jenis_dokumen` dan requirement aktif jalur tersebut.
 - Referensi `WNI` dan `WNA` dibuat/diaktifkan oleh migrasi identitas WNA. Dropdown mengambil label/kode master; server menggunakan kode master sebagai sumber aturan.

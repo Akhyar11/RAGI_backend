@@ -177,7 +177,7 @@ class SpmbOnlineSettlementService
                 $payment = Pembayaran::create([
                     'tagihan_id' => $b->id, 'unit_kas_id' => $unitKas?->id, 'kode_transaksi' => $kodeTx,
                     'jumlah_bayar' => $amount, 'waktu_bayar' => now(), 'channel_bayar' => $channel, 'status' => 'success',
-                    'catatan' => $note,
+                    'catatan' => $note, 'fee_amount' => $isBatch ? 0 : $adminFee,
                 ]);
                 $pembayaranIds[] = $payment->id;
                 if ($unitKas) {

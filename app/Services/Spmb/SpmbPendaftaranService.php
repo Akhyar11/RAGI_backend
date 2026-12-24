@@ -6,8 +6,6 @@ use App\Models\Spmb\GelombangPenerimaan;
 use App\Models\Spmb\PendaftaranCalonMhs;
 use App\Models\Spmb\HasilSeleksi;
 use App\Models\Spmb\SpmbKuotaProdi;
-use App\Models\Spmb\BerkasRequirement;
-use App\Models\Spmb\DokumenPendaftaran;
 use App\Models\Sikeu\TagihanMahasiswa;
 use Illuminate\Support\Facades\DB;
 use App\Events\Spmb\MahasiswaDiterima;
@@ -45,7 +43,6 @@ class SpmbPendaftaranService
             ]);
         }
 
-        $this->validateBerkasWajib($pendaftaran);
         $this->validateIdentitasPendaftar($pendaftaran);
 
         $pendaftaran->update(['status' => 'submitted']);
@@ -226,46 +223,6 @@ class SpmbPendaftaranService
         $nationalityCode = $reference?->kode ?? $pendaftaran->kewarganegaraan ?? 'WNI';
 
         app(SpmbApplicantIdentityValidator::class)->validate($pendaftaran->toArray(), (string) $nationalityCode);
-    }
-
-    /**
-     * Pastikan seluruh berkas wajib (sesuai spmb_berkas_requirement untuk jalur
-     * masuk calon) sudah diunggah sebelum pendaftaran disubmit.
-     */
-    private function validateBerkasWajib(PendaftaranCalonMhs $pendaftaran): void
-    {
-        $jalurMasukId = $pendaftaran->resolveJalurMasukId();
-
-        if (! $jalurMasukId) {
-            return;
-        }
-
-        $wajib = BerkasRequirement::where('jalur_masuk_id', $jalurMasukId)
-            ->where('is_active', true)
-            ->where('wajib', true)
-            ->get();
-
-        if ($wajib->isEmpty()) {
-            return;
-        }
-
-        $uploadedJenis = DokumenPendaftaran::where('pendaftaran_id', $pendaftaran->id)
-            ->whereNotNull('file_path')
-            ->pluck('jenis_dokumen')
-            ->filter()
-            ->unique()
-            ->all();
-
-        $missing = $wajib
-            ->filter(fn ($req) => ! in_array($req->jenis_dokumen, $uploadedJenis, true))
-            ->pluck('label')
-            ->all();
-
-        if (! empty($missing)) {
-            throw ValidationException::withMessages([
-                'berkas' => 'Berkas wajib belum lengkap: ' . implode(', ', $missing) . '. Silakan unggah terlebih dahulu.',
-            ]);
-        }
     }
 
     /**

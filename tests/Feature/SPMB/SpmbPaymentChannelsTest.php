@@ -379,6 +379,27 @@ class SpmbPaymentChannelsTest extends TestCase
         $this->assertDatabaseCount('sikeu_pembayaran', 1);
     }
 
+    public function test_setiap_pembayaran_sebagian_dikenakan_biaya_admin(): void
+    {
+        $this->midtrans->update(['va_fee' => 4000, 'vat_percent' => 11, 'charge_fee_to_payer' => true]);
+        $bill = $this->issue([$this->detail($this->midtrans, 100000)], [], true)['tagihan'];
+        $this->assertEquals(104440, $bill->total_tagihan);
+        $this->fakeMidtrans();
+        $url = '/api/spmb/pembayaran/'.$bill->id.'/checkout';
+
+        // Nominal yang hanya menyisakan biaya admin ditolak: pelunasan memakai "bayar seluruh sisa".
+        $this->postJson($url, ['nominal' => 100000])->assertUnprocessable()->assertJsonValidationErrors('nominal');
+
+        $sebagian = $this->postJson($url, ['nominal' => 40000])->assertOk()
+            ->assertJsonPath('data.amount', 44440)->assertJsonPath('data.admin_fee', 4440)->json('data');
+        $this->postJson('/api/v1/sikeu/callback/midtrans', $this->midtransPayload($sebagian['order_id'], 44440))->assertOk();
+        $this->assertEquals(40000, $bill->fresh()->total_bayar);
+        $this->assertDatabaseHas('sikeu_pembayaran', ['tagihan_id' => $bill->id, 'jumlah_bayar' => 40000, 'fee_amount' => 4440]);
+
+        // Pelunasan: cukup sisa, biaya adminnya sudah ada di tagihan.
+        $this->postJson($url)->assertOk()->assertJsonPath('data.amount', 64440)->assertJsonPath('data.admin_fee', 0);
+    }
+
     public function test_partial_stage_settlement_does_not_unlock_registration_or_reenrollment(): void
     {
         $bills = $this->issue([$this->detail($this->midtrans, 100000), $this->detail($this->xendit, 200000)])['tagihan_list'];

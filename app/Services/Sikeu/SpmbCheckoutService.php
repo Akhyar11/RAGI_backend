@@ -6,6 +6,7 @@ use App\Models\Sikeu\PaymentCheckout;
 use App\Models\Sikeu\PaymentGatewayConfig;
 use App\Models\Sikeu\TagihanMahasiswa;
 use App\Models\Spmb\PendaftaranCalonMhs;
+use App\Services\Spmb\SpmbBillingService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -43,6 +44,17 @@ class SpmbCheckoutService
                     $payCents = $nominalCents;
                 }
             }
+            // Setiap transaksi dikenakan satu biaya admin. Biaya yang sudah ada di tagihan menutup
+            // pelunasan; pembayaran sebagian menambahkannya di atas nominal pokok.
+            $feeCents = 0;
+            if ($payCents < $remaining) {
+                $feeCents = (int) round(app(SpmbBillingService::class)->biayaAdminTermasuk($bill)) * 100;
+                if ($feeCents > 0 && $payCents >= $remaining - $feeCents) {
+                    throw ValidationException::withMessages(['nominal' => 'Nominal bayar sebagian harus kurang dari Rp '
+                        .number_format(($remaining - $feeCents) / 100, 0, ',', '.').'. Untuk melunasi, bayar seluruh sisa tagihan.']);
+                }
+            }
+            $chargeCents = $payCents + $feeCents;
             if (! $bill->payment_gateway_config_id) {
                 $va = $bill->virtualAccount;
                 if (! $va || $va->status !== 'aktif' || $va->expired_at?->isPast()) {
@@ -83,7 +95,8 @@ class SpmbCheckoutService
             if ($payCents % 100 !== 0) {
                 throw ValidationException::withMessages(['tagihan' => 'Nominal pembayaran online harus berupa rupiah bulat. Hubungi panitia SPMB.']);
             }
-            $existing = $bill->checkouts()->where('status', 'pending')->where('amount', $payCents / 100)
+            $existing = $bill->checkouts()->where('status', 'pending')->where('amount', $chargeCents / 100)
+                ->where('admin_fee', $feeCents / 100)
                 ->where('expires_at', '>', now())->whereNotNull('redirect_url')->latest('id')->first();
             if ($existing) {
                 return ['response' => $this->checkoutResponse($existing)];
@@ -94,7 +107,7 @@ class SpmbCheckoutService
             $attempt = PaymentCheckout::create([
                 'tagihan_id' => $bill->id, 'payment_gateway_config_id' => $gateway->id,
                 'gateway_name' => $gateway->gateway_name, 'environment' => $gateway->environment,
-                'order_id' => 'SPMB-'.$bill->id.'-'.Str::ulid(), 'amount' => $payCents / 100,
+                'order_id' => 'SPMB-'.$bill->id.'-'.Str::ulid(), 'amount' => $chargeCents / 100, 'admin_fee' => $feeCents / 100,
                 'status' => 'creating', 'expires_at' => now()->addDay(),
             ]);
 
@@ -166,6 +179,7 @@ class SpmbCheckoutService
             'environment' => $environment,
             'order_id' => $attempt instanceof PaymentCheckout ? $attempt->order_id : $attempt['order_id'],
             'amount' => (float) ($attempt instanceof PaymentCheckout ? $attempt->amount : $attempt['amount']),
+            'admin_fee' => (float) ($attempt instanceof PaymentCheckout ? $attempt->admin_fee : ($attempt['admin_fee'] ?? 0)),
             'redirect_url' => $attempt instanceof PaymentCheckout ? $attempt->redirect_url : $attempt['redirect_url'],
             'expires_at' => $attempt instanceof PaymentCheckout ? $attempt->expires_at : $attempt['expires_at'],
         ];

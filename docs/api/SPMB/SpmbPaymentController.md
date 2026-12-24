@@ -240,6 +240,12 @@ Billing dibuat melalui bridge yang dikonfigurasi di SIKEU. Billing yang sudah di
 
 Tagihan lama tanpa mapping dapat mengembalikan `method: "virtual_account"`, `va_number`, `bank_name`, `amount`, dan `expires_at` dari VA yang benar-benar tersimpan dan aktif. Tidak membuat VA lokal pengganti untuk kegagalan kanal eksplisit.
 
+**Biaya admin per transaksi (Diperbarui 2026-12-24).** Bila tagihan memuat biaya gateway (`biaya_admin`), pembayaran sebagian menagih `nominal + biaya_admin`; sisa tagihan berkurang sebesar `nominal`. Pelunasan menagih sisa saja karena sudah memuat biaya tersebut. `nominal` sebagian harus lebih kecil dari `sisa_tagihan - biaya_admin` (422). Respons Midtrans/Xendit memuat `data.admin_fee` (biaya tambahan di atas nominal, `0` pada pelunasan).
+
+```json
+{ "status": "success", "message": "Instruksi pembayaran berhasil disiapkan.", "data": { "method": "snap", "gateway_name": "midtrans", "amount": 2004440, "admin_fee": 4440 } }
+```
+
 ## Response Error
 
 | Status | Kondisi |

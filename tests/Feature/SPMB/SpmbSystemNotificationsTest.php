@@ -81,6 +81,23 @@ class SpmbSystemNotificationsTest extends TestCase
         Notification::assertNotSentTo($this->admin, SystemInboxEmailNotification::class);
     }
 
+    public function test_pendaftaran_dapat_dikirim_tanpa_berkas_walau_requirement_wajib(): void
+    {
+        $jalurId = $this->application->gelombangPenerimaan->jalur_masuk_id;
+        $this->application->update([
+            'jalur_masuk_id' => $jalurId, 'tanggal_lahir' => '2005-01-01', 'tempat_lahir' => 'Surakarta', 'jenis_kelamin' => 'L', 'status_sipil' => 'belum_menikah', 'agama' => 'Islam', 'no_hp' => '081234567890', 'nik' => '3273010101050001',
+            'kewarganegaraan' => 'WNI', 'alamat' => 'Jalan Uji 1', 'negara_domisili' => 'Indonesia',
+            'provinsi' => 'Jawa Tengah', 'kota_kabupaten' => 'Surakarta', 'kecamatan' => 'Jebres',
+        ]);
+        \App\Models\Spmb\BerkasRequirement::create([
+            'jalur_masuk_id' => $jalurId, 'jenis_dokumen' => 'ijazah', 'label' => 'Ijazah', 'wajib' => true, 'urutan' => 1, 'is_active' => true,
+        ]);
+
+        app(SpmbPendaftaranService::class)->submitPendaftaran($this->application->fresh());
+
+        $this->assertSame(PendaftaranCalonMhs::STATUS_SUBMITTED, $this->application->fresh()->status);
+    }
+
     public function test_manual_submitted_record_also_triggers_notification(): void
     {
         $manual = $this->application->replicate();
