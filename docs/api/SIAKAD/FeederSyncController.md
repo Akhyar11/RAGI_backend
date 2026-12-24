@@ -14,6 +14,12 @@
 | POST | `/api/v1/siakad/feeder-sync/config` | Menyimpan konfigurasi URL, username, dan password Neo Feeder | ✅ Admin |
 | GET | `/api/v1/siakad/feeder-sync/token` | Uji koneksi ke Neo Feeder (token tidak dikirim) | ✅ Admin |
 | POST | `/api/v1/siakad/feeder-sync/trigger` | Menjalankan proses sinkronisasi/tarik data per entitas | ✅ Admin |
+| GET | `/api/v1/siakad/feeder-sync/dosen/perlu-sync` | Daftar dosen berubah sejak sync terakhir | izin `siakad.feeder.manage` |
+| POST | `/api/v1/siakad/feeder-sync/dosen/sync` | Cocokkan dengan Feeder (maks 50) | izin `siakad.feeder.manage` |
+| GET | `/api/v1/siakad/feeder-sync/penugasan/perlu-sync` | Penugasan dosen baru/berubah di Feeder | izin `siakad.feeder.manage` |
+| POST | `/api/v1/siakad/feeder-sync/penugasan/sync` | Antrekan sync penugasan terpilih (maks 50) | izin `siakad.feeder.manage` |
+| GET | `/api/v1/siakad/feeder-sync/progress/{progressId}` | Progres sync | izin `siakad.feeder.manage` |
+| GET | `/api/v1/siakad/feeder-sync/{dosen\|penugasan}/prerequisites` | Prasyarat sync | izin `siakad.feeder.manage` |
 | GET | `/api/v1/siakad/feeder-sync/logs` | Riwayat log eksekusi sinkronisasi (paginated) | ✅ Admin |
 | GET | `/api/v1/siakad/feeder-sync/mappings` | Pemetaan ID Lokal dengan ID Feeder PDDikti | ✅ Admin |
 
@@ -230,6 +236,82 @@
     ],
     "meta": { "current_page": 1, "per_page": 15, "total": 1 }
 }
+```
+
+---
+
+## Sync Dosen dan Penugasan (berjalan di antrean)
+
+Headers semua endpoint: `Authorization: Bearer {token}`, `Accept: application/json`; POST menambah `Content-Type: application/json`. Izin: `siakad.feeder.manage`.
+
+Sync berjalan sebagai job queue (`QUEUE_CONNECTION=database`), jadi **queue worker wajib berjalan** (`php artisan queue:listen`). Satu lock per domain; Sync Dosen memakai lock yang sama dengan sync dosen penuh di IAM. Progres disimpan 2 jam. Arahnya hanya Feeder -> SIAKAD.
+
+Galat umum:
+
+`401` `{"message":"Unauthenticated."}`
+`403` `{"message":"Anda tidak memiliki izin untuk aksi ini."}`
+`400` `{"status":"error","message":"Integrasi belum terdaftar. Jalankan IamApiIntegrationSeeder."}`
+`403` (progres milik orang lain) `{"status":"error","message":"Anda tidak memiliki akses ke progres ini."}`
+`409` `{"status":"error","message":"Sinkronisasi dosen PDDIKTI sedang berjalan. Tunggu hingga selesai."}`
+`422` `{"status":"error","message":"Prasyarat belum terpenuhi: Semester Ganjil 2026.","errors":{"prasyarat":["Semester Ganjil 2026"]}}`
+`502` `{"status":"error","message":"Permintaan ke Neo Feeder gagal (GetListPenugasanDosen). Periksa koneksi ke server Feeder."}`
+
+### GET /api/v1/siakad/feeder-sync/dosen/perlu-sync
+
+Query: `page` (1), `per_page` (15, maks 50), `sort_order` (`asc`/`desc`, bawaan `desc`), `search` (nama/NIDN). Muncul bila belum pernah sync, gagal/berbeda, atau `updated_at` lebih baru dari sync terakhir.
+
+```json
+{"status":"success","message":"Daftar dosen perlu sync berhasil diambil.","data":[{"id":1,"nidn":"0001","nuptk":null,"nip":null,"nama_lengkap":"Ada","jenis_kelamin":"L","tanggal_lahir":"1990-01-31","program_studi":"D3 Farmasi","status_aktif":"Aktif","id_feeder":null,"updated_at":"2026-12-24T01:00:00+00:00","last_synced_at":null,"alasan":"Belum pernah sync","perubahan":[],"pesan":null}],"meta":{"current_page":1,"last_page":1,"per_page":15,"total":1,"from":1,"to":1}}
+```
+
+### POST /api/v1/siakad/feeder-sync/dosen/sync
+
+```json
+{"dosen_ids":[1,2]}
+```
+
+`dosen_ids` wajib, 1-50 ID. Response `202`:
+
+```json
+{"status":"success","message":"Sinkronisasi dosen dijadwalkan.","data":{"progress_id":"0f8b1c2e-1d3a-4b5c-9e7f-2a6d8c4b1e90"}}
+```
+
+Pemetaan: `id_feeder`, lalu NIDN. Dicocokkan lewat `GetListDosen` (limit 500); tiap dosen disimpan sebelum dosen berikutnya. Data lokal tidak ditimpa; perbedaan dilaporkan. ID Feeder yang sudah dipakai dosen lain ditolak. Idempoten.
+
+### GET /api/v1/siakad/feeder-sync/penugasan/perlu-sync
+
+Query: `tahun` (bawaan tahun akademik aktif), `page` (1), `per_page` (15, maks 50), `sort_order` (bawaan `asc`), `search`, `batch` (1, maks 40). Pratinjau, tidak menulis: tiap request hanya mengambil satu batch 500 baris Feeder (di-cache 5 menit); `meta` memuat `batch` dan `batch_total` (`null` bila count Feeder tidak tersedia), pencarian berlaku pada batch tersebut.
+
+```json
+{"status":"success","message":"Daftar penugasan perlu sync berhasil diambil.","data":[{"id":"uuid","dosen_id":1,"program_studi_id":2,"nama_dosen":"Ada","nidn":"0001","program_studi":"Farmasi","nomor_surat_tugas":"ST-1","tanggal_surat_tugas":"2026-05-25","tmt_surat_tugas":"2026-05-25","is_homebase":true,"alasan":"Baru","perubahan":[],"halangan":null}],"meta":{"current_page":1,"last_page":1,"per_page":15,"total":1,"from":1,"to":1,"tahun":2026,"tahun_list":[2026,2025],"batch":1,"batch_total":1}}
+```
+
+### POST /api/v1/siakad/feeder-sync/penugasan/sync
+
+```json
+{"tahun":2026,"ids":["uuid-registrasi-dosen"]}
+```
+
+`tahun` 4 digit, `ids` 1-50. Response `202` berisi `data.progress_id`. Worker mengambil `GetListPenugasanDosen` per 500 (maks 40 halaman), menyimpan tiap batch sebelum batch berikutnya, total dari `GetCountPenugasanSemuaDosen`. Disimpan pada semester Ganjil; kunci dosen + prodi + semester, sehingga idempoten. Dilewati dengan alasan: penugasan berakhir, dosen/prodi belum ada, ganda. Nilai kosong tidak menimpa data lokal. Tidak ada penghapusan. `fetched = created + updated + skipped`; tiap alasan skip ada di `alasan_skip`. Penugasan yang pernah dihapus di SIAKAD tetapi masih aktif di Feeder dipulihkan.
+
+Sync seluruh penugasan tahun aktif juga bisa lewat `POST /api/admin/api-integrations/{id}/sync` pada integrasi `siakad_penugasan_dosen`.
+
+### GET /api/v1/siakad/feeder-sync/progress/{progressId}
+
+Hanya peminta atau superadmin. `status`: `queued`, `running`, `completed`, `failed`.
+
+```json
+{"status":"success","message":"Progres sinkronisasi berhasil diambil.","data":{"progress_id":"uuid","status":"completed","phase":"completed","progress":100,"processed":92,"total":92,"message":"Sinkronisasi penugasan dosen PDDIKTI selesai.","result":{"processed":92,"fetched":92,"created":77,"updated":0,"skipped":15,"alasan_skip":[{"id":"uuid","pesan":"Penugasan sudah berakhir di Feeder."}],"berhasil":77,"gagal":15,"rincian":[{"id":"uuid","nama":"Ada","status":"success","pesan":null}]}}}
+```
+
+`404` `{"status":"error","message":"Proses sinkronisasi tidak ditemukan atau sudah kedaluwarsa."}`
+
+### GET /api/v1/siakad/feeder-sync/penugasan/prerequisites dan /dosen/prerequisites
+
+Query `tahun` (penugasan). Dosen tidak punya prasyarat (`data: []`).
+
+```json
+{"status":"success","message":"Prasyarat sinkronisasi berhasil diambil.","data":[{"key":"siakad_tahun_akademik","name":"Semester Ganjil 2026","required":true,"ready":true,"data_count":1}]}
 ```
 
 ---

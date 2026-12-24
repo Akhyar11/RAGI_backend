@@ -265,3 +265,32 @@ Pengaturan IAM menyimpan `third_party_registration_role` sebagai slug role akun 
 
 - Hanya menyajikan PDF yang telah dibuat dengan nomor SK resmi Arsip.
 - Selama permohonan belum disetujui atau nomor resmi belum tersedia, kembalikan `409 Conflict`; endpoint tidak membuat nomor internal atau PDF sementara.
+
+---
+
+## SIAKAD: Sync PDDikti (`/api/v1/siakad/feeder-sync`)
+
+Izin `siakad.feeder.manage` untuk semua endpoint (`403` tanpa izin). Aksi tulis ke Neo Feeder mati kecuali `NEO_FEEDER_PUSH_ENABLED=true` (`400`). Token Feeder tidak dikirim ke klien (`GET /token` -> `data {connected}`). Sync berjalan di queue; worker wajib hidup.
+
+- `GET /api/v1/siakad/feeder-sync/dosen/perlu-sync?page&per_page(<=50)&search&sort_order` → `{status, message, data: [...], meta}`, item `{id, nidn, nuptk, nip, nama_lengkap, jenis_kelamin, tanggal_lahir, program_studi, status_aktif, id_feeder, updated_at, last_synced_at, alasan, perubahan: [{field, lokal, feeder}], pesan}`.
+- `POST /api/v1/siakad/feeder-sync/dosen/sync` `{dosen_ids: int[] (1-50)}` → `202 data {progress_id}` (job queue; worker wajib berjalan). Hasil di progres: `{fetched, created, updated, skipped, alasan_skip, berhasil, gagal, rincian}`. Data lokal tidak ditimpa; tidak ada data dikirim ke Feeder.
+- `GET /api/v1/siakad/feeder-sync/penugasan/perlu-sync?tahun&page&per_page(<=50)&search&sort_order&batch` → `{status, message, data: [...], meta}` (`meta` memuat `tahun`, `tahun_list`, `batch`, `batch_total`; satu batch 500 baris Feeder per request). Item: `{id (id_registrasi_dosen), nama_dosen, nidn, program_studi, nomor_surat_tugas, tanggal_surat_tugas, tmt_surat_tugas, is_homebase, alasan: Baru|Berubah, perubahan: [{field, lokal, feeder}], halangan}`. Hanya yang baru atau berbeda dari lokal. `tahun` bawaan = tahun akademik aktif.
+- `POST /api/v1/siakad/feeder-sync/penugasan/sync` `{tahun, ids: string[] (1-50)}` → `202 data {progress_id}`. Menulis `siakad_dosen_penugasan` (semester Ganjil) per batch 500. `422 errors.prasyarat` bila prasyarat kurang, `409` bila sedang berjalan.
+- `GET /api/v1/siakad/feeder-sync/progress/{progressId}` → `data {status: queued|running|completed|failed, progress, processed, total, message, result}`.
+- `GET /api/v1/siakad/feeder-sync/{dosen|penugasan}/prerequisites` → `data [{key, name, required, ready, data_count}]`.
+- Registry IAM baru: `siakad_penugasan_dosen` (`GetListPenugasanDosen`, count `GetCountPenugasanSemuaDosen`).
+
+Integrasi `siakad_penugasan_dosen`: `GetListPenugasanDosen` per 500 (maks 40 halaman), disimpan per batch pada semester Ganjil, kunci dosen + prodi + semester (idempoten), `fetched = created + updated + skipped`. Jalur IAM `POST /api/admin/api-integrations/{id}/sync` menolak `422 errors.prasyarat` bila prasyarat kurang.
+
+**Mapping penugasan:** `id_registrasi_dosen` -> `siakad_dosen_penugasan.id_feeder`, `id_dosen` -> `siakad_dosen.id_feeder`, `id_prodi` -> `siakad_program_studi.id_feeder`, `id_tahun_ajaran` -> semester Ganjil (`{tahun}1`). Count: `GetCountPenugasanSemuaDosen`.
+
+**Mapping dosen:** `GetListDosen` dicari lewat `id_feeder`, lalu NIDN. Data ganda, tidak ditemukan, atau ID Feeder yang sudah dipakai dosen lain dilaporkan gagal. Data lokal tidak ditimpa.
+
+**Skip penugasan** (alasan di `alasan_skip`): penugasan berakhir, dosen/prodi belum ada, penugasan ganda, baris tanpa ID registrasi, tidak berubah atau tidak dipilih. Penugasan yang terhapus di SIAKAD tetapi masih aktif di Feeder dipulihkan.
+
+**Queue & progres:** satu lock per domain, progres disimpan 2 jam, batch 500 disimpan sebelum batch berikutnya.
+
+**Error upstream:**
+- `GET penugasan/perlu-sync` -> `502 {status: "error", message}`
+- Uji Koneksi -> `502 {status: "error", message}`
+- Kegagalan di worker, atau data melebihi 40 halaman -> progres `status: failed`, lock dilepas; batch yang sudah tersimpan tetap ada.

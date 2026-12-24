@@ -343,6 +343,7 @@ class IamApiIntegrationController extends Controller
                 'krs' => app(KrsHistorisIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
                 'nilai' => app(NilaiHistorisIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
                 'tahun_akademik' => app(TahunAkademikIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
+                'penugasan_dosen' => app(\App\Services\Siakad\FeederPenugasanSyncService::class)->testPddiktiConnection($action ?? ''),
                 default => app(MataKuliahIntegrationSyncService::class)->testPddiktiConnection($action ?? ''),
             };
             $this->recordIntegrationTestAudit($request, $integration, $oldValues, ['test_status' => 'success']);
@@ -529,6 +530,21 @@ class IamApiIntegrationController extends Controller
             return $this->startPddiktiMahasiswaSync($request, $integration, $oldValues);
         }
 
+        if ($integration->key === 'siakad_penugasan_dosen' && $integration->source_type === 'pddikti') {
+            $service = app(\App\Services\Siakad\FeederPenugasanSyncService::class);
+            $kurang = collect($service->prasyarat($service->tahunAktif()))->where('ready', false)->pluck('name')->all();
+            // Standar sync (audit 03, butir 4): data wajib belum ada ditolak 422 dengan `errors.prasyarat`.
+            if ($kurang !== []) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Prasyarat belum terpenuhi: '.implode(', ', $kurang).'.',
+                    'errors' => ['prasyarat' => $kurang],
+                ], 422);
+            }
+
+            return $this->startPddiktiQueuedSync($request, $integration, $oldValues, $service);
+        }
+
         if ($integration->module === 'siakad'
             && $integration->source_type === 'pddikti'
             && ($integration->source_schemas['pddikti']['target_entity'] ?? null) === 'dosen') {
@@ -676,8 +692,22 @@ class IamApiIntegrationController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Prasyarat sinkronisasi berhasil diambil.',
-            'data' => $prerequisites->check(IamApiIntegration::findOrFail($id)),
+            'data' => $this->daftarPrasyarat(IamApiIntegration::findOrFail($id), $prerequisites),
         ]);
+    }
+
+    private function daftarPrasyarat(IamApiIntegration $integration, \App\Services\IAM\ObeSyncPrerequisites $prerequisites): array
+    {
+        if ($integration->key !== 'siakad_penugasan_dosen') {
+            return $prerequisites->check($integration);
+        }
+
+        $service = app(\App\Services\Siakad\FeederPenugasanSyncService::class);
+
+        return array_map(
+            fn (array $item) => $item + ['running' => false, 'last_status' => null, 'last_synced_at' => null],
+            $service->prasyarat($service->tahunAktif())
+        );
     }
 
     public function studentSyncProgress(Request $request, string $progressId): JsonResponse
@@ -692,7 +722,7 @@ class IamApiIntegrationController extends Controller
         }
         $progress = null;
         $progressKey = null;
-        foreach (['siakad-mahasiswa-pddikti-sync:', 'siakad-dosen-pddikti-sync:', 'siakad-kelas-pddikti-sync:', 'siakad-prodi-pddikti-sync:', 'siakad-matkul-pddikti-sync:', 'siakad-skala-pddikti-sync:', 'siakad-krs-pddikti-sync:', 'siakad-nilai-pddikti-sync:', ObeCustomApiIntegrationSyncService::PROGRESS_PREFIX] as $prefix) {
+        foreach (['siakad-mahasiswa-pddikti-sync:', 'siakad-dosen-pddikti-sync:', 'siakad-kelas-pddikti-sync:', 'siakad-prodi-pddikti-sync:', 'siakad-matkul-pddikti-sync:', 'siakad-skala-pddikti-sync:', 'siakad-krs-pddikti-sync:', 'siakad-nilai-pddikti-sync:', 'siakad-penugasan-pddikti-sync:', ObeCustomApiIntegrationSyncService::PROGRESS_PREFIX] as $prefix) {
             if ($progress = Cache::get($prefix . $progressId)) {
                 $progressKey = $prefix . $progressId;
                 break;
@@ -716,7 +746,8 @@ class IamApiIntegrationController extends Controller
             'status' => 'success',
             'message' => match (true) {
                 str_starts_with((string) $progressKey, ObeCustomApiIntegrationSyncService::PROGRESS_PREFIX) => 'Progres sinkronisasi OBE berhasil diambil.',
-                str_contains((string) $progressKey, 'dosen') => 'Progres sinkronisasi dosen berhasil diambil.',
+                str_contains((string) $progressKey, '-dosen-') => 'Progres sinkronisasi dosen berhasil diambil.',
+                str_contains((string) $progressKey, 'penugasan') => 'Progres sinkronisasi penugasan dosen berhasil diambil.',
                 str_contains((string) $progressKey, 'kelas') => 'Progres sinkronisasi kelas berhasil diambil.',
                 str_contains((string) $progressKey, 'prodi') => 'Progres sinkronisasi program studi berhasil diambil.',
                 str_contains((string) $progressKey, 'matkul') => 'Progres sinkronisasi mata kuliah berhasil diambil.',
@@ -812,7 +843,7 @@ class IamApiIntegrationController extends Controller
         Request $request,
         IamApiIntegration $integration,
         array $oldValues,
-        ProgramStudiIntegrationSyncService|MataKuliahIntegrationSyncService|SkalaNilaiIntegrationSyncService|KrsHistorisIntegrationSyncService|NilaiHistorisIntegrationSyncService $syncService
+        ProgramStudiIntegrationSyncService|MataKuliahIntegrationSyncService|SkalaNilaiIntegrationSyncService|KrsHistorisIntegrationSyncService|NilaiHistorisIntegrationSyncService|\App\Services\Siakad\FeederPenugasanSyncService $syncService
     ): JsonResponse {
         $label = $syncService->syncLabel();
         $supportsPreview = $syncService instanceof NilaiHistorisIntegrationSyncService;

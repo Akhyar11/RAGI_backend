@@ -446,8 +446,14 @@ $menus = \App\Support\MenuCatalog::definitions();
                 '/siakad/master/skala-nilai',
                 '/siakad/master/referensi',
                 '/siakad/master/tipe-referensi',
-                '#feeder_siakad',
+                '#sync_pddikti_siakad',
                 '/siakad/feeder-sync',
+                '/siakad/feeder-sync/penugasan',
+                '/siakad/feeder-sync/mahasiswa',
+                '/siakad/feeder-sync/akademik',
+                '/siakad/feeder-sync/perkuliahan',
+                '/siakad/feeder-sync/mappings',
+                '/siakad/feeder-sync/logs',
                 '/siakad/panduan',
             ])
             ->pluck('id')

@@ -4,12 +4,23 @@ namespace App\Http\Controllers\API\Siakad;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Cache;
+use App\Services\AuditLogService;
+use App\Services\IAM\ApiIntegrationSyncException;
+use App\Models\IamApiIntegration;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use App\Services\Siakad\NeoFeederService;
+use App\Services\Siakad\FeederException;
 use App\Services\Siakad\NeoFeederSyncService;
 use App\Models\Siakad\FeederSyncLog;
 use App\Models\Siakad\FeederMapping;
 use App\Http\Requests\Siakad\SaveFeederConfigRequest;
 use App\Http\Requests\Siakad\TriggerFeederSyncRequest;
+use App\Http\Requests\Siakad\SyncDosenRequest;
+use App\Http\Requests\Siakad\SyncPenugasanRequest;
+use App\Services\Siakad\FeederPenugasanSyncService;
+use App\Services\Siakad\FeederDosenSyncService;
 
 class FeederSyncController extends Controller
 {
@@ -65,6 +76,155 @@ class FeederSyncController extends Controller
                 'message' => $e->getMessage()
             ], 503);
         }
+    }
+
+    public function dosenPerluSync(Request $request, FeederDosenSyncService $service)
+    {
+        $this->pastikanBolehKelolaFeeder($request);
+
+        $page = $service->perluSync($request->string('search')->trim()->value() ?: null, $this->perPage($request), $this->sortOrder($request, 'desc'));
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Daftar dosen perlu sync berhasil diambil.',
+            'data' => $page->items(),
+            'meta' => $this->meta($page),
+        ]);
+    }
+
+    private function sortOrder(Request $request, string $bawaan): string
+    {
+        $sort = $request->query('sort_order');
+
+        return in_array($sort, ['asc', 'desc'], true) ? $sort : $bawaan;
+    }
+
+    private function perPage(Request $request): int
+    {
+        return min(max($request->integer('per_page', 15), 1), 50);
+    }
+
+    /** @return array<string, int|null> */
+    private function meta(LengthAwarePaginator $page): array
+    {
+        return [
+            'current_page' => $page->currentPage(),
+            'last_page' => $page->lastPage(),
+            'per_page' => $page->perPage(),
+            'total' => $page->total(),
+            'from' => $page->firstItem(),
+            'to' => $page->lastItem(),
+        ];
+    }
+
+    public function syncDosen(SyncDosenRequest $request, FeederDosenSyncService $service)
+    {
+        return $this->antrekan($request, $service, 'siakad_dosen', ['dosen_ids' => array_map('intval', $request->validated('dosen_ids'))]);
+    }
+
+    public function progres(Request $request, string $progressId, FeederDosenSyncService $dosen, FeederPenugasanSyncService $penugasan)
+    {
+        $this->pastikanBolehKelolaFeeder($request);
+        $progres = \Illuminate\Support\Str::isUuid($progressId)
+            ? (Cache::get($dosen->progressPrefix().$progressId) ?? Cache::get($penugasan->progressPrefix().$progressId))
+            : null;
+
+        if (! is_array($progres)) {
+            return response()->json(['status' => 'error', 'message' => 'Proses sinkronisasi tidak ditemukan atau sudah kedaluwarsa.'], 404);
+        }
+        if ((int) ($progres['requested_by'] ?? 0) !== (int) $request->user()->id && ! $request->user()->isSuperAdmin()) {
+            return response()->json(['status' => 'error', 'message' => 'Anda tidak memiliki akses ke progres ini.'], 403);
+        }
+        unset($progres['options']);
+
+        return response()->json(['status' => 'success', 'message' => 'Progres sinkronisasi berhasil diambil.', 'data' => $progres]);
+    }
+
+    public function dosenPrasyarat(Request $request)
+    {
+        $this->pastikanBolehKelolaFeeder($request);
+        // Pencocokan dosen tidak bergantung pada data lain.
+        return response()->json(['status' => 'success', 'message' => 'Prasyarat sinkronisasi berhasil diambil.', 'data' => []]);
+    }
+
+    public function penugasanPrasyarat(Request $request, FeederPenugasanSyncService $service)
+    {
+        $this->pastikanBolehKelolaFeeder($request);
+        $tahun = (int) ($request->validate(['tahun' => 'nullable|integer|digits:4'])['tahun'] ?? $service->tahunAktif());
+
+        return response()->json(['status' => 'success', 'message' => 'Prasyarat sinkronisasi berhasil diambil.', 'data' => $service->prasyarat($tahun)]);
+    }
+
+    private function pastikanBolehKelolaFeeder(Request $request): void
+    {
+        abort_unless($request->user()?->hasPermission('siakad.feeder.manage'), 403, 'Anda tidak memiliki izin sinkronisasi Feeder.');
+    }
+
+    private function antrekan(Request $request, FeederDosenSyncService|FeederPenugasanSyncService $service, string $key, array $opsi)
+    {
+        $integrasi = IamApiIntegration::where('key', $key)->first();
+        if ($integrasi === null) {
+            return response()->json(['status' => 'error', 'message' => 'Integrasi belum terdaftar. Jalankan IamApiIntegrationSeeder.'], 400);
+        }
+
+        try {
+            $hasil = $service->queuePddikti($integrasi, $request->user()->id, $opsi);
+        } catch (ApiIntegrationSyncException $e) {
+            return response()->json(['status' => 'error', 'message' => $e->getMessage()], $e->statusCode);
+        }
+
+        try {
+            AuditLogService::record(module: 'SIAKAD', action: 'sync_queued', tableName: 'iam_api_integrations', recordId: $integrasi->id, oldValues: null, newValues: ['progress_id' => $hasil['progress_id']], request: $request);
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit enqueue sync Feeder.', ['error' => $e->getMessage()]);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Sinkronisasi {$service->syncLabel()} dijadwalkan.",
+            'data' => $hasil,
+        ], 202);
+    }
+
+    public function penugasanPerluSync(Request $request, FeederPenugasanSyncService $service)
+    {
+        $this->pastikanBolehKelolaFeeder($request);
+        $filter = $request->validate(['tahun' => 'nullable|integer|digits:4', 'search' => 'nullable|string|max:100', 'batch' => 'nullable|integer|min:1|max:40']);
+        $tahun = (int) ($filter['tahun'] ?? $service->tahunAktif());
+
+        try {
+            $hasil = $service->perluSync($tahun, $filter['search'] ?? null, max($request->integer('page', 1), 1), $this->perPage($request), $this->sortOrder($request, 'asc'), (int) ($filter['batch'] ?? 1));
+        } catch (FeederException $e) {
+            return response()->json(['status' => 'error', 'message' => $e->getMessage()], 502);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Daftar penugasan perlu sync berhasil diambil.',
+            'data' => $hasil['page']->items(),
+            'meta' => $this->meta($hasil['page']) + [
+                'tahun' => $tahun,
+                'tahun_list' => $service->daftarTahun(),
+                'batch' => $hasil['batch'],
+                'batch_total' => $hasil['batch_total'],
+            ],
+        ]);
+    }
+
+    public function syncPenugasan(SyncPenugasanRequest $request, FeederPenugasanSyncService $service)
+    {
+        $tahun = (int) $request->validated('tahun');
+        $kurang = collect($service->prasyarat($tahun))->where('ready', false)->pluck('name')->all();
+        // Standar sync (audit 03, butir 4): data wajib belum ada ditolak 422 dengan `errors.prasyarat`.
+        if ($kurang !== []) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Prasyarat belum terpenuhi: '.implode(', ', $kurang).'.',
+                'errors' => ['prasyarat' => $kurang],
+            ], 422);
+        }
+
+        return $this->antrekan($request, $service, 'siakad_penugasan_dosen', ['tahun' => $tahun, 'ids' => $request->validated('ids')]);
     }
 
     public function triggerSync(TriggerFeederSyncRequest $request)

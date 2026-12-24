@@ -35,6 +35,13 @@ Route::prefix('feeder-sync')->middleware('permission:siakad.feeder.manage')->gro
     Route::post('/config', [FeederSyncController::class, 'saveConfig']);
     Route::get('/token', [FeederSyncController::class, 'getToken']);
     Route::post('/trigger', [FeederSyncController::class, 'triggerSync']);
+    Route::get('/dosen/perlu-sync', [FeederSyncController::class, 'dosenPerluSync']);
+    Route::post('/dosen/sync', [FeederSyncController::class, 'syncDosen']);
+    Route::get('/penugasan/perlu-sync', [FeederSyncController::class, 'penugasanPerluSync']);
+    Route::post('/penugasan/sync', [FeederSyncController::class, 'syncPenugasan']);
+    Route::get('/dosen/prerequisites', [FeederSyncController::class, 'dosenPrasyarat']);
+    Route::get('/penugasan/prerequisites', [FeederSyncController::class, 'penugasanPrasyarat']);
+    Route::get('/progress/{progressId}', [FeederSyncController::class, 'progres']);
     Route::get('/logs', [FeederSyncController::class, 'getLogs']);
     Route::get('/mappings', [FeederSyncController::class, 'getMappings']);
 });

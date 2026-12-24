@@ -107,10 +107,10 @@ trait QueuesPddiktiSync
     /**
      * Total dari action count Neo Feeder yang terverifikasi (null bila tidak tersedia/ditolak/timeout: progress indeterminate).
      */
-    protected function fetchPddiktiCount(string $action): ?int
+    protected function fetchPddiktiCount(string $action, string $filter = ''): ?int
     {
         try {
-            $response = $this->neoFeeder->request($action, ['filter' => '']);
+            $response = $this->neoFeeder->request($action, ['filter' => $filter]);
         } catch (\Throwable) {
             return null;
         }

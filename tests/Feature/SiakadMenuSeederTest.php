@@ -149,4 +149,22 @@ class SiakadMenuSeederTest extends TestCase
         $this->assertNotEmpty($grup->where('kelompok', 'Mahasiswa'));
         $this->assertSame([], $grup->whereNotIn('kelompok', ['Mahasiswa'])->where('url', '!=', '/siakad/panduan')->pluck('url')->all());
     }
+
+    public function test_grup_sync_pddikti_hanya_untuk_admin_siakad_dan_aman_diulang(): void
+    {
+        $this->seed(MenuSeeder::class);
+        $this->seed(SiakadMenuSeeder::class);
+        $sebelum = $this->snapshot();
+        $this->seed(SiakadMenuSeeder::class);
+        $this->assertSame($sebelum, $this->snapshot());
+
+        $grup = DB::table('core_menus')->where('url', '#sync_pddikti_siakad')->first();
+        $this->assertSame(['SYNC PDDIKTI', 'Akademik'], [$grup->name, $grup->section]);
+        $peran = DB::table('core_menu_role as mr')->join('core_roles as r', 'r.id', '=', 'mr.role_id')->where('mr.menu_id', $grup->id)->pluck('r.slug')->all();
+        $this->assertContains('admin_siakad', $peran);
+        $this->assertSame([], array_values(array_intersect($peran, ['dosen', 'mahasiswa'])));
+        $urls = DB::table('core_menus')->where('parent_id', $grup->id)->pluck('url');
+        $this->assertContains('/siakad/feeder-sync', $urls);
+        $this->assertContains('/siakad/feeder-sync/penugasan', $urls);
+    }
 }

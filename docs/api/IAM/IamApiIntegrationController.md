@@ -1246,3 +1246,29 @@ Alasan skip: `identitas_kosong`, `terlalu_panjang`, `tahun_ajaran_tidak_valid`, 
 - Program Studi, Mata Kuliah, Dosen, dan CPL tidak dibuat dari RPS. Tidak ada data yang dihapus; data terhapus lokal tidak dipulihkan.
 - Pratinjau menulis lalu membatalkan transaksi. Ringkasan menambah `rincian`.
 
+---
+
+## Integrasi `siakad_penugasan_dosen` (PDDikti, hanya baca)
+
+Headers: `Authorization: Bearer {token}`, `Accept: application/json`.
+
+`POST /api/admin/api-integrations/{id}/sync` mengantrekan sync seluruh penugasan tahun akademik aktif (`202` `{"status":"success","data":{"progress_id":"uuid"}}`); queue worker wajib berjalan. Source action `GetListPenugasanDosen`, count action `GetCountPenugasanSemuaDosen` (diverifikasi pada Feeder kampus), batch 500.
+
+| Prasyarat | Wajib |
+|---|---|
+| Semester Ganjil tahun tersebut di Tahun Akademik | Ya |
+| Dosen ber-ID Feeder | Ya |
+| Program studi ber-ID Feeder | Ya |
+
+Daftar yang sama tersedia di `GET /api/admin/api-integrations/{id}/prerequisites`.
+
+**Mapping:** `id_dosen` -> `siakad_dosen.id_feeder`, `id_prodi` -> `siakad_program_studi.id_feeder`, semester Ganjil tahun ajaran. **Idempoten:** kunci dosen + prodi + semester. **Batch:** 500 baris, maks 40 halaman (lewat batas = `failed`), disimpan per batch sebelum batch berikutnya. **Hasil:** `fetched = created + updated + skipped`, alasan di `alasan_skip`. **Uji Koneksi** (`POST /api/admin/api-integrations/{id}/test`) hanya membaca 1 baris.
+
+Galat:
+
+`401` `{"message":"Unauthenticated."}`
+`403` `{"status":"error","message":"This action is unauthorized."}`
+`404` `{"status":"error","message":"Proses sinkronisasi tidak ditemukan atau sudah kedaluwarsa."}`
+`409` `{"status":"error","message":"Sinkronisasi penugasan dosen PDDIKTI sedang berjalan. Tunggu hingga selesai."}`
+`422` `{"status":"error","message":"Prasyarat belum terpenuhi: Dosen ber-ID Feeder.","errors":{"prasyarat":["Dosen ber-ID Feeder"]}}`
+`502` `{"status":"error","message":"Koneksi Neo Feeder gagal. Periksa konfigurasi dan hak akses GetListPenugasanDosen."}`

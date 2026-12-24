@@ -69,7 +69,7 @@ abstract class AbstractSyncPddiktiJob implements ShouldQueue
                 'status' => 'failed',
                 'phase' => 'failed',
                 'progress' => null,
-                'message' => $exception instanceof ApiIntegrationSyncException
+                'message' => $exception instanceof ApiIntegrationSyncException || $exception instanceof \App\Services\Siakad\FeederException
                     ? $exception->getMessage()
                     : "Sinkronisasi {$service->syncLabel()} gagal. Periksa log aplikasi untuk detail teknis.",
                 'finished_at' => now()->toISOString(),
