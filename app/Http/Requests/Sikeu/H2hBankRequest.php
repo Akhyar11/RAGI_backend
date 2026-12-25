@@ -76,6 +76,15 @@ class H2hBankRequest extends FormRequest
         ], $this->authorizationFailureCode === '91' ? 500 : 400));
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('kodeChannel') && is_scalar($this->input('kodeChannel'))) {
+            $this->merge([
+                'kodeChannel' => trim((string) $this->input('kodeChannel')),
+            ]);
+        }
+    }
+
     public function rules(): array
     {
         $rules = [
@@ -91,13 +100,13 @@ class H2hBankRequest extends FormRequest
         if (in_array($action, ['inquiry', 'payment', 'reversal'], true)) {
             $rules += [
                 'kodeBiller' => 'required|string',
-                'kodeChannel' => 'required|numeric',
+                'kodeChannel' => 'required|string|max:50',
                 'kodeTerminal' => 'required|string',
             ];
         }
 
         if ($action === 'inquiry') {
-            $rules['totalNominal'] = ['required', 'numeric', 'min:0', 'regex:/^\d+$/'];
+            $rules['totalNominal'] = ['nullable', 'numeric', 'min:0', 'regex:/^\d+$/'];
         } elseif (in_array($action, ['payment', 'reversal'], true)) {
             $rules += [
                 'idTagihan' => 'required|string|max:30',

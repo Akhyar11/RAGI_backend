@@ -86,7 +86,8 @@ Digunakan oleh ATM, Mobile Banking, atau Teller Bank BTN Syariah untuk mengecek 
 }
 ```
 *Formula Checksum Inquiry*: `SHA1(nomorPembayaran + secret MAJA/BTNS + tanggalTransaksi)`. Timestamp menggunakan `YYYYMMDDhhmmss`. Secret dibaca dari konfigurasi H2H RAG (`webhook_token_encrypted`) atau environment `SECRET_KEY_BTNS`.
-`totalNominal` pada request inquiry diterima sebagai nominal input dari channel; nilai tagihan yang ditampilkan tetap dihitung ulang dari tagihan RAG.
+`totalNominal` pada request inquiry bersifat opsional (`nullable`, tanpa separator jika diisi); nilai tagihan yang ditampilkan tetap dihitung ulang dari tagihan RAG.
+Pada action `inquiry`, `kodeChannel` menerima kode numerik (`6010`, `6011`, `6014`, `6017`, `7000`) maupun string spesifikasi MAJA (`ATM`, `TELLER`, `IBANK`, `FLAGGINGTOOLS`). Pada `payment` dan `reversal`, hanya kode numerik yang diizinkan.
 
 ### Response Sukses (200 OK)
 
@@ -200,7 +201,7 @@ Digunakan oleh Core Banking saat pembayaran berhasil. Transaksi atomik mengunci 
 
 ## 4. POST /api/v1/h2h/btns (Action: Reversal)
 
-Digunakan jika core banking perlu membatalkan transaksi yang telah dieksekusi (timeout settlement atau kesalahan terminal).
+Digunakan jika core banking perlu membatalkan transaksi yang telah dieksekusi (timeout settlement atau kesalahan terminal). Mendukung pembayaran tunggal maupun pembayaran gabungan (*batch* `PaymentCheckout`).
 
 ### Request Body
 

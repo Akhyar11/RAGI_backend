@@ -755,5 +755,135 @@ class H2hBankNativeTest extends TestCase
         $this->assertEquals('lunas', $t1->fresh()->status);
         $this->assertEquals('lunas', $t2->fresh()->status);
         $this->assertEquals(1500, (float) \App\Models\Sikeu\Pembayaran::whereIn('tagihan_id', [$t1->id, $t2->id])->sum('fee_amount'));
+
+        // 5. Reversal H2H untuk pembayaran batch mengembalikan kedua tagihan & saldo kas
+        $unitKasSaldoAfterPay = (float) UnitKas::where('bank_name', 'BSN')->value('saldo_saat_ini');
+        $tglRev = '20261210111500';
+        $revId = 'REV-B-'.uniqid();
+        $revPayload = [
+            'action' => 'reversal',
+            'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => '6017',
+            'kodeTerminal' => 'ATM_01',
+            'nomorPembayaran' => $custid,
+            'idTagihan' => $idTagihan,
+            'totalNominal' => '1501500',
+            'tanggalTransaksi' => $tglRev,
+            'tanggalTransaksiAsal' => $tgl,
+            'idTransaksi' => $revId,
+            'nomorJurnalPembukuan' => $jurnal,
+            'checksum' => sha1($custid.$this->secretKey.$tglRev.'1501500'.$jurnal),
+        ];
+
+        $this->postJson('/api/v1/h2h/btns', $revPayload)
+            ->assertStatus(200)
+            ->assertJson([
+                'rc' => '00',
+                'idTagihan' => $idTagihan,
+                'totalNominal' => '1501500',
+            ]);
+
+        $this->assertEquals('belum_bayar', $t1->fresh()->status);
+        $this->assertEquals('belum_bayar', $t2->fresh()->status);
+        $this->assertEquals(0.0, (float) $t1->fresh()->total_bayar);
+        $this->assertEquals(0.0, (float) $t2->fresh()->total_bayar);
+        $this->assertDatabaseHas('sikeu_pembayaran', [
+            'kode_transaksi' => $jurnal.'-'.$t1->id,
+            'status' => 'cancelled',
+        ]);
+        $this->assertDatabaseHas('sikeu_pembayaran', [
+            'kode_transaksi' => $jurnal.'-'.$t2->id,
+            'status' => 'cancelled',
+        ]);
+        $this->assertDatabaseHas('sikeu_h2h_reversals', [
+            'id_transaksi' => $revId,
+            'nomor_jurnal_pembukuan' => $jurnal,
+        ]);
+        $this->assertDatabaseHas('sikeu_payment_checkouts', [
+            'provider_id' => $idTagihan,
+            'status' => 'pending',
+        ]);
+        $this->assertDatabaseHas('core_audit_logs', [
+            'table_name' => 'sikeu_tagihan_mahasiswa',
+            'record_id' => $t1->id,
+            'action' => 'update',
+        ]);
+        $this->assertDatabaseHas('core_audit_logs', [
+            'table_name' => 'sikeu_tagihan_mahasiswa',
+            'record_id' => $t2->id,
+            'action' => 'update',
+        ]);
+        $this->assertDatabaseHas('core_audit_logs', [
+            'table_name' => 'sikeu_payment_checkouts',
+            'action' => 'update',
+        ]);
+        $this->assertEquals(
+            $unitKasSaldoAfterPay - 1500000,
+            (float) UnitKas::where('bank_name', 'BSN')->value('saldo_saat_ini')
+        );
+
+        // 6. Reversal ulang mengembalikan rc 94
+        $this->postJson('/api/v1/h2h/btns', $revPayload)
+            ->assertStatus(400)
+            ->assertJson(['rc' => '94']);
+    }
+
+    public function test_inquiry_accepts_maja_string_channels_and_omitted_total_nominal(): void
+    {
+        $nomorPembayaran = '13202199901';
+        TagihanMahasiswa::create([
+            'nomor_tagihan' => 'TAG-STR-CH-'.uniqid(),
+            'h2h_custid' => $nomorPembayaran,
+            'total_tagihan' => 250000,
+            'total_bayar' => 0,
+            'total_potongan' => 0,
+            'total_denda' => 0,
+            'status' => 'belum_bayar',
+            'source_system' => 'SIAKAD',
+        ]);
+
+        foreach (['ATM', 'TELLER', 'IBANK', 'FLAGGINGTOOLS'] as $idx => $channel) {
+            $tanggal = sprintf('20261210120%d00', $idx);
+            $payload = [
+                'action' => 'inquiry',
+                'kodeBank' => 'BTNS',
+                'kodeBiller' => '31310',
+                'kodeChannel' => $channel,
+                'kodeTerminal' => 'TERM_STR',
+                'nomorPembayaran' => $nomorPembayaran,
+                'tanggalTransaksi' => $tanggal,
+                'idTransaksi' => 'INQ-STR-'.$channel.'-'.uniqid(),
+                'checksum' => sha1($nomorPembayaran.$this->secretKey.$tanggal),
+            ];
+            if ($idx === 1) {
+                $payload['totalNominal'] = '';
+            }
+
+            $this->postJson('/api/v1/h2h/btns', $payload)
+                ->assertStatus(200)
+                ->assertJson([
+                    'rc' => '00',
+                    'nomorPembayaran' => $nomorPembayaran,
+                ]);
+        }
+
+        // Pada action payment, channel string tetap ditolak dengan rc 58
+        $payTanggal = '20261210121000';
+        $payJournal = 'JRN-STR-'.uniqid();
+        $this->postJson('/api/v1/h2h/btns', [
+            'action' => 'payment',
+            'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => 'FLAGGINGTOOLS',
+            'kodeTerminal' => 'TERM_STR',
+            'nomorPembayaran' => $nomorPembayaran,
+            'tanggalTransaksi' => $payTanggal,
+            'idTransaksi' => 'PAY-STR-'.uniqid(),
+            'idTagihan' => 'TAG-DUMMY',
+            'totalNominal' => '252750',
+            'nomorJurnalPembukuan' => $payJournal,
+            'checksum' => sha1($nomorPembayaran.$this->secretKey.$payTanggal.'252750'.$payJournal),
+        ])->assertStatus(400)->assertJson(['rc' => '58']);
     }
 }

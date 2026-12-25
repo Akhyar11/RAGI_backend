@@ -16,6 +16,14 @@ use Illuminate\Support\Facades\DB;
 
 class H2hBankService
 {
+    private const CHANNEL_VA_BSN = 'VA_BSN';
+
+    private const STATUS_PENDING = 'pending';
+
+    private const STATUS_SUCCESS = 'success';
+
+    private const STATUS_CANCELLED = 'cancelled';
+
     public function inquiry(array $payload): array
     {
         return DB::transaction(function () use ($payload): array {
@@ -249,11 +257,22 @@ class H2hBankService
                 );
             }
 
+            $batchCheckout = PaymentCheckout::query()
+                ->where('gateway_name', PaymentGatewayConfig::H2H)
+                ->where('token', $nomorPembayaran)
+                ->where('provider_id', $idTagihan)
+                ->lockForUpdate()
+                ->first();
+
+            if ($batchCheckout && is_array($batchCheckout->tagihan_ids) && count($batchCheckout->tagihan_ids) > 1) {
+                return $this->reverseBatchPayment($payload, $batchCheckout);
+            }
+
             $payment = Pembayaran::where('kode_transaksi', $nomorJurnal)->lockForUpdate()->first();
-            if (! $payment || $payment->channel_bayar !== 'VA_BSN') {
+            if (! $payment || $payment->channel_bayar !== self::CHANNEL_VA_BSN) {
                 throw new H2hBankException('Pembayaran asal belum diterima oleh biller', '63', 404);
             }
-            if ($payment->status !== 'success') {
+            if ($payment->status !== self::STATUS_SUCCESS) {
                 throw new H2hBankException('Transaksi sudah pernah di-reversal', '94', 400);
             }
 
@@ -722,6 +741,195 @@ class H2hBankService
             'fee' => $fee,
             'gross' => $grossAmount,
             'already_processed' => false,
+        ];
+    }
+
+    private function reverseBatchPayment(array $payload, PaymentCheckout $batchCheckout): array
+    {
+        $nomorPembayaran = trim((string) $payload['nomorPembayaran']);
+        $idTagihan = (string) $payload['idTagihan'];
+        $nomorJurnal = (string) $payload['nomorJurnalPembukuan'];
+        $grossAmount = (float) $payload['totalNominal'];
+        $tanggalAsal = $this->bankDate((string) $payload['tanggalTransaksiAsal']);
+
+        $tagihanIds = array_values(array_unique(array_map('intval', $batchCheckout->tagihan_ids)));
+        $tagihans = TagihanMahasiswa::whereIn('id', $tagihanIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+        if ($tagihans->count() !== count($tagihanIds)) {
+            throw new H2hBankException('Sebagian tagihan dalam billing gabungan tidak ditemukan', '12', 404);
+        }
+
+        $expectedCodes = array_map(fn (int $id) => $nomorJurnal.'-'.$id, $tagihanIds);
+        $payments = Pembayaran::whereIn('kode_transaksi', $expectedCodes)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('tagihan_id');
+
+        if ($payments->count() !== count($tagihanIds)) {
+            throw new H2hBankException('Pembayaran asal belum diterima oleh biller', '63', 404);
+        }
+
+        $totalPrincipal = 0.0;
+        $totalFee = 0.0;
+        foreach ($tagihanIds as $tid) {
+            $payment = $payments->get($tid);
+            if (! $payment || $payment->channel_bayar !== self::CHANNEL_VA_BSN) {
+                throw new H2hBankException('Pembayaran asal belum diterima oleh biller', '63', 404);
+            }
+            if ($payment->status !== self::STATUS_SUCCESS) {
+                throw new H2hBankException('Transaksi sudah pernah di-reversal', '94', 400);
+            }
+            if (! $payment->waktu_bayar || $payment->waktu_bayar->format('Y-m-d H:i:s') !== $tanggalAsal) {
+                throw new H2hBankException('Tanggal transaksi asal tidak sesuai dengan pembayaran', '12', 400);
+            }
+            $totalPrincipal += (float) $payment->jumlah_bayar;
+            $totalFee += (float) $payment->fee_amount;
+        }
+
+        if (abs($grossAmount - ($totalPrincipal + $totalFee)) > 0.009) {
+            throw new H2hBankException('Nominal reversal tidak sesuai dengan pembayaran', '13', 400);
+        }
+
+        $firstTagihan = $tagihans->get($tagihanIds[0]);
+        $firstPayment = $payments->get($tagihanIds[0]);
+        $oldFirstTagihan = array_intersect_key($firstTagihan->getOriginal(), array_flip(['total_bayar', 'status']));
+        $oldFirstPayment = $firstPayment->getOriginal();
+        $oldCheckout = $batchCheckout->getOriginal();
+        $auditEntries = [];
+
+        foreach ($tagihanIds as $tid) {
+            $tagihan = $tagihans->get($tid);
+            $payment = $payments->get($tid);
+            $principal = (float) $payment->jumlah_bayar;
+            $oldTagihan = array_intersect_key($tagihan->getOriginal(), array_flip(['total_bayar', 'status']));
+            $oldPayment = $payment->getOriginal();
+
+            $unitKas = $payment->unitKas
+                ? UnitKas::whereKey($payment->unit_kas_id)->lockForUpdate()->first()
+                : null;
+
+            $newTotalBayar = max(0, (float) $tagihan->total_bayar - $principal);
+            $totalBersih = (float) $tagihan->total_tagihan + (float) $tagihan->total_denda - (float) $tagihan->total_potongan;
+            $oldDetailSnapshots = $tagihan->details()->get(['id', 'terbayar'])->keyBy('id');
+            if ($oldDetailSnapshots->isNotEmpty() && DetailTagihan::kurangi($tagihan, $principal) > 0.009) {
+                throw new \RuntimeException('Alokasi pembayaran tidak dapat dikoreksi sepenuhnya.');
+            }
+            if ($oldDetailSnapshots->isNotEmpty()) {
+                $updatedDetails = $tagihan->details()->get(['id', 'terbayar']);
+                foreach ($updatedDetails as $detail) {
+                    $oldTerbayar = $oldDetailSnapshots->get($detail->id)?->terbayar;
+                    if ((float) $oldTerbayar !== (float) $detail->terbayar) {
+                        $auditEntries[] = [
+                            'action' => 'update',
+                            'table' => $detail->getTable(),
+                            'record_id' => (int) $detail->id,
+                            'old_values' => ['terbayar' => $oldTerbayar],
+                            'new_values' => ['terbayar' => $detail->terbayar],
+                        ];
+                    }
+                }
+            }
+            $tagihan->update([
+                'total_bayar' => $newTotalBayar,
+                'status' => $this->statusTagihan($newTotalBayar, $totalBersih),
+            ]);
+            if ($unitKas) {
+                $oldUnitKasSaldo = $unitKas->saldo_saat_ini;
+                $unitKas->decrement('saldo_saat_ini', $principal);
+                $auditEntries[] = [
+                    'action' => 'update',
+                    'table' => $unitKas->getTable(),
+                    'record_id' => (int) $unitKas->id,
+                    'old_values' => ['saldo_saat_ini' => $oldUnitKasSaldo],
+                    'new_values' => ['saldo_saat_ini' => $unitKas->fresh()->saldo_saat_ini],
+                ];
+            }
+
+            $payment->update([
+                'status' => self::STATUS_CANCELLED,
+                'catatan' => trim((string) $payment->catatan.' [REVERSAL BANK: '.(string) $payload['idTransaksi'].']'),
+            ]);
+            $jurnalKoreksi = JurnalSikeuService::jurnalKoreksiPembayaran($payment, 'Reversal H2H BTNS Batch '.$nomorJurnal);
+            $auditEntries[] = [
+                'action' => 'create',
+                'table' => $jurnalKoreksi->getTable(),
+                'record_id' => (int) $jurnalKoreksi->id,
+                'old_values' => null,
+                'new_values' => $jurnalKoreksi->toArray(),
+            ];
+
+            $auditEntries[] = [
+                'action' => 'update',
+                'table' => 'sikeu_pembayaran',
+                'record_id' => (int) $payment->id,
+                'old_values' => $oldPayment,
+                'new_values' => $payment->getChanges(),
+            ];
+            $auditEntries[] = [
+                'action' => 'update',
+                'table' => 'sikeu_tagihan_mahasiswa',
+                'record_id' => (int) $tagihan->id,
+                'old_values' => $oldTagihan,
+                'new_values' => $tagihan->getChanges(),
+            ];
+        }
+
+        $batchCheckout->update(['status' => self::STATUS_PENDING]);
+        $auditEntries[] = [
+            'action' => 'update',
+            'table' => 'sikeu_payment_checkouts',
+            'record_id' => (int) $batchCheckout->id,
+            'old_values' => ['status' => $oldCheckout['status'] ?? null],
+            'new_values' => $batchCheckout->getChanges(),
+        ];
+
+        $reversal = H2hReversal::create([
+            'id_transaksi' => (string) $payload['idTransaksi'],
+            'tanggal_transaksi' => $this->bankDate((string) $payload['tanggalTransaksi']),
+            'tanggal_transaksi_asal' => $tanggalAsal,
+            'nomor_pembayaran' => $nomorPembayaran,
+            'nomor_jurnal_pembukuan' => $nomorJurnal,
+            'total_nominal' => $grossAmount,
+            'kode_bank' => (string) $payload['kodeBank'],
+            'checksum' => (string) $payload['checksum'],
+        ]);
+        array_unshift($auditEntries, [
+            'action' => 'create',
+            'table' => 'sikeu_h2h_reversals',
+            'record_id' => (int) $reversal->id,
+            'old_values' => null,
+            'new_values' => $reversal->toArray(),
+        ]);
+
+        $inquiries = H2hInquiry::where('nomor_pembayaran', $nomorPembayaran)
+            ->where('id_tagihan', $idTagihan)
+            ->whereNotNull('paid_at')
+            ->lockForUpdate()
+            ->get();
+        foreach ($inquiries as $inquiry) {
+            $oldPaidAt = $inquiry->paid_at;
+            $inquiry->update(['paid_at' => null]);
+            $auditEntries[] = [
+                'action' => 'update',
+                'table' => 'sikeu_h2h_inquiries',
+                'record_id' => (int) $inquiry->id,
+                'old_values' => ['paid_at' => $oldPaidAt],
+                'new_values' => $inquiry->getChanges(),
+            ];
+        }
+
+        return [
+            'payment' => $firstPayment,
+            'tagihan' => $firstTagihan,
+            'old_payment' => $oldFirstPayment,
+            'new_payment' => $firstPayment->getChanges(),
+            'old_tagihan' => $oldFirstTagihan,
+            'reversal' => $reversal,
+            'principal' => $totalPrincipal,
+            'fee' => $totalFee,
+            'gross' => $grossAmount,
+            'audit_entries' => $auditEntries,
         ];
     }
 }

@@ -17,6 +17,10 @@ use Throwable;
 
 class H2hBankController extends Controller
 {
+    private const NUMERIC_CHANNELS = ['6010', '6011', '6014', '6017', '7000'];
+
+    private const INQUIRY_STRING_CHANNELS = ['ATM', 'TELLER', 'IBANK', 'FLAGGINGTOOLS'];
+
     public function __construct(private H2hBankService $h2hBankService) {}
 
     public function ping(): JsonResponse
@@ -50,7 +54,7 @@ class H2hBankController extends Controller
         }
 
         try {
-            $this->assertSupportedChannel((string) $request->input('kodeChannel'));
+            $this->assertSupportedChannel((string) $request->input('kodeChannel'), $action);
 
             if ($action === 'inquiry') {
                 $gateway = PaymentGatewayConfig::where('gateway_name', PaymentGatewayConfig::H2H)->first();
@@ -148,23 +152,36 @@ class H2hBankController extends Controller
         $reversal = $result['reversal'];
         $identity = $this->resolveIdentity($tagihan);
 
-        $this->recordAudit('create', 'sikeu_h2h_reversals', (int) $reversal->id, null, $reversal->toArray(), $request);
-        $this->recordAudit(
-            'update',
-            'sikeu_pembayaran',
-            (int) $payment->id,
-            $result['old_payment'],
-            $result['new_payment'],
-            $request,
-        );
-        $this->recordAudit(
-            'update',
-            'sikeu_tagihan_mahasiswa',
-            (int) $tagihan->id,
-            $result['old_tagihan'],
-            $tagihan->getChanges(),
-            $request,
-        );
+        if (! empty($result['audit_entries'])) {
+            foreach ($result['audit_entries'] as $entry) {
+                $this->recordAudit(
+                    $entry['action'],
+                    $entry['table'],
+                    (int) $entry['record_id'],
+                    $entry['old_values'],
+                    $entry['new_values'],
+                    $request,
+                );
+            }
+        } else {
+            $this->recordAudit('create', 'sikeu_h2h_reversals', (int) $reversal->id, null, $reversal->toArray(), $request);
+            $this->recordAudit(
+                'update',
+                'sikeu_pembayaran',
+                (int) $payment->id,
+                $result['old_payment'],
+                $result['new_payment'],
+                $request,
+            );
+            $this->recordAudit(
+                'update',
+                'sikeu_tagihan_mahasiswa',
+                (int) $tagihan->id,
+                $result['old_tagihan'],
+                $tagihan->getChanges(),
+                $request,
+            );
+        }
 
         $payload = [
             'rc' => '00',
@@ -189,9 +206,15 @@ class H2hBankController extends Controller
         return $this->successResponse('Reversal Success', $payload);
     }
 
-    private function assertSupportedChannel(string $channel): void
+    private function assertSupportedChannel(string $channel, string $action): void
     {
-        if (! in_array($channel, ['6010', '6011', '6014', '6017', '7000'], true)) {
+        $normalized = strtoupper(trim($channel));
+
+        $allowed = $action === 'inquiry'
+            ? array_merge(self::NUMERIC_CHANNELS, self::INQUIRY_STRING_CHANNELS)
+            : self::NUMERIC_CHANNELS;
+
+        if (! in_array($normalized, $allowed, true)) {
             throw new H2hBankException('Delivery channel tidak didukung', '58', 400);
         }
     }
