@@ -347,8 +347,10 @@ class H2hBankService
 
     private function resolveActiveTagihan(string $nomorPembayaran): ?TagihanMahasiswa
     {
-        $tagihan = TagihanMahasiswa::where(function ($query) use ($nomorPembayaran) {
-            $query->where('h2h_custid', $nomorPembayaran)
+        $candidates = H2hKodeBayarService::extractLookupCandidates($nomorPembayaran);
+
+        $tagihan = TagihanMahasiswa::where(function ($query) use ($nomorPembayaran, $candidates) {
+            $query->whereIn('h2h_custid', $candidates)
                 ->orWhere('h2h_billing_id', 'like', "{$nomorPembayaran}%");
         })->whereNotIn('status', ['lunas', 'dispensasi'])->orderByDesc('id')->first();
 
@@ -356,9 +358,24 @@ class H2hBankService
             return $tagihan;
         }
 
-        $cleanId = $this->cleanCustomerId($nomorPembayaran);
+        $mhsQuery = DB::table('siakad_mahasiswa');
+        $hasKodeBayarCol = \Illuminate\Support\Facades\Schema::hasColumn('siakad_mahasiswa', 'h2h_kode_bayar');
+        $mhs = $mhsQuery->where(function ($query) use ($candidates, $hasKodeBayarCol) {
+            $query->whereIn('nim', $candidates);
+            if ($hasKodeBayarCol) {
+                $query->orWhereIn('h2h_kode_bayar', $candidates);
+            }
+        })->first();
 
-        $mhs = DB::table('siakad_mahasiswa')->whereIn('nim', array_unique([$cleanId, $nomorPembayaran]))->first();
+        if (! $mhs && \Illuminate\Support\Facades\Schema::hasTable('sikeu_mig_mahasiswa_mapping')) {
+            $mappedId = DB::table('sikeu_mig_mahasiswa_mapping')
+                ->whereIn('nim_lama', $candidates)
+                ->value('mahasiswa_id_baru');
+            if ($mappedId) {
+                $mhs = DB::table('siakad_mahasiswa')->where('id', $mappedId)->first();
+            }
+        }
+
         if ($mhs) {
             $tagihan = TagihanMahasiswa::where('mahasiswa_id', $mhs->id)
                 ->whereNotIn('status', ['lunas', 'dispensasi'])
@@ -369,8 +386,14 @@ class H2hBankService
             }
         }
 
+        $hasCalonKodeBayarCol = \Illuminate\Support\Facades\Schema::hasColumn('spmb_pendaftaran_calon_mhs', 'h2h_kode_bayar');
         $calon = DB::table('spmb_pendaftaran_calon_mhs')
-            ->whereIn('no_pendaftaran', array_unique([$cleanId, $nomorPembayaran]))
+            ->where(function ($query) use ($candidates, $hasCalonKodeBayarCol) {
+                $query->whereIn('no_pendaftaran', $candidates);
+                if ($hasCalonKodeBayarCol) {
+                    $query->orWhereIn('h2h_kode_bayar', $candidates);
+                }
+            })
             ->first();
 
         return $calon
@@ -383,52 +406,77 @@ class H2hBankService
 
     private function customerExists(string $nomorPembayaran): bool
     {
-        if (TagihanMahasiswa::where('h2h_custid', $nomorPembayaran)->exists()) {
+        $customerIds = H2hKodeBayarService::extractLookupCandidates($nomorPembayaran);
+        if (TagihanMahasiswa::whereIn('h2h_custid', $customerIds)->exists()) {
             return true;
         }
 
-        $customerIds = array_unique([$this->cleanCustomerId($nomorPembayaran), $nomorPembayaran]);
+        $hasMhsKodeBayar = \Illuminate\Support\Facades\Schema::hasColumn('siakad_mahasiswa', 'h2h_kode_bayar');
+        $mhsExists = DB::table('siakad_mahasiswa')->where(function ($q) use ($customerIds, $hasMhsKodeBayar) {
+            $q->whereIn('nim', $customerIds);
+            if ($hasMhsKodeBayar) {
+                $q->orWhereIn('h2h_kode_bayar', $customerIds);
+            }
+        })->exists();
+        if ($mhsExists) {
+            return true;
+        }
 
-        return DB::table('siakad_mahasiswa')->whereIn('nim', $customerIds)->exists()
-            || DB::table('spmb_pendaftaran_calon_mhs')->whereIn('no_pendaftaran', $customerIds)->exists();
+        if (\Illuminate\Support\Facades\Schema::hasTable('sikeu_mig_mahasiswa_mapping')
+            && DB::table('sikeu_mig_mahasiswa_mapping')->whereIn('nim_lama', $customerIds)->exists()) {
+            return true;
+        }
+
+        $hasCalonKodeBayar = \Illuminate\Support\Facades\Schema::hasColumn('spmb_pendaftaran_calon_mhs', 'h2h_kode_bayar');
+
+        return DB::table('spmb_pendaftaran_calon_mhs')->where(function ($q) use ($customerIds, $hasCalonKodeBayar) {
+            $q->whereIn('no_pendaftaran', $customerIds);
+            if ($hasCalonKodeBayar) {
+                $q->orWhereIn('h2h_kode_bayar', $customerIds);
+            }
+        })->exists();
     }
 
     private function hasPaidTagihanForCustomer(string $nomorPembayaran): bool
     {
-        if (TagihanMahasiswa::where('h2h_custid', $nomorPembayaran)->where('status', 'lunas')->exists()) {
+        $candidates = H2hKodeBayarService::extractLookupCandidates($nomorPembayaran);
+        if (TagihanMahasiswa::whereIn('h2h_custid', $candidates)->where('status', TagihanMahasiswa::STATUS_LUNAS)->exists()) {
             return true;
         }
 
-        $cleanId = $this->cleanCustomerId($nomorPembayaran);
+        $hasMhsKodeBayar = \Illuminate\Support\Facades\Schema::hasColumn('siakad_mahasiswa', 'h2h_kode_bayar');
         $mahasiswaIds = DB::table('siakad_mahasiswa')
-            ->whereIn('nim', array_unique([$cleanId, $nomorPembayaran]))
+            ->where(function ($q) use ($candidates, $hasMhsKodeBayar) {
+                $q->whereIn('nim', $candidates);
+                if ($hasMhsKodeBayar) {
+                    $q->orWhereIn('h2h_kode_bayar', $candidates);
+                }
+            })
             ->pluck('id');
+        if (\Illuminate\Support\Facades\Schema::hasTable('sikeu_mig_mahasiswa_mapping')) {
+            $mappedIds = DB::table('sikeu_mig_mahasiswa_mapping')
+                ->whereIn('nim_lama', $candidates)
+                ->pluck('mahasiswa_id_baru');
+            $mahasiswaIds = $mahasiswaIds->merge($mappedIds)->filter()->unique();
+        }
         if ($mahasiswaIds->isNotEmpty()
-            && TagihanMahasiswa::whereIn('mahasiswa_id', $mahasiswaIds)->where('status', 'lunas')->exists()) {
+            && TagihanMahasiswa::whereIn('mahasiswa_id', $mahasiswaIds)->where('status', TagihanMahasiswa::STATUS_LUNAS)->exists()) {
             return true;
         }
 
+        $hasCalonKodeBayar = \Illuminate\Support\Facades\Schema::hasColumn('spmb_pendaftaran_calon_mhs', 'h2h_kode_bayar');
         $calon = DB::table('spmb_pendaftaran_calon_mhs')
-            ->whereIn('no_pendaftaran', array_unique([$cleanId, $nomorPembayaran]))
+            ->where(function ($q) use ($candidates, $hasCalonKodeBayar) {
+                $q->whereIn('no_pendaftaran', $candidates);
+                if ($hasCalonKodeBayar) {
+                    $q->orWhereIn('h2h_kode_bayar', $candidates);
+                }
+            })
             ->first();
 
         return $calon
-            ? TagihanMahasiswa::where('calon_mahasiswa_id', $calon->id)->where('status', 'lunas')->exists()
+            ? TagihanMahasiswa::where('calon_mahasiswa_id', $calon->id)->where('status', TagihanMahasiswa::STATUS_LUNAS)->exists()
             : false;
-    }
-
-    private function cleanCustomerId(string $nomorPembayaran): string
-    {
-        foreach (array_merge(
-            (array) config('services.sikeu.h2h.prefixes.mahasiswa', ['13']),
-            (array) config('services.sikeu.h2h.prefixes.calon_mhs', ['01'])
-        ) as $prefix) {
-            if (str_starts_with($nomorPembayaran, (string) $prefix)) {
-                return substr($nomorPembayaran, strlen((string) $prefix));
-            }
-        }
-
-        return $nomorPembayaran;
     }
 
     private function assertPayable(TagihanMahasiswa $tagihan): void

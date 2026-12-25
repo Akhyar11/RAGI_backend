@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1/h2h/btns` (dan alias `/api/btns`)  
 > **Autentikasi**: Checksum SHA1 sesuai spesifikasi MAJA/BTNS; tidak memerlukan header token tambahan<br>
 > **Dibuat**: 10 November 2026  
-> **Diperbarui**: 8 Desember 2026<br>
+> **Diperbarui**: 25 Desember 2026<br>
 > **Status**: API native RAG siap untuk uji sandbox; mode bridge lama tetap menjadi default sampai cutover
 
 ## Deskripsi Singkat
@@ -346,6 +346,27 @@ Digunakan jika core banking perlu membatalkan transaksi yang telah dieksekusi (t
 | `91` | 500 Internal Error | Database / Internal server error |
 | `94` | 400 Bad Request | Transaksi sudah pernah di-reversal sebelumnya |
 | `63` | 404 Not Found | Biller belum menerima pembayaran asal yang diminta untuk di-reversal |
+
+## Format `CUSTID` / `nomorPembayaran` (`h2h_kode_bayar`)
+
+- Setiap mahasiswa (`siakad_mahasiswa`) dan calon mahasiswa SPMB (`spmb_pendaftaran_calon_mhs`) memiliki kolom opsional unik `h2h_kode_bayar` (kode numerik dasar **9 digit**: `YYYYXXXXX`, tanpa prefix kanal) yang terpisah dari `nim` (mis. `B23064`) maupun `no_pendaftaran` (`REG-...`).
+- Format `CUSTID` yang diterbitkan oleh `BsnH2hService::custIdUntukTagihan()` via `H2hKodeBayarService`:
+  - **Mahasiswa aktif**: `13{h2h_kode_bayar}` (contoh: `13202310376`).
+  - **Calon mahasiswa SPMB**: `01{h2h_kode_bayar}` (contoh: `01202600001`).
+  - Jika tagihan sudah memiliki `h2h_custid` numerik valid, nilai tersebut dipertahankan; jika masih non-numerik (mis. `B23064` atau `REG-...`), resolver memakai kode lama numerik (`spmb_pendaftaran_calon_mhs`, `sikeu_mig_mahasiswa_mapping.nim_lama`) atau men-generate `YYYYXXXXX` baru secara unik lintas kedua tabel.
+- Saat `inquiry`, `H2hBankService` (`H2hKodeBayarService::extractLookupCandidates()`) menerima dan mencocokkan variasi input berikut:
+  - `13{kode}` / `01{kode}` (format standar Maja X, contoh: `13202310376`)
+  - `{BIN}{prefix}{kode}` (full VA BTN Syariah, contoh: `73131013202310376`)
+  - `{kode}` numerik polos (contoh: `202310376`)
+  - fallback `nim` / `no_pendaftaran` / `sikeu_mig_mahasiswa_mapping.nim_lama` (dan tetap mengembalikan `rc: "14"` bila identitas tidak ditemukan, `rc: "01"` bila tidak ada tagihan aktif, `rc: "88"` bila sudah lunas).
+- Contoh lookup:
+  - Request `POST /api/v1/h2h/btns` dengan `"nomorPembayaran": "13202310376"` atau `"73131013202310376"` berhasil menemukan mahasiswa `B23064` yang memiliki `h2h_kode_bayar = "202310376"` dan mengembalikan `rc: "00"` beserta `informasi` NIM `B23064`.
+- Perintah backfill dan penautan ulang tagihan/pembayaran migrasi yang masih yatim (idempoten, aman dijalankan ulang):
+  ```bash
+  php artisan sikeu:backfill-h2h-kode-bayar --csv=/path/ke/mapping.csv --generate-missing --link-tagihan --dry-run
+  php artisan sikeu:backfill-h2h-kode-bayar --csv=/path/ke/mapping.csv --generate-missing --link-tagihan
+  ```
+  `LegacyTagihanLinkerService` mencocokkan `h2h_custid` maupun teks di `sikeu_pembayaran.catatan` (mis. `"NIM: 202310537 | BNI 20-12-2026 JAM 20.25"`) dengan pengaman batas angka regex `(?<!\d){kode}(?!\d)`.
 
 ## Mode integrasi dan cutover
 

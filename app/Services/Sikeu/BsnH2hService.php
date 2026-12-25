@@ -135,31 +135,59 @@ class BsnH2hService
     }
 
     /**
-     * CUSTID untuk bank: no_pendaftaran (calon SPMB) atau NIM (mahasiswa aktif).
+     * CUSTID untuk bank (format MAJA):
+     *   - Calon SPMB: 01{h2h_kode_bayar}
+     *   - Mahasiswa aktif: 13{h2h_kode_bayar}
+     * Jika tagihan sudah memiliki h2h_custid numerik valid, nilai itu dipertahankan.
+     * Jika belum atau masih non-numerik (mis. NIM berhuruf 'B23064' / 'REG-...'),
+     * resolver memakai/men-generate h2h_kode_bayar numerik permanen (YYYYXXXXX).
      */
     public static function custIdUntukTagihan(TagihanMahasiswa $tagihan): array
     {
-        $tagihan->loadMissing(['calonMahasiswa', 'mahasiswa', 'tipeTagihanMahasiswa']);
+        $tagihan->loadMissing(['calonMahasiswa', 'mahasiswa.programStudi', 'tipeTagihanMahasiswa']);
+
+        $existingCustId = trim((string) $tagihan->h2h_custid);
+        $hasNumericExisting = H2hKodeBayarService::isNumericCode($existingCustId);
 
         if ($tagihan->calon_mahasiswa_id && $tagihan->calonMahasiswa) {
-            $noPend = $tagihan->calonMahasiswa->no_pendaftaran;
-            $nama = $tagihan->calonMahasiswa->nama_lengkap;
-            $nim = $tagihan->calonMahasiswa->no_pendaftaran;
-        } else {
-            $noPend = $tagihan->mahasiswa?->nim
-                ?? $tagihan->tipeTagihanMahasiswa?->nim
-                ?? (string) $tagihan->mahasiswa_id;
-            $nama = $tagihan->mahasiswa?->nama_lengkap
+            $calon = $tagihan->calonMahasiswa;
+            $kodeBayar = H2hKodeBayarService::ensureForCalon(
+                $calon,
+                $hasNumericExisting ? $existingCustId : null
+            );
+            $custid = $hasNumericExisting
+                ? H2hKodeBayarService::formatCustId($existingCustId, true)
+                : H2hKodeBayarService::formatCustId($kodeBayar, true);
+            $nama = $calon->nama_lengkap;
+            $nim = $calon->no_pendaftaran;
+        } elseif ($tagihan->mahasiswa_id && $tagihan->mahasiswa) {
+            $mhs = $tagihan->mahasiswa;
+            $kodeBayar = H2hKodeBayarService::ensureForMahasiswa(
+                $mhs,
+                $hasNumericExisting ? $existingCustId : null
+            );
+            $custid = $hasNumericExisting
+                ? H2hKodeBayarService::formatCustId($existingCustId, false)
+                : H2hKodeBayarService::formatCustId($kodeBayar, false);
+            $nama = $mhs->nama_lengkap
                 ?? $tagihan->tipeTagihanMahasiswa?->nama_mahasiswa
                 ?? ('Mahasiswa #'.$tagihan->mahasiswa_id);
-            $nim = $tagihan->mahasiswa?->nim ?? $tagihan->tipeTagihanMahasiswa?->nim ?? '';
+            $nim = $mhs->nim ?? $tagihan->tipeTagihanMahasiswa?->nim ?? '';
+        } else {
+            $fallback = $hasNumericExisting
+                ? H2hKodeBayarService::formatCustId($existingCustId, false)
+                : ($existingCustId ?: ($tagihan->tipeTagihanMahasiswa?->nim ?? (string) $tagihan->mahasiswa_id));
+            $custid = (string) $fallback;
+            $nama = $tagihan->tipeTagihanMahasiswa?->nama_mahasiswa
+                ?? ('Mahasiswa #'.$tagihan->mahasiswa_id);
+            $nim = $tagihan->tipeTagihanMahasiswa?->nim ?? '';
         }
 
         $prodi = $tagihan->mahasiswa?->programStudi?->nama ?? '-';
         $fakultas = '-';
 
         return [
-            'custid' => (string) ($tagihan->h2h_custid ?: $noPend),
+            'custid' => (string) $custid,
             'nim' => (string) $nim,
             'nama' => (string) $nama,
             'fakultas' => (string) $fakultas,

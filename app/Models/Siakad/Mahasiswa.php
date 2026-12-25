@@ -25,6 +25,7 @@ class Mahasiswa extends Model
         'program_studi_id',
         'konversi_id',
         'nim',
+        'h2h_kode_bayar',
         'nama_lengkap',
         'nik',
         'nomor_paspor',

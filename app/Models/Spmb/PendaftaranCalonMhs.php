@@ -61,6 +61,7 @@ class PendaftaranCalonMhs extends Model
         'referrer_user_id',
         'referral_validated_at',
         'no_pendaftaran',
+        'h2h_kode_bayar',
         'nim',
         'nomor_sk',
         'sk_file_path',

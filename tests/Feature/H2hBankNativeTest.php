@@ -886,4 +886,230 @@ class H2hBankNativeTest extends TestCase
             'checksum' => sha1($nomorPembayaran.$this->secretKey.$payTanggal.'252750'.$payJournal),
         ])->assertStatus(400)->assertJson(['rc' => '58']);
     }
+
+    public function test_numeric_h2h_kode_bayar_generation_lookup_and_csv_backfill(): void
+    {
+        $user = \App\Models\User::factory()->create();
+        $prodi = \App\Models\Siakad\ProgramStudi::first() ?? \App\Models\Siakad\ProgramStudi::create([
+            'kode_prodi' => 'TI-H2H',
+            'nama' => 'Teknik Informatika H2H',
+            'jenjang' => 'D3',
+        ]);
+
+        // 1. Mahasiswa lama dengan NIM berhuruf B23064 (tanpa h2h_kode_bayar)
+        $mhsLama = \App\Models\Siakad\Mahasiswa::create([
+            'user_id' => $user->id,
+            'program_studi_id' => $prodi->id,
+            'nim' => 'B23064',
+            'nama_lengkap' => 'Mahasiswa Migrasi',
+            'angkatan' => 2023,
+            'email' => $user->email,
+            'status_mahasiswa' => 'aktif',
+        ]);
+
+        // 2. Mahasiswa baru tanpa data lama -> auto-generate YYYYXXXXX
+        $user2 = \App\Models\User::factory()->create();
+        $mhsBaru = \App\Models\Siakad\Mahasiswa::create([
+            'user_id' => $user2->id,
+            'program_studi_id' => $prodi->id,
+            'nim' => 'B26001',
+            'nama_lengkap' => 'Mahasiswa Baru',
+            'angkatan' => 2026,
+            'email' => $user2->email,
+            'status_mahasiswa' => 'aktif',
+        ]);
+
+        // 3. Jalankan command backfill via CSV (pakai format Maja X 13202310376) + --generate-missing
+        $csvPath = tempnam(sys_get_temp_dir(), 'h2h_map_');
+        file_put_contents($csvPath, "nim,no_daftar\nB23064,13202310376\n");
+        try {
+            $this->artisan('sikeu:backfill-h2h-kode-bayar', [
+                '--csv' => $csvPath,
+                '--generate-missing' => true,
+            ])->assertExitCode(0);
+        } finally {
+            @unlink($csvPath);
+        }
+
+        $this->assertSame('202310376', $mhsLama->fresh()->h2h_kode_bayar);
+        $this->assertMatchesRegularExpression('/^2026\d{5}$/', (string) $mhsBaru->fresh()->h2h_kode_bayar);
+
+        // 4. CUSTID untuk B23064 harus 13202310376 (bukan B23064)
+        $tagihan = TagihanMahasiswa::create([
+            'mahasiswa_id' => $mhsLama->id,
+            'nomor_tagihan' => 'TAG-B23064-'.uniqid(),
+            'total_tagihan' => 250000,
+            'total_bayar' => 0,
+            'total_potongan' => 0,
+            'total_denda' => 0,
+            'status' => 'belum_bayar',
+            'h2h_custid' => 'B23064',
+            'source_system' => 'SIAKAD',
+        ]);
+
+        $identitas = BsnH2hService::custIdUntukTagihan($tagihan);
+        $this->assertSame('13202310376', $identitas['custid']);
+
+        // 5. Inquiry dengan 13202310376 menemukan tagihan mahasiswa B23064
+        $tgl = '20261225101500';
+        $this->postJson('/api/v1/h2h/btns', [
+            'action' => 'inquiry',
+            'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => '6017',
+            'kodeTerminal' => 'MBANK_01',
+            'nomorPembayaran' => '13202310376',
+            'tanggalTransaksi' => $tgl,
+            'idTransaksi' => 'INQ-MAP-'.uniqid(),
+            'checksum' => sha1('13202310376'.$this->secretKey.$tgl),
+        ])->assertStatus(200)->assertJson([
+            'rc' => '00',
+            'nomorPembayaran' => '13202310376',
+        ]);
+
+        // 6. Inquiry dengan full VA 73131013202310376 juga cocok
+        $tgl2 = '20261225101600';
+        $this->postJson('/api/v1/h2h/btns', [
+            'action' => 'inquiry',
+            'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => '6017',
+            'kodeTerminal' => 'MBANK_01',
+            'nomorPembayaran' => '73131013202310376',
+            'tanggalTransaksi' => $tgl2,
+            'idTransaksi' => 'INQ-VA-'.uniqid(),
+            'checksum' => sha1('73131013202310376'.$this->secretKey.$tgl2),
+        ])->assertStatus(200)->assertJson([
+            'rc' => '00',
+        ]);
+    }
+
+    public function test_backfill_link_tagihan_matches_pembayaran_catatan_with_extra_text_and_boundary(): void
+    {
+        $user = \App\Models\User::factory()->create();
+        $prodi = \App\Models\Siakad\ProgramStudi::first() ?? \App\Models\Siakad\ProgramStudi::create([
+            'kode_prodi' => 'TI-LINK',
+            'nama' => 'Teknik Informatika Link',
+            'jenjang' => 'D3',
+        ]);
+
+        $mhs = \App\Models\Siakad\Mahasiswa::create([
+            'user_id' => $user->id,
+            'program_studi_id' => $prodi->id,
+            'nim' => 'B23099',
+            'h2h_kode_bayar' => '202310537',
+            'nama_lengkap' => 'Mahasiswa Catatan Legacy',
+            'angkatan' => 2023,
+            'email' => $user->email,
+            'status_mahasiswa' => 'aktif',
+        ]);
+
+        $gelombang = \App\Models\Spmb\GelombangPenerimaan::first() ?? \App\Models\Spmb\GelombangPenerimaan::create([
+            'nama' => 'Gelombang Link Test',
+            'tanggal_buka' => now()->subDay()->toDateString(),
+            'tanggal_tutup' => now()->addDay()->toDateString(),
+            'status' => 'aktif',
+        ]);
+
+        $calonUser = \App\Models\User::factory()->create();
+        $calon = \App\Models\Spmb\PendaftaranCalonMhs::create([
+            'user_id' => $calonUser->id,
+            'gelombang_id' => $gelombang->id,
+            'program_studi_id' => $prodi->id,
+            'no_pendaftaran' => 'REG-20261225-ZZ99',
+            'h2h_kode_bayar' => '202600042',
+            'nama_lengkap' => 'Calon Link Legacy',
+            'nik' => '3301010101010099',
+            'status' => 'submitted',
+            'status_pembayaran' => 'lunas',
+        ]);
+
+        // Tagihan yatim 1: hanya tercatat di kolom catatan dengan teks tambahan
+        $tagihanCatatan = TagihanMahasiswa::create([
+            'nomor_tagihan' => 'TAG-CATATAN-'.uniqid(),
+            'total_tagihan' => 500000,
+            'total_bayar' => 500000,
+            'status' => 'lunas',
+            'source_system' => 'SIAKAD',
+        ]);
+        Pembayaran::create([
+            'tagihan_id' => $tagihanCatatan->id,
+            'kode_transaksi' => 'MIG-CAT-'.uniqid(),
+            'jumlah_bayar' => 500000,
+            'waktu_bayar' => now(),
+            'channel_bayar' => 'TRANSFER',
+            'status' => 'success',
+            'catatan' => 'NIM: 202310537 | BNI 20-12-2026 JAM 20.25',
+        ]);
+
+        // Tagihan yatim 2: kode lebih panjang (2023105370) -> TIDAK BOLEH salah cocok!
+        $tagihanMirip = TagihanMahasiswa::create([
+            'nomor_tagihan' => 'TAG-MIRIP-'.uniqid(),
+            'total_tagihan' => 400000,
+            'total_bayar' => 400000,
+            'status' => 'lunas',
+            'source_system' => 'SIAKAD',
+        ]);
+        Pembayaran::create([
+            'tagihan_id' => $tagihanMirip->id,
+            'kode_transaksi' => 'MIG-MIRIP-'.uniqid(),
+            'jumlah_bayar' => 400000,
+            'waktu_bayar' => now(),
+            'channel_bayar' => 'TRANSFER',
+            'status' => 'success',
+            'catatan' => 'NIM: 2023105370 | BNI 20-12-2026 JAM 20.30',
+        ]);
+
+        // Tagihan yatim 3: h2h_custid memakai prefix 13
+        $tagihanCustId = TagihanMahasiswa::create([
+            'nomor_tagihan' => 'TAG-CUST13-'.uniqid(),
+            'h2h_custid' => '13202310537',
+            'total_tagihan' => 300000,
+            'total_bayar' => 300000,
+            'status' => 'lunas',
+            'source_system' => 'SIAKAD',
+        ]);
+
+        // Tagihan yatim 4: milik calon SPMB tercatat via catatan
+        $tagihanCalon = TagihanMahasiswa::create([
+            'nomor_tagihan' => 'TAG-CALON-'.uniqid(),
+            'total_tagihan' => 250000,
+            'total_bayar' => 250000,
+            'status' => 'lunas',
+            'source_system' => 'SPMB',
+        ]);
+        Pembayaran::create([
+            'tagihan_id' => $tagihanCalon->id,
+            'kode_transaksi' => 'MIG-CALON-'.uniqid(),
+            'jumlah_bayar' => 250000,
+            'waktu_bayar' => now(),
+            'channel_bayar' => 'TRANSFER',
+            'status' => 'success',
+            'catatan' => 'NIM: 202600042 | TRANSFER',
+        ]);
+
+        // Dry-run tidak boleh mengubah database
+        $this->artisan('sikeu:backfill-h2h-kode-bayar', [
+            '--link-tagihan' => true,
+            '--dry-run' => true,
+        ])->assertExitCode(0);
+        $this->assertNull($tagihanCatatan->fresh()->mahasiswa_id);
+        $this->assertNull($tagihanCalon->fresh()->calon_mahasiswa_id);
+
+        // Eksekusi sebenarnya
+        $this->artisan('sikeu:backfill-h2h-kode-bayar', [
+            '--link-tagihan' => true,
+        ])->assertExitCode(0);
+
+        $this->assertSame($mhs->id, (int) $tagihanCatatan->fresh()->mahasiswa_id);
+        $this->assertSame($mhs->id, (int) $tagihanCustId->fresh()->mahasiswa_id);
+        $this->assertNull($tagihanMirip->fresh()->mahasiswa_id);
+        $this->assertSame($calon->id, (int) $tagihanCalon->fresh()->calon_mahasiswa_id);
+
+        $this->assertDatabaseHas('core_audit_logs', [
+            'table_name' => 'sikeu_tagihan_mahasiswa',
+            'record_id' => $tagihanCatatan->id,
+            'action' => 'update',
+        ]);
+    }
 }
