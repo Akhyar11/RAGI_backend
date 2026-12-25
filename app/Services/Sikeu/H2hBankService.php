@@ -63,9 +63,14 @@ class H2hBankService
                 throw new H2hBankException('Tagihan sudah dibayar', '88', 400);
             }
 
-            $fee = $this->feeForTagihan($tagihan);
+            $fee = $this->feeForTagihan($tagihan, true);
             $idTagihan = $tagihan->h2h_id_tagihan ?: now()->format('Ymd').str_pad((string) $tagihan->id, 12, '0', STR_PAD_LEFT);
-            $idBilling = $tagihan->h2h_billing_id ?: $nomorPembayaran.$idTagihan;
+            $isCalon = ! empty($tagihan->calon_mahasiswa_id) && empty($tagihan->mahasiswa_id);
+            $canonicalCustId = $this->resolveCanonicalCustId($tagihan, $nomorPembayaran, $isCalon);
+            $existingBillingId = trim((string) $tagihan->h2h_billing_id);
+            $idBilling = ($existingBillingId !== '' && H2hKodeBayarService::isNumericCode($existingBillingId))
+                ? $existingBillingId
+                : $canonicalCustId.$idTagihan;
             $existingInquiry = H2hInquiry::where('id_transaksi', (string) $payload['idTransaksi'])
                 ->lockForUpdate()
                 ->first();
@@ -84,7 +89,7 @@ class H2hBankService
             $tagihan->update([
                 'h2h_billing_id' => $idBilling,
                 'h2h_id_tagihan' => $idTagihan,
-                'h2h_custid' => $nomorPembayaran,
+                'h2h_custid' => $canonicalCustId,
                 'h2h_base_amount' => $baseAmount,
                 'h2h_admin_fee' => $fee,
             ]);
@@ -141,8 +146,9 @@ class H2hBankService
                 return $this->applyBatchPayment($payload, $batchCheckout);
             }
 
+            $candidates = H2hKodeBayarService::extractLookupCandidates($nomorPembayaran);
             $tagihan = TagihanMahasiswa::query()
-                ->where('h2h_custid', $nomorPembayaran)
+                ->whereIn('h2h_custid', $candidates)
                 ->where('h2h_id_tagihan', $idTagihan)
                 ->lockForUpdate()
                 ->first();
@@ -277,7 +283,8 @@ class H2hBankService
             }
 
             $tagihan = TagihanMahasiswa::whereKey($payment->tagihan_id)->lockForUpdate()->firstOrFail();
-            if ($tagihan->h2h_custid !== $nomorPembayaran || $tagihan->h2h_id_tagihan !== $idTagihan) {
+            $candidates = H2hKodeBayarService::extractLookupCandidates($nomorPembayaran);
+            if (! in_array((string) $tagihan->h2h_custid, $candidates, true) || $tagihan->h2h_id_tagihan !== $idTagihan) {
                 throw new H2hBankException('Referensi pembayaran tidak sesuai', '12', 404);
             }
             $tanggalAsal = $this->bankDate((string) $payload['tanggalTransaksiAsal']);
@@ -501,21 +508,40 @@ class H2hBankService
             - (float) $tagihan->total_potongan - (float) $tagihan->total_bayar);
     }
 
-    private function feeForTagihan(TagihanMahasiswa $tagihan): float
+    private function resolveCanonicalCustId(TagihanMahasiswa $tagihan, string $nomorPembayaran, bool $isCalon): string
     {
-        if ($tagihan->h2h_admin_fee !== null) {
-            return (float) $tagihan->h2h_admin_fee;
+        $existing = trim((string) $tagihan->h2h_custid);
+        if (H2hKodeBayarService::isNumericCode($existing)) {
+            $existingBase = H2hKodeBayarService::stripPrefixes($existing);
+            if (H2hKodeBayarService::isNumericCode($existingBase)) {
+                return H2hKodeBayarService::formatCustId($existingBase, $isCalon);
+            }
         }
-        if ($tagihan->h2h_billing_id) {
-            return (float) BsnH2hService::VA_FEE;
+
+        $clean = H2hKodeBayarService::stripPrefixes($nomorPembayaran);
+        if (H2hKodeBayarService::isNumericCode($clean)) {
+            return H2hKodeBayarService::formatCustId($clean, $isCalon);
+        }
+
+        return $nomorPembayaran;
+    }
+
+    private function feeForTagihan(TagihanMahasiswa $tagihan, bool $preferLiveConfig = false): float
+    {
+        if (! $preferLiveConfig && $tagihan->h2h_admin_fee !== null) {
+            return (float) $tagihan->h2h_admin_fee;
         }
 
         $config = PaymentGatewayConfig::where('gateway_name', PaymentGatewayConfig::H2H)->first();
-        if (! $config) {
-            return (float) BsnH2hService::VA_FEE;
+        if ($config) {
+            return $config->charge_fee_to_payer ? round($config->computeVaFee()) : 0.0;
         }
 
-        return $config->charge_fee_to_payer ? round($config->computeVaFee()) : 0.0;
+        if ($tagihan->h2h_admin_fee !== null) {
+            return (float) $tagihan->h2h_admin_fee;
+        }
+
+        return (float) BsnH2hService::VA_FEE;
     }
 
     private function statusTagihan(float $terbayar, float $total): string

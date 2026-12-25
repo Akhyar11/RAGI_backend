@@ -1165,5 +1165,22 @@ class H2hBankNativeTest extends TestCase
         // Pastikan studentOptions tidak error Unknown column 'mahasiswa_id'
         $options = app(\App\Services\Sikeu\PencocokanPembayaranService::class)->studentOptions($mhs->id, false);
         $this->assertIsArray($options);
+
+        // Inquiry tanpa prefix 13 tidak boleh menimpa h2h_custid yang sudah ber-prefix
+        $tgl = '20261225200500';
+        $this->postJson('/api/v1/h2h/btns', [
+            'action' => 'inquiry',
+            'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => '6017',
+            'kodeTerminal' => 'MBANK_01',
+            'nomorPembayaran' => '202310425',
+            'tanggalTransaksi' => $tgl,
+            'idTransaksi' => 'INQ-NOPREFIX-'.uniqid(),
+            'checksum' => sha1('202310425'.$this->secretKey.$tgl),
+        ])->assertStatus(200)->assertJson(['rc' => '00']);
+
+        $this->assertSame('13202310425', $tagihan->fresh()->h2h_custid);
+        $this->assertSame('1320231042520261225000000155094', $tagihan->fresh()->h2h_billing_id);
     }
 }

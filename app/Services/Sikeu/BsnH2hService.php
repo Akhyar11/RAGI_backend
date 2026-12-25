@@ -231,9 +231,7 @@ class BsnH2hService
             $idBilling = ($existingBillingId !== '' && H2hKodeBayarService::isNumericCode($existingBillingId))
                 ? $existingBillingId
                 : $identitas['custid'].$idTagihan;
-            $fee = $tagihan->h2h_admin_fee !== null
-                ? (int) round((float) $tagihan->h2h_admin_fee)
-                : self::configuredVaFee();
+            $fee = self::configuredVaFee();
             $oldValues = $tagihan->getOriginal();
 
             $tagihan->update([
