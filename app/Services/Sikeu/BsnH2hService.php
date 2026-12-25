@@ -227,17 +227,14 @@ class BsnH2hService
         if (self::isNativeMode()) {
             $idTagihan = $tagihan->h2h_id_tagihan
                 ?: date('Ymd').str_pad((string) $tagihan->id, 12, '0', STR_PAD_LEFT);
-            $idBilling = $tagihan->h2h_billing_id ?: $identitas['custid'].$idTagihan;
+            $existingBillingId = trim((string) $tagihan->h2h_billing_id);
+            $idBilling = ($existingBillingId !== '' && H2hKodeBayarService::isNumericCode($existingBillingId))
+                ? $existingBillingId
+                : $identitas['custid'].$idTagihan;
             $fee = $tagihan->h2h_admin_fee !== null
                 ? (int) round((float) $tagihan->h2h_admin_fee)
                 : self::configuredVaFee();
-            $oldValues = array_intersect_key($tagihan->getOriginal(), array_flip([
-                'h2h_billing_id',
-                'h2h_id_tagihan',
-                'h2h_custid',
-                'h2h_base_amount',
-                'h2h_admin_fee',
-            ]));
+            $oldValues = $tagihan->getOriginal();
 
             $tagihan->update([
                 'h2h_billing_id' => $idBilling,
@@ -249,13 +246,13 @@ class BsnH2hService
 
             try {
                 AuditLogService::record(
-                    module: 'SIKEU',
+                    module: H2hKodeBayarService::auditModule(),
                     action: 'update',
-                    tableName: 'sikeu_tagihan_mahasiswa',
+                    tableName: $tagihan->getTable(),
                     recordId: (int) $tagihan->id,
                     oldValues: $oldValues,
                     newValues: $tagihan->getChanges(),
-                    request: request(),
+                    request: app()->runningInConsole() ? null : request(),
                 );
             } catch (\Throwable $e) {
                 Log::warning('Gagal mencatat audit billing H2H native: '.$e->getMessage());

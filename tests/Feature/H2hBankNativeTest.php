@@ -1112,4 +1112,58 @@ class H2hBankNativeTest extends TestCase
             'action' => 'update',
         ]);
     }
+
+    public function test_reissue_native_billing_upgrades_non_numeric_custid_and_billing_id_and_options_work(): void
+    {
+        config(['services.sikeu.h2h.mode' => 'native']);
+
+        $user = \App\Models\User::factory()->create();
+        $prodi = \App\Models\Siakad\ProgramStudi::first() ?? \App\Models\Siakad\ProgramStudi::create([
+            'kode_prodi' => 'TI-UPG',
+            'nama' => 'Teknik Informatika Upgrade',
+            'jenjang' => 'D3',
+        ]);
+        $mhs = \App\Models\Siakad\Mahasiswa::create([
+            'user_id' => $user->id,
+            'program_studi_id' => $prodi->id,
+            'nim' => 'B23064',
+            'h2h_kode_bayar' => '202310425',
+            'nama_lengkap' => 'Silvi Test',
+            'angkatan' => 2023,
+            'email' => $user->email,
+            'status_mahasiswa' => 'aktif',
+        ]);
+
+        $tagihan = TagihanMahasiswa::create([
+            'mahasiswa_id' => $mhs->id,
+            'nomor_tagihan' => 'INV-MHS-B23064-TEST',
+            'total_tagihan' => 250000,
+            'total_bayar' => 0,
+            'total_potongan' => 0,
+            'total_denda' => 0,
+            'status' => 'belum_bayar',
+            'h2h_custid' => 'B23064',
+            'h2h_id_tagihan' => '20261225000000155094',
+            'h2h_billing_id' => 'B2306420261225000000155094',
+            'source_system' => 'SIAKAD',
+        ]);
+
+        $checkoutService = app(\App\Services\Sikeu\MahasiswaCheckoutService::class);
+        $res = $checkoutService->terbitkanH2h($mhs, $tagihan->id);
+
+        $this->assertSame('13202310425', $res['hasil']['custid']);
+        $this->assertSame('1320231042520261225000000155094', $res['hasil']['id_billing']);
+        $this->assertSame('13202310425', $tagihan->fresh()->h2h_custid);
+        $this->assertSame('1320231042520261225000000155094', $tagihan->fresh()->h2h_billing_id);
+
+        $this->assertDatabaseHas('core_audit_logs', [
+            'table_name' => 'sikeu_tagihan_mahasiswa',
+            'record_id' => $tagihan->id,
+            'action' => 'update',
+        ]);
+
+        // Pastikan studentOptions tidak error Unknown column 'mahasiswa_id'
+        $options = app(\App\Services\Sikeu\PencocokanPembayaranService::class)->studentOptions($mhs->id, false);
+        $this->assertIsArray($options);
+    }
 }

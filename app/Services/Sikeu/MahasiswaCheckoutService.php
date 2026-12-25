@@ -246,13 +246,12 @@ class MahasiswaCheckoutService
 
         try {
             AuditLogService::record(
-                action: 'terbitkan_billing_h2h',
-                module: 'sikeu',
-                targetModel: TagihanMahasiswa::class,
-                targetId: $tagihan->id,
+                module: H2hKodeBayarService::auditModule(),
+                action: 'update',
+                tableName: $tagihan->getTable(),
+                recordId: (int) $tagihan->id,
                 oldValues: $oldValues,
-                newValues: $newValues ?: ['custid' => $hasil['custid'] ?? null],
-                description: "Mahasiswa menerbitkan billing H2H BSN CUSTID " . ($hasil['custid'] ?? '-') . " untuk tagihan #{$tagihan->nomor_tagihan}",
+                newValues: $newValues ?: ['h2h_custid' => $hasil['custid'] ?? null],
             );
         } catch (\Throwable $e) {
             Log::warning('Gagal mencatat audit log terbitkan billing H2H: ' . $e->getMessage());

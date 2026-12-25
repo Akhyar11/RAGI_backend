@@ -19,9 +19,30 @@ class PencocokanPembayaranService
         $calonIds = $isCalon ? [$mahasiswaId] : [];
         if (!$isCalon) {
             try {
-                $calonIds = \App\Models\Spmb\PendaftaranCalonMhs::where('mahasiswa_id', $mahasiswaId)
-                    ->pluck('id')
-                    ->all();
+                $mahasiswa = \App\Models\Siakad\Mahasiswa::query()->find($mahasiswaId, ['id', 'nim', 'user_id']);
+                if ($mahasiswa) {
+                    $ids = [];
+                    if (!empty($mahasiswa->nim) || !empty($mahasiswa->user_id)) {
+                        $ids = \App\Models\Spmb\PendaftaranCalonMhs::query()
+                            ->where(function ($q) use ($mahasiswa) {
+                                if (!empty($mahasiswa->nim)) {
+                                    $q->orWhere('nim', $mahasiswa->nim);
+                                }
+                                if (!empty($mahasiswa->user_id)) {
+                                    $q->orWhere('user_id', $mahasiswa->user_id);
+                                }
+                            })
+                            ->pluck('id')
+                            ->all();
+                    }
+
+                    $convertedId = $mahasiswa->pendaftaranSpmb()->value('spmb_pendaftaran_calon_mhs.id');
+                    if ($convertedId) {
+                        $ids[] = (int) $convertedId;
+                    }
+
+                    $calonIds = array_values(array_unique(array_map('intval', $ids)));
+                }
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning('Gagal memuat relasi calon mahasiswa pada opsi pencocokan pembayaran: ' . $e->getMessage());
                 $calonIds = [];

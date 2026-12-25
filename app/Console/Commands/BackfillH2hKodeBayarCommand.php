@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Siakad\Mahasiswa;
+use App\Models\Sikeu\TagihanMahasiswa;
 use App\Models\Spmb\PendaftaranCalonMhs;
 use App\Services\AuditLogService;
 use App\Services\Sikeu\H2hKodeBayarService;
@@ -45,6 +46,7 @@ class BackfillH2hKodeBayarCommand extends Command
             'calon_generated' => 0,
             'mhs_tagihan_linked' => 0,
             'calon_tagihan_linked' => 0,
+            'tagihan_custid_upgraded' => 0,
         ];
 
         if ($csvPath) {
@@ -133,6 +135,46 @@ class BackfillH2hKodeBayarCommand extends Command
                         $stats['calon_tagihan_linked'] += $linker->linkForCalon($calon, $dryRun);
                     }
                 });
+
+            if (Schema::hasTable('sikeu_tagihan_mahasiswa')) {
+                TagihanMahasiswa::query()
+                    ->where('status', '!=', TagihanMahasiswa::STATUS_LUNAS)
+                    ->whereNotNull('h2h_custid')
+                    ->with(['mahasiswa:id,nim,h2h_kode_bayar', 'calonMahasiswa:id,no_pendaftaran,h2h_kode_bayar'])
+                    ->orderBy('id')
+                    ->chunkById(200, function ($rows) use ($dryRun, &$stats) {
+                        foreach ($rows as $tagihan) {
+                            $custId = trim((string) $tagihan->h2h_custid);
+                            $billingId = trim((string) $tagihan->h2h_billing_id);
+                            $needsCustUpgrade = $custId !== '' && ! H2hKodeBayarService::isNumericCode($custId);
+                            $needsBillingUpgrade = $billingId !== '' && ! H2hKodeBayarService::isNumericCode($billingId);
+                            if (! $needsCustUpgrade && ! $needsBillingUpgrade) {
+                                continue;
+                            }
+
+                            $isCalon = ! empty($tagihan->calon_mahasiswa_id) && $tagihan->calonMahasiswa && empty($tagihan->mahasiswa_id);
+                            $baseCode = $isCalon
+                                ? trim((string) $tagihan->calonMahasiswa?->h2h_kode_bayar)
+                                : trim((string) $tagihan->mahasiswa?->h2h_kode_bayar);
+                            if (! H2hKodeBayarService::isNumericCode($baseCode)) {
+                                continue;
+                            }
+
+                            $newCustId = H2hKodeBayarService::formatCustId($baseCode, $isCalon);
+                            $updates = ['h2h_custid' => $newCustId];
+                            if (! empty($tagihan->h2h_id_tagihan) && $needsBillingUpgrade) {
+                                $updates['h2h_billing_id'] = $newCustId.$tagihan->h2h_id_tagihan;
+                            }
+
+                            if (! $dryRun) {
+                                $oldValues = $tagihan->getOriginal();
+                                $tagihan->forceFill($updates)->save();
+                                $this->audit($tagihan->getTable(), (int) $tagihan->id, $oldValues, $tagihan->getChanges());
+                            }
+                            $stats['tagihan_custid_upgraded']++;
+                        }
+                    });
+            }
         }
 
         $prefix = $dryRun ? '[DRY-RUN] ' : '';
@@ -143,6 +185,7 @@ class BackfillH2hKodeBayarCommand extends Command
         if ($linkTagihan) {
             $this->line("  - Tagihan yatim tertaut ke Mahasiswa: {$stats['mhs_tagihan_linked']}");
             $this->line("  - Tagihan yatim tertaut ke Calon SPMB: {$stats['calon_tagihan_linked']}");
+            $this->line("  - Tagihan belum lunas di-upgrade CUSTID/Billing ID numerik: {$stats['tagihan_custid_upgraded']}");
         }
 
         return self::SUCCESS;
