@@ -378,6 +378,8 @@ $menus = \App\Support\MenuCatalog::definitions();
                             '/sikeu/akuntansi/jurnal',
                             '/sikeu/akuntansi/buku-besar',
                             '/sikeu/akuntansi/coa',
+                            '#pembayaran_mhs_sikeu',
+                            '/sikeu/pembayaran-mahasiswa/bayar',
                         ]);
                 })
                 ->pluck('id')

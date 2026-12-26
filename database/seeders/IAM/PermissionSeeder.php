@@ -181,6 +181,7 @@ class PermissionSeeder extends Seeder
             ['name' => 'Lihat Tagihan', 'slug' => 'sikeu.tagihan.read', 'module' => 'sikeu', 'action' => 'read', 'description' => 'Melihat daftar & rincian tagihan mahasiswa'],
             ['name' => 'Generate Tagihan', 'slug' => 'sikeu.tagihan.create', 'module' => 'sikeu', 'action' => 'create', 'description' => 'Menerbitkan tagihan baru'],
             ['name' => 'Bayar Tagihan Mahasiswa', 'slug' => 'sikeu.pembayaran.create', 'module' => 'sikeu', 'action' => 'create', 'description' => 'Melakukan pembayaran / checkout tagihan mahasiswa'],
+            ['name' => 'Konfirmasi Hapus Pembayaran Tutup Buku', 'slug' => 'sikeu.pembayaran.auditor_override', 'module' => 'sikeu', 'action' => 'approve', 'description' => 'Konfirmasi Auditor Keuangan untuk menghapus/membatalkan pembayaran loket pada periode buku besar yang sudah ditutup'],
             ['name' => 'Verifikasi Pencocokan Pembayaran Migrasi', 'slug' => 'sikeu.pembayaran.reconcile', 'module' => 'sikeu', 'action' => 'update', 'description' => 'Meninjau dan memutuskan usulan pencocokan transaksi pembayaran migrasi'],
             ['name' => 'Lihat Dispensasi', 'slug' => 'sikeu.dispensasi.read', 'module' => 'sikeu', 'action' => 'read', 'description' => 'Melihat permohonan dispensasi pembayaran'],
             ['name' => 'Pengajuan Dispensasi', 'slug' => 'sikeu.dispensasi.create', 'module' => 'sikeu', 'action' => 'create', 'description' => 'Mengajukan dispensasi penundaan/cicilan'],
@@ -837,6 +838,7 @@ class PermissionSeeder extends Seeder
                 'sikeu.unitkas.read',
                 'sikeu.kaskecil.read',
                 'sikeu.approval.read',
+                'sikeu.pembayaran.auditor_override',
                 'iam.audit_logs.read',
             ];
             $perms = Permission::whereIn('slug', $auditorKeuanganSlugs)->get();
