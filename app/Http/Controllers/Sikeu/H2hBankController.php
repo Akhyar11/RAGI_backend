@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Sikeu;
 use App\Exceptions\Sikeu\H2hBankException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Sikeu\H2hBankRequest;
+use App\Models\Sikeu\H2hRequestLog;
 use App\Models\Sikeu\PaymentGatewayConfig;
 use App\Models\Sikeu\TagihanMahasiswa;
 use App\Services\AuditLogService;
@@ -19,7 +20,9 @@ class H2hBankController extends Controller
 {
     private const NUMERIC_CHANNELS = ['6010', '6011', '6014', '6017', '7000'];
 
-    private const INQUIRY_STRING_CHANNELS = ['ATM', 'TELLER', 'IBANK', 'FLAGGINGTOOLS'];
+    private const INQUIRY_STRING_CHANNELS = ['ATM', 'TELLER', 'IBANK', 'FLAGGINGTOOLS', 'MBANK'];
+
+    private const PAYMENT_STRING_CHANNELS = ['MBANK'];
 
     public function __construct(private H2hBankService $h2hBankService) {}
 
@@ -43,14 +46,24 @@ class H2hBankController extends Controller
 
     public function handleBtns(H2hBankRequest $request): JsonResponse
     {
+        $startedAt = microtime(true);
         $action = strtolower((string) $request->input('action'));
         Log::info('H2H BTNS request', [
             'action' => $action,
             'id_transaksi' => $request->input('idTransaksi'),
+            'kode_channel' => $request->input('kodeChannel'),
+            'nomor_pembayaran' => $request->input('nomorPembayaran'),
         ]);
 
         if ((string) $request->input('kodeBank') !== 'BTNS') {
-            return $this->errorResponse('Collecting Agent (Bank) tidak dikenal', '31', 400);
+            return $this->loggedErrorResponse(
+                $request,
+                'Collecting Agent (Bank) tidak dikenal',
+                '31',
+                400,
+                H2hRequestLog::OUTCOME_BANK_ERROR,
+                $startedAt,
+            );
         }
 
         try {
@@ -64,14 +77,39 @@ class H2hBankController extends Controller
                 }
             }
 
-            return match ($action) {
+            $response = match ($action) {
                 'inquiry' => $this->handleInquiry($request),
                 'payment' => $this->handlePayment($request),
                 'reversal' => $this->handleReversal($request),
                 default => $this->errorResponse('Salah format message - action tidak dikenal', '30', 400),
             };
+
+            $responseData = $response->getData(true);
+            $tagihanId = isset($responseData['_tagihan_id']) ? (int) $responseData['_tagihan_id'] : null;
+            if (array_key_exists('_tagihan_id', $responseData)) {
+                unset($responseData['_tagihan_id']);
+                $response->setData($responseData);
+            }
+
+            H2hRequestLog::recordFromHttp(
+                $request,
+                $responseData,
+                $response->getStatusCode(),
+                $response->getStatusCode() < 400 ? H2hRequestLog::OUTCOME_SUCCESS : H2hRequestLog::OUTCOME_BANK_ERROR,
+                (int) round((microtime(true) - $startedAt) * 1000),
+                $tagihanId,
+            );
+
+            return $response;
         } catch (H2hBankException $exception) {
-            return $this->errorResponse($exception->getMessage(), $exception->responseCode, $exception->httpStatus);
+            return $this->loggedErrorResponse(
+                $request,
+                $exception->getMessage(),
+                $exception->responseCode,
+                $exception->httpStatus,
+                H2hRequestLog::OUTCOME_BANK_ERROR,
+                $startedAt,
+            );
         } catch (Throwable $exception) {
             Log::error('H2H BTNS request failed', [
                 'action' => $action,
@@ -79,7 +117,14 @@ class H2hBankController extends Controller
                 'exception' => $exception,
             ]);
 
-            return $this->errorResponse('Database problem - gagal memproses transaksi', '91', 500);
+            return $this->loggedErrorResponse(
+                $request,
+                'Database problem - gagal memproses transaksi',
+                '91',
+                500,
+                H2hRequestLog::OUTCOME_SERVER_ERROR,
+                $startedAt,
+            );
         }
     }
 
@@ -98,7 +143,7 @@ class H2hBankController extends Controller
             $request,
         );
 
-        return $this->successResponse('Inquiry Success', $payload);
+        return $this->successResponse('Inquiry Success', $payload, (int) $audit['record_id']);
     }
 
     private function handlePayment(H2hBankRequest $request): JsonResponse
@@ -141,7 +186,7 @@ class H2hBankController extends Controller
             ])),
         ];
 
-        return $this->successResponse($message, $payload);
+        return $this->successResponse($message, $payload, (int) $tagihan->id);
     }
 
     private function handleReversal(H2hBankRequest $request): JsonResponse
@@ -203,7 +248,7 @@ class H2hBankController extends Controller
             'totalNominal' => (string) (int) round($result['gross']),
         ];
 
-        return $this->successResponse('Reversal Success', $payload);
+        return $this->successResponse('Reversal Success', $payload, (int) $tagihan->id);
     }
 
     private function assertSupportedChannel(string $channel, string $action): void
@@ -212,7 +257,7 @@ class H2hBankController extends Controller
 
         $allowed = $action === 'inquiry'
             ? array_merge(self::NUMERIC_CHANNELS, self::INQUIRY_STRING_CHANNELS)
-            : self::NUMERIC_CHANNELS;
+            : array_merge(self::NUMERIC_CHANNELS, self::PAYMENT_STRING_CHANNELS);
 
         if (! in_array($normalized, $allowed, true)) {
             throw new H2hBankException('Delivery channel tidak didukung', '58', 400);
@@ -241,13 +286,39 @@ class H2hBankController extends Controller
         ];
     }
 
-    private function successResponse(string $message, array $payload): JsonResponse
+    private function successResponse(string $message, array $payload, ?int $tagihanId = null): JsonResponse
     {
-        return response()->json([
+        $body = [
             'status' => 'success',
             'message' => $message,
             'data' => $payload,
-        ] + $payload);
+        ] + $payload;
+
+        if ($tagihanId !== null) {
+            $body['_tagihan_id'] = $tagihanId;
+        }
+
+        return response()->json($body);
+    }
+
+    private function loggedErrorResponse(
+        Request $request,
+        string $message,
+        string $responseCode,
+        int $httpStatus,
+        string $outcome,
+        float $startedAt,
+    ): JsonResponse {
+        $response = $this->errorResponse($message, $responseCode, $httpStatus);
+        H2hRequestLog::recordFromHttp(
+            $request,
+            $response->getData(true),
+            $httpStatus,
+            $outcome,
+            (int) round((microtime(true) - $startedAt) * 1000),
+        );
+
+        return $response;
     }
 
     private function errorResponse(string $message, string $responseCode, int $httpStatus): JsonResponse

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Sikeu;
 
+use App\Models\Sikeu\H2hRequestLog;
 use App\Models\Sikeu\PaymentGatewayConfig;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -67,13 +68,24 @@ class H2hBankRequest extends FormRequest
         $message = $this->authorizationFailureCode === '91'
             ? 'Secret key BTN Syariah belum dikonfigurasi'
             : 'Checksum invalid';
-
-        throw new HttpResponseException(response()->json([
+        $status = $this->authorizationFailureCode === '91' ? 500 : 400;
+        $responseBody = [
             'status' => 'error',
             'message' => $message,
             'rc' => $this->authorizationFailureCode,
             'msg' => $message,
-        ], $this->authorizationFailureCode === '91' ? 500 : 400));
+        ];
+
+        Log::warning('H2H BTNS authorization failed', [
+            'action' => $this->input('action'),
+            'nomor_pembayaran' => $this->input('nomorPembayaran'),
+            'id_transaksi' => $this->input('idTransaksi'),
+            'rc' => $this->authorizationFailureCode,
+            'ip' => $this->ip(),
+        ]);
+        H2hRequestLog::recordFromHttp($this, $responseBody, $status, H2hRequestLog::OUTCOME_AUTH_ERROR);
+
+        throw new HttpResponseException(response()->json($responseBody, $status));
     }
 
     protected function prepareForValidation(): void
@@ -124,13 +136,26 @@ class H2hBankRequest extends FormRequest
 
     protected function failedValidation(Validator $validator)
     {
-        throw new HttpResponseException(response()->json([
+        $responseBody = [
             'status' => 'error',
             'message' => 'Salah format message',
             'errors' => $validator->errors(),
             'rc' => '30',
             'msg' => 'Salah format message',
-        ], 422));
+        ];
+
+        Log::warning('H2H BTNS validation failed', [
+            'action' => $this->input('action'),
+            'kode_bank' => $this->input('kodeBank'),
+            'kode_channel' => $this->input('kodeChannel'),
+            'nomor_pembayaran' => $this->input('nomorPembayaran'),
+            'id_transaksi' => $this->input('idTransaksi'),
+            'errors' => $validator->errors()->toArray(),
+            'ip' => $this->ip(),
+        ]);
+        H2hRequestLog::recordFromHttp($this, $responseBody, 422, H2hRequestLog::OUTCOME_VALIDATION_ERROR);
+
+        throw new HttpResponseException(response()->json($responseBody, 422));
     }
 
     private function resolveSecretKey(): ?string

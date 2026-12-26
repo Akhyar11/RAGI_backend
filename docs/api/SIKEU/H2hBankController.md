@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1/h2h/btns` (dan alias `/api/btns`)  
 > **Autentikasi**: Checksum SHA1 sesuai spesifikasi MAJA/BTNS; tidak memerlukan header token tambahan<br>
 > **Dibuat**: 10 November 2026  
-> **Diperbarui**: 25 Desember 2026<br>
+> **Diperbarui**: 26 Desember 2026<br>
 > **Status**: API native RAG siap untuk uji sandbox; mode bridge lama tetap menjadi default sampai cutover
 
 ## Deskripsi Singkat
@@ -20,6 +20,8 @@ Response transaksi menyertakan envelope API (`status`, `message`, `data`) dan me
 |---|---|---|---|
 | GET | `/api/v1/h2h/btns/tes` | Health check & ping konektivitas perbankan | Publik |
 | POST | `/api/v1/h2h/btns` | Router utama MAJA/BTNS (Inquiry, Payment, Reversal) | ✅ Checksum SHA1 |
+
+> Untuk melihat riwayat request & response yang terekam pada `sikeu_h2h_request_logs`, gunakan endpoint admin di [BsnH2hController.md](BsnH2hController.md) (`GET /api/v1/sikeu/h2h/logs`).
 
 ---
 
@@ -76,7 +78,7 @@ Digunakan oleh ATM, Mobile Banking, atau Teller Bank BTN Syariah untuk mengecek 
   "action": "inquiry",
   "kodeBank": "BTNS",
   "kodeBiller": "31310",
-  "kodeChannel": "6017",
+  "kodeChannel": "MBANK",
   "kodeTerminal": "ATM_01",
   "nomorPembayaran": "13202110065",
   "totalNominal": "0",
@@ -87,7 +89,9 @@ Digunakan oleh ATM, Mobile Banking, atau Teller Bank BTN Syariah untuk mengecek 
 ```
 *Formula Checksum Inquiry*: `SHA1(nomorPembayaran + secret MAJA/BTNS + tanggalTransaksi)`. Timestamp menggunakan `YYYYMMDDhhmmss`. Secret dibaca dari konfigurasi H2H RAG (`webhook_token_encrypted`) atau environment `SECRET_KEY_BTNS`.
 `totalNominal` pada request inquiry bersifat opsional (`nullable`, tanpa separator jika diisi); nilai tagihan yang ditampilkan tetap dihitung ulang dari tagihan RAG.
-Pada action `inquiry`, `kodeChannel` menerima kode numerik (`6010`, `6011`, `6014`, `6017`, `7000`) maupun string spesifikasi MAJA (`ATM`, `TELLER`, `IBANK`, `FLAGGINGTOOLS`). Pada `payment` dan `reversal`, hanya kode numerik yang diizinkan.
+Pada action `inquiry`, `kodeChannel` menerima kode numerik (`6010`, `6011`, `6014`, `6017`, `7000`) maupun string (`ATM`, `TELLER`, `IBANK`, `FLAGGINGTOOLS`, `MBANK`). Pada `payment` dan `reversal`, kode numerik dan `MBANK` diizinkan.
+Format `idTagihan` baru yang dihasilkan RAG adalah **14 digit** (`YYYYMMDD` + 6 digit ID, contoh: `20261226000001`) agar kompatibel dengan batas `varchar(15)` pada skema lama MAJA/BTNS; `h2h_id_tagihan` lama yang sudah terbit tetap dipertahankan.
+Setiap request yang masuk ke endpoint ini — termasuk kegagalan validasi `422` (`outcome: "validation_error"`), kegagalan checksum/auth (`outcome: "auth_error"`), penolakan kode RC (`outcome: "bank_error"`), server error (`outcome: "server_error"`), maupun sukses (`outcome: "success"`) — dicatat secara non-blocking ke tabel `sikeu_h2h_request_logs`.
 
 ### Response Sukses (200 OK)
 
@@ -100,7 +104,7 @@ Pada action `inquiry`, `kodeChannel` menerima kode numerik (`6010`, `6011`, `601
     "msg": "Inquiry Success",
     "nomorPembayaran": "13202110065",
     "idPelanggan": "13202110065",
-    "idTagihan": "2026111001",
+    "idTagihan": "20261226000001",
     "nama": "PUTRI SHELLA NOVITA SARI",
     "informasi": [
       { "label_key": "NIM", "label_value": "F21027" },
@@ -167,7 +171,7 @@ Digunakan oleh Core Banking saat pembayaran berhasil. Transaksi atomik mengunci 
     "msg": "Payment Success",
     "nomorPembayaran": "13202110065",
     "idPelanggan": "13202110065",
-    "idTagihan": "2026111001",
+    "idTagihan": "20261226000001",
     "nama": "PUTRI SHELLA NOVITA SARI",
     "informasi": [
       { "label_key": "NIM", "label_value": "F21027" },
@@ -236,7 +240,7 @@ Digunakan jika core banking perlu membatalkan transaksi yang telah dieksekusi (t
     "msg": "Reversal Success",
     "nomorPembayaran": "13202110065",
     "idPelanggan": "13202110065",
-    "idTagihan": "2026111001",
+    "idTagihan": "20261226000001",
     "nama": "PUTRI SHELLA NOVITA SARI",
     "informasi": [
       { "label_key": "NIM", "label_value": "F21027" },

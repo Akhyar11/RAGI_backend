@@ -989,6 +989,7 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
     Route::post('tagihan/{id}/terbitkan-h2h', [App\Http\Controllers\Sikeu\BsnH2hController::class, 'terbitkan']);
     Route::post('h2h/sync', [App\Http\Controllers\Sikeu\BsnH2hController::class, 'sync']);
     Route::get('h2h/status', [App\Http\Controllers\Sikeu\BsnH2hController::class, 'status']);
+    Route::get('h2h/logs', [App\Http\Controllers\Sikeu\BsnH2hController::class, 'logs']);
 
     // Approval Pimpinan (Tagihan & Dispensasi)
     Route::get('approvals', [App\Http\Controllers\Sikeu\TagihanApprovalController::class, 'index']);

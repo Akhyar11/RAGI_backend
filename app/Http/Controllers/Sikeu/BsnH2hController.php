@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Sikeu;
 
 use App\Http\Controllers\Controller;
+use App\Models\Sikeu\H2hRequestLog;
 use App\Models\Sikeu\TagihanMahasiswa;
 use App\Services\Sikeu\BsnH2hService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Entry point mahasiswa H2H yang mendukung bridge Go dan mode native RAG.
@@ -114,6 +117,87 @@ class BsnH2hController extends Controller
             'status' => 'success',
             'message' => 'Status H2H berhasil diambil.',
             'data' => $out,
+        ]);
+    }
+
+    /**
+     * GET /api/v1/sikeu/h2h/logs
+     * Riwayat request & response H2H BTNS/MAJA untuk penelusuran transaksi.
+     */
+    public function logs(Request $request)
+    {
+        Gate::authorize('sikeu.paymentgateway.manage');
+
+        if (! Schema::hasTable('sikeu_h2h_request_logs')) {
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Tabel log H2H belum dimigrasi.',
+                'data' => [],
+                'meta' => [
+                    'current_page' => 1,
+                    'per_page' => 15,
+                    'total' => 0,
+                    'last_page' => 1,
+                    'from' => null,
+                    'to' => null,
+                ],
+            ]);
+        }
+
+        $perPage = min(100, max(1, $request->integer('per_page', 15)));
+        $query = H2hRequestLog::query();
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('nomor_pembayaran', 'like', "%{$search}%")
+                    ->orWhere('id_tagihan', 'like', "%{$search}%")
+                    ->orWhere('id_transaksi', 'like', "%{$search}%")
+                    ->orWhere('nomor_jurnal_pembukuan', 'like', "%{$search}%")
+                    ->orWhere('msg', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->filled('action')) {
+            $query->where('action', strtolower(trim((string) $request->input('action'))));
+        }
+
+        if ($request->filled('outcome')) {
+            $query->where('outcome', trim((string) $request->input('outcome')));
+        }
+
+        if ($request->filled('rc')) {
+            $query->where('rc', trim((string) $request->input('rc')));
+        }
+
+        $allowedSortColumns = ['created_at', 'http_status', 'duration_ms', 'action', 'rc'];
+        $sortBy = in_array($request->input('sort_by'), $allowedSortColumns, true)
+            ? (string) $request->input('sort_by')
+            : 'created_at';
+        $sortOrder = $request->input('sort_order') === 'asc' ? 'asc' : 'desc';
+
+        $data = $query->orderBy($sortBy, $sortOrder)->orderBy('id', 'desc')->paginate($perPage);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Riwayat log H2H berhasil diambil.',
+            'data' => $data->items(),
+            'meta' => [
+                'current_page' => $data->currentPage(),
+                'per_page' => $data->perPage(),
+                'total' => $data->total(),
+                'last_page' => $data->lastPage(),
+                'from' => $data->firstItem(),
+                'to' => $data->lastItem(),
+            ],
+            'filters' => [
+                'search' => $request->input('search'),
+                'action' => $request->input('action'),
+                'outcome' => $request->input('outcome'),
+                'rc' => $request->input('rc'),
+                'sort_by' => $sortBy,
+                'sort_order' => $sortOrder,
+            ],
         ]);
     }
 }

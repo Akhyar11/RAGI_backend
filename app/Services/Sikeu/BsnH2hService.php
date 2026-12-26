@@ -226,7 +226,7 @@ class BsnH2hService
 
         if (self::isNativeMode()) {
             $idTagihan = $tagihan->h2h_id_tagihan
-                ?: date('Ymd').str_pad((string) $tagihan->id, 12, '0', STR_PAD_LEFT);
+                ?: H2hKodeBayarService::generateIdTagihan((int) $tagihan->id);
             $existingBillingId = trim((string) $tagihan->h2h_billing_id);
             $idBilling = ($existingBillingId !== '' && H2hKodeBayarService::isNumericCode($existingBillingId))
                 ? $existingBillingId

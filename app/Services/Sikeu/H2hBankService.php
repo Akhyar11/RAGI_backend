@@ -64,7 +64,7 @@ class H2hBankService
             }
 
             $fee = $this->feeForTagihan($tagihan, true);
-            $idTagihan = $tagihan->h2h_id_tagihan ?: now()->format('Ymd').str_pad((string) $tagihan->id, 12, '0', STR_PAD_LEFT);
+            $idTagihan = $tagihan->h2h_id_tagihan ?: H2hKodeBayarService::generateIdTagihan((int) $tagihan->id);
             $isCalon = ! empty($tagihan->calon_mahasiswa_id) && empty($tagihan->mahasiswa_id);
             $canonicalCustId = $this->resolveCanonicalCustId($tagihan, $nomorPembayaran, $isCalon);
             $existingBillingId = trim((string) $tagihan->h2h_billing_id);

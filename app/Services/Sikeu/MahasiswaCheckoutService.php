@@ -200,10 +200,10 @@ class MahasiswaCheckoutService
 
         try {
             AuditLogService::record(
-                action: 'terbitkan_invoice_batch',
-                module: 'sikeu',
-                targetModel: TagihanMahasiswa::class,
-                targetId: $firstTagihan->id,
+                module: H2hKodeBayarService::auditModule(),
+                action: 'create',
+                tableName: $firstTagihan->getTable(),
+                recordId: (int) $firstTagihan->id,
                 oldValues: null,
                 newValues: [
                     'invoice_number' => $invoiceNumber,
@@ -212,7 +212,6 @@ class MahasiswaCheckoutService
                     'total_sisa' => $totalSisa,
                     'tagihan_ids' => $tagihans->pluck('id')->all(),
                 ],
-                description: "Mahasiswa #{$nim} menerbitkan invoice batch {$invoiceNumber} untuk " . count($tagihans) . " tagihan.",
             );
         } catch (\Throwable $e) {
             Log::warning('Gagal mencatat audit log generateBatchInvoice: ' . $e->getMessage());
@@ -433,13 +432,12 @@ class MahasiswaCheckoutService
 
         try {
             AuditLogService::record(
-                action: 'create_checkout_attempt',
-                module: 'sikeu',
-                targetModel: PaymentCheckout::class,
-                targetId: $attempt->id,
+                module: H2hKodeBayarService::auditModule(),
+                action: 'create',
+                tableName: $attempt->getTable(),
+                recordId: (int) $attempt->id,
                 oldValues: null,
                 newValues: $attempt->toArray(),
-                description: "Inisiasi transaksi checkout order {$orderId} untuk tagihan #{$nomorLabel}",
             );
         } catch (\Throwable $e) {
             Log::warning('Gagal mencatat audit log create checkout attempt: ' . $e->getMessage());
@@ -509,13 +507,12 @@ class MahasiswaCheckoutService
 
             try {
                 AuditLogService::record(
-                    action: 'checkout_payment_gateway_failed',
-                    module: 'sikeu',
-                    targetModel: PaymentCheckout::class,
-                    targetId: $attempt->id,
+                    module: H2hKodeBayarService::auditModule(),
+                    action: 'update',
+                    tableName: $attempt->getTable(),
+                    recordId: (int) $attempt->id,
                     oldValues: $oldValues,
                     newValues: $newValues,
-                    description: "Checkout pembayaran tagihan #{$nomorLabel} via {$active->gateway_name} gagal dari upstream.",
                 );
             } catch (\Throwable $e) {
                 Log::warning('Gagal mencatat audit log checkout failed: ' . $e->getMessage());
@@ -540,13 +537,12 @@ class MahasiswaCheckoutService
 
         try {
             AuditLogService::record(
-                action: 'checkout_payment_gateway',
-                module: 'sikeu',
-                targetModel: PaymentCheckout::class,
-                targetId: $attempt->id,
+                module: H2hKodeBayarService::auditModule(),
+                action: 'update',
+                tableName: $attempt->getTable(),
+                recordId: (int) $attempt->id,
                 oldValues: $oldValues,
                 newValues: $newValues,
-                description: "Mahasiswa menginisiasi checkout pembayaran tagihan #{$nomorLabel} via {$active->gateway_name}",
             );
         } catch (\Throwable $e) {
             Log::warning('Gagal mencatat audit log checkout: ' . $e->getMessage());
@@ -674,7 +670,7 @@ class MahasiswaCheckoutService
             'expires_at' => now()->addDay(),
         ]);
 
-        $idTagihan = date('Ymd').str_pad((string) $attempt->id, 12, '0', STR_PAD_LEFT);
+        $idTagihan = H2hKodeBayarService::generateIdTagihan((int) $attempt->id);
         $idBilling = $custid.$idTagihan;
         $attempt->update(['provider_id' => $idTagihan]);
 
@@ -778,17 +774,16 @@ class MahasiswaCheckoutService
 
         try {
             AuditLogService::record(
+                module: H2hKodeBayarService::auditModule(),
                 action: 'create',
-                module: 'sikeu',
-                targetModel: TagihanMahasiswa::class,
-                targetId: $tagihan->id,
+                tableName: $tagihan->getTable(),
+                recordId: (int) $tagihan->id,
                 oldValues: null,
                 newValues: [
                     'nomor_tagihan' => $tagihan->nomor_tagihan,
                     'mahasiswa_id'  => $tagihan->mahasiswa_id,
                     'total_tagihan' => $tagihan->total_tagihan,
                 ],
-                description: "Mahasiswa {$mhs->nim} membuat tagihan mandiri {$tagihan->nomor_tagihan}",
             );
         } catch (\Throwable $e) {
             Log::warning('Gagal mencatat audit log buat tagihan mandiri: ' . $e->getMessage());

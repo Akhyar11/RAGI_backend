@@ -1183,4 +1183,93 @@ class H2hBankNativeTest extends TestCase
         $this->assertSame('13202310425', $tagihan->fresh()->h2h_custid);
         $this->assertSame('1320231042520261225000000155094', $tagihan->fresh()->h2h_billing_id);
     }
+
+    public function test_mbank_channel_request_logging_and_14_digit_id_tagihan(): void
+    {
+        config(['services.sikeu.h2h.mode' => 'native']);
+
+        $tagihan = TagihanMahasiswa::create([
+            'nomor_tagihan' => 'TAG-MBANK-'.uniqid(),
+            'h2h_custid' => '13202600123',
+            'total_tagihan' => 300000,
+            'total_bayar' => 0,
+            'total_potongan' => 0,
+            'total_denda' => 0,
+            'status' => 'belum_bayar',
+            'source_system' => 'SIAKAD',
+        ]);
+
+        // 1. Billing native baru harus menghasilkan idTagihan 14 digit (<= 15 karakter)
+        $billing = BsnH2hService::terbitkanBilling($tagihan);
+        $this->assertSame(14, strlen($billing['id_tagihan']));
+
+        // 2. Inquiry dengan kodeChannel MBANK berhasil dan tercatat di sikeu_h2h_request_logs
+        $tgl = '20261226083000';
+        $idTrx = 'INQ-MBANK-'.uniqid();
+        $this->postJson('/api/v1/h2h/btns', [
+            'action' => 'inquiry',
+            'kodeBank' => 'BTNS',
+            'kodeBiller' => '31310',
+            'kodeChannel' => 'MBANK',
+            'kodeTerminal' => 'MBANK_APP',
+            'nomorPembayaran' => '13202600123',
+            'tanggalTransaksi' => $tgl,
+            'idTransaksi' => $idTrx,
+            'checksum' => sha1('13202600123'.$this->secretKey.$tgl),
+        ])->assertStatus(200)->assertJson(['rc' => '00']);
+
+        $this->assertDatabaseHas('sikeu_h2h_request_logs', [
+            'action' => 'inquiry',
+            'kode_channel' => 'MBANK',
+            'id_transaksi' => $idTrx,
+            'http_status' => 200,
+            'rc' => '00',
+            'outcome' => \App\Models\Sikeu\H2hRequestLog::OUTCOME_SUCCESS,
+        ]);
+
+        // 3. Validasi 422 juga wajib tercatat ke sikeu_h2h_request_logs
+        $this->postJson('/api/v1/h2h/btns', [
+            'action' => 'inquiry',
+            'kodeBank' => 'BTNS',
+            'nomorPembayaran' => '13202600123',
+        ])->assertStatus(422)->assertJson(['rc' => '30']);
+
+        $this->assertDatabaseHas('sikeu_h2h_request_logs', [
+            'action' => 'inquiry',
+            'nomor_pembayaran' => '13202600123',
+            'http_status' => 422,
+            'rc' => '30',
+            'outcome' => \App\Models\Sikeu\H2hRequestLog::OUTCOME_VALIDATION_ERROR,
+        ]);
+
+        // 4. Endpoint GET /api/v1/sikeu/h2h/logs mengembalikan 403 tanpa izin & 200 dengan izin
+        $userNoPerm = \App\Models\User::factory()->create();
+        $roleNoPerm = \App\Models\Role::firstOrCreate(
+            ['slug' => 'mahasiswa'],
+            ['name' => 'Mahasiswa', 'description' => 'Role tanpa izin payment gateway']
+        );
+        $userNoPerm->roles()->syncWithoutDetaching([$roleNoPerm->id]);
+        \Laravel\Passport\Passport::actingAs($userNoPerm);
+        $this->getJson('/api/v1/sikeu/h2h/logs')->assertStatus(403);
+
+        $perm = \App\Models\Permission::firstOrCreate(
+            ['slug' => 'sikeu.paymentgateway.manage'],
+            ['name' => 'Kelola Payment Gateway', 'module' => 'sikeu', 'action' => 'update']
+        );
+        $role = \App\Models\Role::firstOrCreate(
+            ['slug' => 'test_h2h_admin'],
+            ['name' => 'Test H2H Admin']
+        );
+        $role->permissions()->syncWithoutDetaching([$perm->id]);
+        $userNoPerm->roles()->sync([$role->id]);
+
+        $this->getJson('/api/v1/sikeu/h2h/logs?action=inquiry')
+            ->assertStatus(200)
+            ->assertJsonStructure([
+                'status',
+                'message',
+                'data',
+                'meta' => ['current_page', 'per_page', 'total', 'last_page'],
+            ]);
+    }
 }

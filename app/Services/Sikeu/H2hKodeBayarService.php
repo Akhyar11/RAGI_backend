@@ -30,6 +30,17 @@ class H2hKodeBayarService
 
     public const MIN_NUMERIC_LEGACY_LENGTH = 6;
 
+    public const ID_TAGIHAN_SEQ_DIGITS = 6;
+
+    /**
+     * Hasilkan idTagihan 14 digit (YYYYMMDD + 6 digit ID) agar kompatibel dengan
+     * batas varchar(15) pada spesifikasi/skema lama MAJA/BTNS.
+     */
+    public static function generateIdTagihan(int $recordId): string
+    {
+        return date('Ymd').str_pad((string) $recordId, self::ID_TAGIHAN_SEQ_DIGITS, '0', STR_PAD_LEFT);
+    }
+
     public static function auditModule(): string
     {
         return (string) config('sikeu.migrator.module_key', 'SIKEU');
