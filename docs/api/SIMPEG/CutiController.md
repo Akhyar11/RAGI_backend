@@ -1,8 +1,17 @@
 # CutiController
 
-> **Modul**: SIMPEG / **Base URL**: /api/simpeg/cuti / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat/Diperbarui**: 2026-09-28
+> **Modul**: SIMPEG / **Base URL**: /api/simpeg/cuti / **Autentikasi**: Bearer Token (Passport `auth:api`) / **Dibuat/Diperbarui**: 2026-12-26 (Diperbarui)
 
-Modul ini mengelola permohonan cuti pegawai (tahunan, sakit, melahirkan, alasan penting, besar), validasi kuota dan dokumen pendukung, persetujuan/penolakan oleh pimpinan/SDM, serta notifikasi terintegrasi WhatsApp dan Email.
+Modul ini mengelola permohonan cuti pegawai (tahunan, sakit, melahirkan, alasan penting, besar), validasi kuota dan dokumen pendukung, scoping akses berbasis RBAC, persetujuan/penolakan oleh pimpinan/SDM, serta notifikasi terintegrasi WhatsApp dan Email.
+
+### Otorisasi & Scoping RBAC
+
+- **Manajemen Penuh (`canManageAllCuti`)**: `$user->isAdmin()` (termasuk `superadmin`, `admin`, `admin_simpeg`, `operator_sdm`), `simpeg.cuti.manage`, atau `simpeg.cuti.approve`.
+  - Pada `GET /api/simpeg/cuti`: dapat melihat seluruh pengajuan cuti pegawai dan memfilter berdasarkan `pegawai_id`.
+  - Pada `POST /api/simpeg/cuti`: dapat mengajukan cuti atas nama pegawai lain via `pegawai_id` (atau fallback ke `pegawai` akun sendiri bila `pegawai_id` tidak diisi).
+  - Pada `PATCH /api/simpeg/cuti/{id}/status`: dapat menyetujui atau menolak pengajuan cuti pegawai (bersama permission `simpeg.cuti.update`).
+- **Pegawai Reguler (`dosen` / `tendik`)**:
+  - Memerlukan `simpeg.cuti.read` / `simpeg.cuti.request` untuk melihat riwayat milik sendiri dan `simpeg.cuti.create` / `simpeg.cuti.request` untuk mengajukan cuti pribadi (`pegawai_id` selalu dikunci ke data pegawai akun sendiri).
 
 ---
 
@@ -104,7 +113,7 @@ Modul ini mengelola permohonan cuti pegawai (tahunan, sakit, melahirkan, alasan 
 ```json
 {
     "status": "error",
-    "message": "Anda tidak memiliki izin untuk melihat data cuti pegawai."
+    "message": "Anda tidak memiliki hak akses (permission) untuk melihat Pengajuan Cuti."
 }
 ```
 
@@ -204,7 +213,7 @@ Contoh representasi data:
     "message": "Akun belum tertaut dengan data pegawai SIMPEG. Hubungi administrator."
 }
 ```
-*(Atau `"Anda tidak memiliki hak akses untuk mengajukan cuti."` jika user tidak memiliki role atau izin pemohon)*
+*(Atau `"Anda tidak memiliki hak akses (permission) untuk mengajukan Cuti."` jika user tidak memiliki permission `simpeg.cuti.create`, `simpeg.cuti.request`, `simpeg.cuti.manage`, `simpeg.cuti.approve`, maupun role admin)*
 
 **422 Unprocessable Entity**
 ```json

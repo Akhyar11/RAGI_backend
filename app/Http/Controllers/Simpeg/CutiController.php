@@ -17,13 +17,20 @@ use Illuminate\Support\Facades\Log;
 class CutiController extends Controller
 {
     public function __construct(private FileStorageService $files) {}
+
+    private function canManageAllCuti($user): bool
+    {
+        return $user->isAdmin()
+            || $user->hasPermission('simpeg.cuti.manage')
+            || $user->hasPermission('simpeg.cuti.approve');
+    }
+
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
         if (!$user->hasPermission('simpeg.cuti.read') && 
             !$user->hasPermission('simpeg.cuti.request') && 
-            !$user->hasPermission('simpeg.cuti.approve') && 
-            !$user->isAdmin()) {
+            !$this->canManageAllCuti($user)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Anda tidak memiliki hak akses (permission) untuk melihat Pengajuan Cuti.'
@@ -32,7 +39,7 @@ class CutiController extends Controller
 
         $query = PengajuanCuti::with(['pegawai.unitKerja', 'pegawai.dosen.programStudi', 'approver', 'masterJenisCuti']);
 
-        $isCutiManager = $user->hasPermission('simpeg.cuti.manage') || $user->hasPermission('simpeg.cuti.approve');
+        $isCutiManager = $this->canManageAllCuti($user);
 
         if (!$isCutiManager) {
             $pegId = $user->pegawai?->id;
@@ -118,8 +125,7 @@ class CutiController extends Controller
         $user = $request->user();
         if (!$user->hasPermission('simpeg.cuti.create') && 
             !$user->hasPermission('simpeg.cuti.request') && 
-            !$user->hasPermission('simpeg.cuti.approve') && 
-            !$user->isAdmin()) {
+            !$this->canManageAllCuti($user)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Anda tidak memiliki hak akses (permission) untuk mengajukan Cuti.'
@@ -129,7 +135,7 @@ class CutiController extends Controller
         try {
             $validated = $request->validated();
 
-            $isManager = $user->hasPermission('simpeg.cuti.manage');
+            $isManager = $this->canManageAllCuti($user);
 
             if (!$isManager) {
                 $userPegawai = Pegawai::where('user_id', $user->id)->first();
@@ -277,8 +283,7 @@ class CutiController extends Controller
     {
         $user = $request->user();
         if (!$user->hasPermission('simpeg.cuti.update') &&
-            !$user->hasPermission('simpeg.cuti.approve') &&
-            !$user->isAdmin()) {
+            !$this->canManageAllCuti($user)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Anda tidak memiliki hak akses (permission) untuk menyetujui / menolak Cuti.'
