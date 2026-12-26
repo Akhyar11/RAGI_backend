@@ -107,6 +107,12 @@ class H2hBankNativeTest extends TestCase
                 'rc' => '30',
                 'msg' => 'Checksum invalid',
             ]);
+        $this->assertDatabaseHas('sikeu_h2h_request_logs', [
+            'id_transaksi' => 'TRX-TEST-001',
+            'http_status' => 400,
+            'rc' => '30',
+            'outcome' => \App\Models\Sikeu\H2hRequestLog::OUTCOME_AUTH_ERROR,
+        ]);
     }
 
     public function test_inquiry_with_unknown_bank_fails(): void
@@ -131,11 +137,24 @@ class H2hBankNativeTest extends TestCase
                 'status' => 'error',
                 'rc' => '31',
             ]);
+        $this->assertDatabaseHas('sikeu_h2h_request_logs', [
+            'id_transaksi' => 'TRX-UNKNOWN-BANK',
+            'http_status' => 400,
+            'rc' => '31',
+            'outcome' => \App\Models\Sikeu\H2hRequestLog::OUTCOME_BANK_ERROR,
+        ]);
     }
 
-    public function test_unsupported_channel_returns_maja_response_code(): void
+    public function test_any_non_empty_channel_is_accepted_like_legacy_go_bridge(): void
     {
         $nomorPembayaran = '13202110065';
+        TagihanMahasiswa::create([
+            'nomor_tagihan' => 'TAG-ANY-CHANNEL-'.uniqid(),
+            'h2h_custid' => $nomorPembayaran,
+            'total_tagihan' => 100000,
+            'total_bayar' => 0,
+            'status' => 'belum_bayar',
+        ]);
         $tanggal = '20261111100000';
         $this->postJson('/api/v1/h2h/btns', [
             'action' => 'inquiry',
@@ -146,9 +165,9 @@ class H2hBankNativeTest extends TestCase
             'nomorPembayaran' => $nomorPembayaran,
             'totalNominal' => '0',
             'tanggalTransaksi' => $tanggal,
-            'idTransaksi' => 'INQ-UNSUPPORTED-CHANNEL',
+            'idTransaksi' => 'INQ-ANY-CHANNEL',
             'checksum' => sha1($nomorPembayaran.$this->secretKey.$tanggal),
-        ])->assertStatus(400)->assertJson(['rc' => '58']);
+        ])->assertStatus(200)->assertJson(['rc' => '00']);
     }
 
     public function test_reversal_returns_rc63_when_payment_has_not_been_received(): void
@@ -166,7 +185,7 @@ class H2hBankNativeTest extends TestCase
             'kodeTerminal' => 'TERM_01',
             'nomorPembayaran' => $nomorPembayaran,
             'tanggalTransaksi' => $tanggal,
-            'tanggalTransaksiAsal' => '20261111115900',
+            'TanggalTransaksiAsal' => '20261111115900',
             'idTransaksi' => 'REV-NOT-RECEIVED',
             'idTagihan' => 'TAG-NOT-RECEIVED',
             'totalNominal' => $grossAmount,
@@ -338,9 +357,12 @@ class H2hBankNativeTest extends TestCase
                 'msg' => 'Inquiry Success',
                 'nomorPembayaran' => $nomorPembayaran,
                 'totalNominal' => (string) ($nominalTagihan + 2750),
+                'apiBank' => 'BTNS',
+                'tanggalTransaksi' => $tglTransaksi,
             ])
             ->assertJsonStructure([
-                'rc', 'msg', 'nomorPembayaran', 'idPelanggan', 'idTagihan', 'nama',
+                'rc', 'msg', 'id', 'nomorPembayaran', 'idPelanggan', 'idTagihan', 'nama',
+                'apiBank', 'createdAt', 'tanggalTransaksi',
                 'informasi' => [['label_key', 'label_value']],
                 'rincian' => [['kode_rincian', 'nominal']],
                 'totalNominal',
@@ -403,7 +425,10 @@ class H2hBankNativeTest extends TestCase
                 'rc' => '00',
                 'msg' => 'Payment Success',
                 'totalNominal' => (string) $grossAmount,
+                'apiBank' => 'BTNS',
+                'tanggalTransaksi' => $tglPayment,
             ])
+            ->assertJsonStructure(['id', 'apiBank', 'createdAt', 'tanggalTransaksi'])
             ->assertJsonPath('data.rc', '00')
             ->assertJsonPath('status', 'success');
 
@@ -466,15 +491,23 @@ class H2hBankNativeTest extends TestCase
             'nomor_jurnal_pembukuan' => $nomorJurnal,
         ]);
 
-        $reversalRes = $this->postJson('/api/v1/h2h/btns', $reversalPayload);
+        // Uji kompatibilitas legacy Go: TanggalTransaksiAsal (huruf T kapital)
+        $capitalOriginReversal = $reversalPayload;
+        unset($capitalOriginReversal['tanggalTransaksiAsal']);
+        $capitalOriginReversal['TanggalTransaksiAsal'] = $tglPayment;
+
+        $reversalRes = $this->postJson('/api/v1/h2h/btns', $capitalOriginReversal);
 
         $reversalRes->assertStatus(200)
             ->assertJson([
                 'rc' => '00',
                 'msg' => 'Reversal Success',
+                'apiBank' => 'BTNS',
+                'tanggalTransaksi' => $tglReversal,
             ])
             ->assertJsonStructure([
-                'rc', 'msg', 'nomorPembayaran', 'idPelanggan', 'idTagihan', 'nama',
+                'rc', 'msg', 'id', 'nomorPembayaran', 'idPelanggan', 'idTagihan', 'nama',
+                'apiBank', 'createdAt', 'tanggalTransaksi',
                 'informasi' => [['label_key', 'label_value']],
                 'rincian' => [['kode_rincian', 'nominal']],
                 'totalNominal',
@@ -868,7 +901,7 @@ class H2hBankNativeTest extends TestCase
                 ]);
         }
 
-        // Pada action payment, channel string tetap ditolak dengan rc 58
+        // Pada action payment, channel string juga lolos ke pengecekan tagihan seperti Go bridge (bukan rc 58)
         $payTanggal = '20261210121000';
         $payJournal = 'JRN-STR-'.uniqid();
         $this->postJson('/api/v1/h2h/btns', [
@@ -884,7 +917,7 @@ class H2hBankNativeTest extends TestCase
             'totalNominal' => '252750',
             'nomorJurnalPembukuan' => $payJournal,
             'checksum' => sha1($nomorPembayaran.$this->secretKey.$payTanggal.'252750'.$payJournal),
-        ])->assertStatus(400)->assertJson(['rc' => '58']);
+        ])->assertStatus(404)->assertJson(['rc' => '14']);
     }
 
     public function test_numeric_h2h_kode_bayar_generation_lookup_and_csv_backfill(): void

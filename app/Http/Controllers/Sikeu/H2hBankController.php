@@ -18,12 +18,6 @@ use Throwable;
 
 class H2hBankController extends Controller
 {
-    private const NUMERIC_CHANNELS = ['6010', '6011', '6014', '6017', '7000'];
-
-    private const INQUIRY_STRING_CHANNELS = ['ATM', 'TELLER', 'IBANK', 'FLAGGINGTOOLS', 'MBANK'];
-
-    private const PAYMENT_STRING_CHANNELS = ['MBANK'];
-
     public function __construct(private H2hBankService $h2hBankService) {}
 
     public function ping(): JsonResponse
@@ -55,7 +49,7 @@ class H2hBankController extends Controller
             'nomor_pembayaran' => $request->input('nomorPembayaran'),
         ]);
 
-        if ((string) $request->input('kodeBank') !== 'BTNS') {
+        if ((string) $request->input('kodeBank') !== H2hBankService::API_BANK) {
             return $this->loggedErrorResponse(
                 $request,
                 'Collecting Agent (Bank) tidak dikenal',
@@ -67,8 +61,6 @@ class H2hBankController extends Controller
         }
 
         try {
-            $this->assertSupportedChannel((string) $request->input('kodeChannel'), $action);
-
             if ($action === 'inquiry') {
                 $gateway = PaymentGatewayConfig::where('gateway_name', PaymentGatewayConfig::H2H)->first();
                 if (! BsnH2hService::isEnabled()
@@ -81,7 +73,7 @@ class H2hBankController extends Controller
                 'inquiry' => $this->handleInquiry($request),
                 'payment' => $this->handlePayment($request),
                 'reversal' => $this->handleReversal($request),
-                default => $this->errorResponse('Salah format message - action tidak dikenal', '30', 400),
+                default => $this->errorResponse('Salah format message - action tidak dikenal', '05', 400),
             };
 
             $responseData = $response->getData(true);
@@ -91,11 +83,15 @@ class H2hBankController extends Controller
                 $response->setData($responseData);
             }
 
+            $outcome = ($responseData['rc'] ?? null) === '00'
+                ? H2hRequestLog::OUTCOME_SUCCESS
+                : H2hRequestLog::OUTCOME_BANK_ERROR;
+
             H2hRequestLog::recordFromHttp(
                 $request,
                 $responseData,
                 $response->getStatusCode(),
-                $response->getStatusCode() < 400 ? H2hRequestLog::OUTCOME_SUCCESS : H2hRequestLog::OUTCOME_BANK_ERROR,
+                $outcome,
                 (int) round((microtime(true) - $startedAt) * 1000),
                 $tagihanId,
             );
@@ -166,12 +162,18 @@ class H2hBankController extends Controller
             );
         }
 
+        $nomorPembayaran = (string) $request->input('nomorPembayaran');
+        $idTagihan = (string) $request->input('idTagihan');
         $payload = [
-            'nomorPembayaran' => (string) $request->input('nomorPembayaran'),
-            'idPelanggan' => (string) $request->input('nomorPembayaran'),
+            'id' => H2hBankService::resolveBillingId($tagihan, $nomorPembayaran, $idTagihan),
+            'nomorPembayaran' => $nomorPembayaran,
+            'idPelanggan' => $nomorPembayaran,
             'nama' => $identity['nama'],
-            'idTagihan' => (string) $request->input('idTagihan'),
+            'idTagihan' => $idTagihan,
             'totalNominal' => (string) (int) round($result['gross']),
+            'apiBank' => H2hBankService::API_BANK,
+            'createdAt' => $payment->created_at?->format('Y-m-d H:i:s') ?? now()->format('Y-m-d H:i:s'),
+            'tanggalTransaksi' => (string) $request->input('tanggalTransaksi'),
             'rc' => '00',
             'msg' => $message,
             'informasi' => [
@@ -228,13 +230,19 @@ class H2hBankController extends Controller
             );
         }
 
+        $nomorPembayaran = (string) $request->input('nomorPembayaran');
+        $idTagihan = (string) $request->input('idTagihan');
         $payload = [
             'rc' => '00',
             'msg' => 'Reversal Success',
-            'nomorPembayaran' => (string) $request->input('nomorPembayaran'),
-            'idPelanggan' => (string) $request->input('nomorPembayaran'),
-            'idTagihan' => (string) $request->input('idTagihan'),
+            'id' => H2hBankService::resolveBillingId($tagihan, $nomorPembayaran, $idTagihan),
+            'nomorPembayaran' => $nomorPembayaran,
+            'idPelanggan' => $nomorPembayaran,
+            'idTagihan' => $idTagihan,
             'nama' => $identity['nama'],
+            'apiBank' => H2hBankService::API_BANK,
+            'createdAt' => $reversal->created_at?->format('Y-m-d H:i:s') ?? now()->format('Y-m-d H:i:s'),
+            'tanggalTransaksi' => (string) $request->input('tanggalTransaksi'),
             'informasi' => [
                 ['label_key' => 'NIM', 'label_value' => $identity['nim']],
                 ['label_key' => 'Program Studi', 'label_value' => $identity['prodi']],
@@ -249,19 +257,6 @@ class H2hBankController extends Controller
         ];
 
         return $this->successResponse('Reversal Success', $payload, (int) $tagihan->id);
-    }
-
-    private function assertSupportedChannel(string $channel, string $action): void
-    {
-        $normalized = strtoupper(trim($channel));
-
-        $allowed = $action === 'inquiry'
-            ? array_merge(self::NUMERIC_CHANNELS, self::INQUIRY_STRING_CHANNELS)
-            : array_merge(self::NUMERIC_CHANNELS, self::PAYMENT_STRING_CHANNELS);
-
-        if (! in_array($normalized, $allowed, true)) {
-            throw new H2hBankException('Delivery channel tidak didukung', '58', 400);
-        }
     }
 
     private function resolveIdentity(TagihanMahasiswa $tagihan): array

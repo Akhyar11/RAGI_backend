@@ -16,7 +16,7 @@ class H2hBankRequest extends FormRequest
     public function authorize(): bool
     {
         $action = strtolower((string) $this->input('action'));
-        if ($this->input('kodeBank') !== 'BTNS' || ! in_array($action, ['inquiry', 'payment', 'reversal'], true)) {
+        if ($this->input('kodeBank') !== \App\Services\Sikeu\H2hBankService::API_BANK || ! in_array($action, ['inquiry', 'payment', 'reversal'], true)) {
             return true;
         }
 
@@ -90,10 +90,23 @@ class H2hBankRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $updates = [];
+
         if ($this->has('kodeChannel') && is_scalar($this->input('kodeChannel'))) {
-            $this->merge([
-                'kodeChannel' => trim((string) $this->input('kodeChannel')),
-            ]);
+            $updates['kodeChannel'] = trim((string) $this->input('kodeChannel'));
+        }
+
+        if (! $this->filled('tanggalTransaksiAsal')) {
+            foreach ($this->all() as $key => $value) {
+                if (is_string($key) && strcasecmp($key, 'tanggalTransaksiAsal') === 0 && is_scalar($value) && trim((string) $value) !== '') {
+                    $updates['tanggalTransaksiAsal'] = trim((string) $value);
+                    break;
+                }
+            }
+        }
+
+        if ($updates !== []) {
+            $this->merge($updates);
         }
     }
 

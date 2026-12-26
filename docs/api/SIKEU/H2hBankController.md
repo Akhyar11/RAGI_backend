@@ -89,9 +89,11 @@ Digunakan oleh ATM, Mobile Banking, atau Teller Bank BTN Syariah untuk mengecek 
 ```
 *Formula Checksum Inquiry*: `SHA1(nomorPembayaran + secret MAJA/BTNS + tanggalTransaksi)`. Timestamp menggunakan `YYYYMMDDhhmmss`. Secret dibaca dari konfigurasi H2H RAG (`webhook_token_encrypted`) atau environment `SECRET_KEY_BTNS`.
 `totalNominal` pada request inquiry bersifat opsional (`nullable`, tanpa separator jika diisi); nilai tagihan yang ditampilkan tetap dihitung ulang dari tagihan RAG.
-Pada action `inquiry`, `kodeChannel` menerima kode numerik (`6010`, `6011`, `6014`, `6017`, `7000`) maupun string (`ATM`, `TELLER`, `IBANK`, `FLAGGINGTOOLS`, `MBANK`). Pada `payment` dan `reversal`, kode numerik dan `MBANK` diizinkan.
+Pada seluruh action (`inquiry`, `payment`, `reversal`), `kodeChannel` menerima string tidak kosong apa pun (maks. 50 karakter) mengikuti perilaku bridge Go lama (`indonusa_h2h_v2`) agar tidak menolak channel baru dari MAJA.
+Respons error mengikuti standar HTTP REST semantik (`400` untuk checksum/bank/nominal/aturan bisnis, `404` untuk identitas/tagihan tidak ditemukan, `422` untuk validasi payload, `500` untuk kesalahan server/konfigurasi secret) sekaligus menyertakan field protokol `rc` dan `msg` pada root JSON serta mencatat `outcome` ke `sikeu_h2h_request_logs`.
+Pada action `reversal`, field `tanggalTransaksiAsal` diterima secara *case-insensitive* (menerima `tanggalTransaksiAsal` maupun `TanggalTransaksiAsal`).
 Format `idTagihan` baru yang dihasilkan RAG adalah **14 digit** (`YYYYMMDD` + 6 digit ID, contoh: `20261226000001`) agar kompatibel dengan batas `varchar(15)` pada skema lama MAJA/BTNS; `h2h_id_tagihan` lama yang sudah terbit tetap dipertahankan.
-Setiap request yang masuk ke endpoint ini — termasuk kegagalan validasi `422` (`outcome: "validation_error"`), kegagalan checksum/auth (`outcome: "auth_error"`), penolakan kode RC (`outcome: "bank_error"`), server error (`outcome: "server_error"`), maupun sukses (`outcome: "success"`) — dicatat secara non-blocking ke tabel `sikeu_h2h_request_logs`.
+Setiap request yang masuk ke endpoint ini — termasuk kegagalan validasi (`outcome: "validation_error"`), kegagalan checksum/auth (`outcome: "auth_error"`), penolakan kode RC (`outcome: "bank_error"`), server error (`outcome: "server_error"`), maupun sukses (`outcome: "success"`) — dicatat secara non-blocking ke tabel `sikeu_h2h_request_logs`.
 
 ### Response Sukses (200 OK)
 
@@ -100,12 +102,16 @@ Setiap request yang masuk ke endpoint ini — termasuk kegagalan validasi `422` 
   "status": "success",
   "message": "Inquiry Success",
   "data": {
+    "id": "1320211006520261226000001",
     "rc": "00",
     "msg": "Inquiry Success",
     "nomorPembayaran": "13202110065",
     "idPelanggan": "13202110065",
     "idTagihan": "20261226000001",
     "nama": "PUTRI SHELLA NOVITA SARI",
+    "apiBank": "BTNS",
+    "createdAt": "2026-12-26 08:30:00",
+    "tanggalTransaksi": "20261110100000",
     "informasi": [
       { "label_key": "NIM", "label_value": "F21027" },
       { "label_key": "Program Studi", "label_value": "D4-Manajemen Informasi Kesehatan" }
@@ -116,12 +122,16 @@ Setiap request yang masuk ke endpoint ini — termasuk kegagalan validasi `422` 
     ],
     "totalNominal": "1502750"
   },
+  "id": "1320211006520261226000001",
   "rc": "00",
   "msg": "Inquiry Success",
   "nomorPembayaran": "13202110065",
   "idPelanggan": "13202110065",
-  "idTagihan": "2026111001",
+  "idTagihan": "20261226000001",
   "nama": "PUTRI SHELLA NOVITA SARI",
+  "apiBank": "BTNS",
+  "createdAt": "2026-12-26 08:30:00",
+  "tanggalTransaksi": "20261110100000",
   "informasi": [
     { "label_key": "NIM", "label_value": "F21027" },
     { "label_key": "Program Studi", "label_value": "D4-Manajemen Informasi Kesehatan" }
@@ -167,12 +177,16 @@ Digunakan oleh Core Banking saat pembayaran berhasil. Transaksi atomik mengunci 
   "status": "success",
   "message": "Payment Success",
   "data": {
+    "id": "1320211006520261226000001",
     "rc": "00",
     "msg": "Payment Success",
     "nomorPembayaran": "13202110065",
     "idPelanggan": "13202110065",
     "idTagihan": "20261226000001",
     "nama": "PUTRI SHELLA NOVITA SARI",
+    "apiBank": "BTNS",
+    "createdAt": "2026-12-26 08:35:00",
+    "tanggalTransaksi": "20261110100500",
     "informasi": [
       { "label_key": "NIM", "label_value": "F21027" },
       { "label_key": "Program Studi", "label_value": "D4-Manajemen Informasi Kesehatan" }
@@ -183,12 +197,16 @@ Digunakan oleh Core Banking saat pembayaran berhasil. Transaksi atomik mengunci 
     ],
     "totalNominal": "1502750"
   },
+  "id": "1320211006520261226000001",
   "rc": "00",
   "msg": "Payment Success",
   "nomorPembayaran": "13202110065",
   "idPelanggan": "13202110065",
-  "idTagihan": "2026111001",
+  "idTagihan": "20261226000001",
   "nama": "PUTRI SHELLA NOVITA SARI",
+  "apiBank": "BTNS",
+  "createdAt": "2026-12-26 08:35:00",
+  "tanggalTransaksi": "20261110100500",
   "informasi": [
     { "label_key": "NIM", "label_value": "F21027" },
     { "label_key": "Program Studi", "label_value": "D4-Manajemen Informasi Kesehatan" }
@@ -236,12 +254,16 @@ Digunakan jika core banking perlu membatalkan transaksi yang telah dieksekusi (t
   "status": "success",
   "message": "Reversal Success",
   "data": {
+    "id": "1320211006520261226000001",
     "rc": "00",
     "msg": "Reversal Success",
     "nomorPembayaran": "13202110065",
     "idPelanggan": "13202110065",
     "idTagihan": "20261226000001",
     "nama": "PUTRI SHELLA NOVITA SARI",
+    "apiBank": "BTNS",
+    "createdAt": "2026-12-26 08:40:00",
+    "tanggalTransaksi": "20261110101000",
     "informasi": [
       { "label_key": "NIM", "label_value": "F21027" },
       { "label_key": "Program Studi", "label_value": "D4-Manajemen Informasi Kesehatan" }
@@ -252,12 +274,16 @@ Digunakan jika core banking perlu membatalkan transaksi yang telah dieksekusi (t
     ],
     "totalNominal": "1502750"
   },
+  "id": "1320211006520261226000001",
   "rc": "00",
   "msg": "Reversal Success",
   "nomorPembayaran": "13202110065",
   "idPelanggan": "13202110065",
-  "idTagihan": "2026111001",
+  "idTagihan": "20261226000001",
   "nama": "PUTRI SHELLA NOVITA SARI",
+  "apiBank": "BTNS",
+  "createdAt": "2026-12-26 08:40:00",
+  "tanggalTransaksi": "20261110101000",
   "informasi": [
     { "label_key": "NIM", "label_value": "F21027" },
     { "label_key": "Program Studi", "label_value": "D4-Manajemen Informasi Kesehatan" }
@@ -340,12 +366,12 @@ Digunakan jika core banking perlu membatalkan transaksi yang telah dieksekusi (t
 |---|---|---|
 | `00` | 200 OK | Transaksi berhasil (Inquiry, Payment, atau Reversal) |
 | `01` | 404 Not Found | Nomor Pembayaran / CUSTID belum memiliki tagihan aktif |
+| `05` | 400 Bad Request | Kesalahan tidak diketahui atau action tidak dikenal |
 | `12` | 400 Bad Request | Referensi atau tanggal transaksi asal tidak sesuai |
 | `13` | 400 Bad Request | Nominal pembayaran tidak sesuai dengan total tagihan |
 | `14` | 404 Not Found | Nomor pembayaran tidak ditemukan atau ID tagihan tidak cocok dengan CUSTID |
 | `30` | 400 Bad Request / 422 Unprocessable Entity | Format pesan tidak valid atau Checksum invalid |
 | `31` | 400 Bad Request | Kode Bank tidak dikenal (bukan BTNS) |
-| `58` | 400 Bad Request | Delivery channel tidak didukung |
 | `88` | 400 Bad Request | Tagihan sudah terbayar (mengikuti kontrak MAJA) |
 | `91` | 500 Internal Error | Database / Internal server error |
 | `94` | 400 Bad Request | Transaksi sudah pernah di-reversal sebelumnya |

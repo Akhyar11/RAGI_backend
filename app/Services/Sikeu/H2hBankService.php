@@ -16,6 +16,8 @@ use Illuminate\Support\Facades\DB;
 
 class H2hBankService
 {
+    public const API_BANK = 'BTNS';
+
     private const CHANNEL_VA_BSN = 'VA_BSN';
 
     private const STATUS_PENDING = 'pending';
@@ -23,6 +25,13 @@ class H2hBankService
     private const STATUS_SUCCESS = 'success';
 
     private const STATUS_CANCELLED = 'cancelled';
+
+    public static function resolveBillingId(TagihanMahasiswa $tagihan, string $nomorPembayaran, string $idTagihan): string
+    {
+        $existing = trim((string) $tagihan->h2h_billing_id);
+
+        return $existing !== '' ? $existing : sprintf('%s:%s', $nomorPembayaran, $idTagihan);
+    }
 
     public function inquiry(array $payload): array
     {
@@ -109,11 +118,15 @@ class H2hBankService
             );
 
             return [
+                'id' => $idBilling,
                 'nomorPembayaran' => $nomorPembayaran,
                 'idPelanggan' => $nomorPembayaran,
                 'nama' => $this->resolveIdentitasMahasiswa($tagihan)['nama'],
                 'idTagihan' => $idTagihan,
                 'totalNominal' => (string) (int) round($baseAmount + $fee),
+                'apiBank' => self::API_BANK,
+                'createdAt' => $tagihan->created_at?->format('Y-m-d H:i:s') ?? now()->format('Y-m-d H:i:s'),
+                'tanggalTransaksi' => (string) ($payload['tanggalTransaksi'] ?? ''),
                 'rc' => '00',
                 'msg' => 'Inquiry Success',
                 'informasi' => $this->informasiMahasiswa($tagihan),
@@ -692,11 +705,15 @@ class H2hBankService
         $firstTagihan = $tagihans->first();
 
         return [
+            'id' => sprintf('%s:%s', (string) $batchCheckout->token, $idTagihan),
             'nomorPembayaran' => $nomorPembayaran,
             'idPelanggan' => $nomorPembayaran,
             'nama' => $this->resolveIdentitasMahasiswa($firstTagihan)['nama'],
             'idTagihan' => $idTagihan,
             'totalNominal' => (string) (int) round($totalBase + $fee),
+            'apiBank' => self::API_BANK,
+            'createdAt' => $batchCheckout->created_at?->format('Y-m-d H:i:s') ?? now()->format('Y-m-d H:i:s'),
+            'tanggalTransaksi' => (string) ($payload['tanggalTransaksi'] ?? ''),
             'rc' => '00',
             'msg' => 'Inquiry Success',
             'informasi' => $this->informasiMahasiswa($firstTagihan),
