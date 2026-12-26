@@ -53,7 +53,7 @@ class PembayaranMahasiswaPotonganController extends Controller
 
         // Sorting
         $allowedSort = ['id', 'created_at', 'nilai_potongan', 'nama_mahasiswa', 'nama_potongan'];
-        $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'id';
+        $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'created_at';
         $sortOrder = strtolower($request->sort_order) === 'asc' ? 'asc' : 'desc';
         $query->orderBy($sortBy, $sortOrder);
 
@@ -82,6 +82,8 @@ class PembayaranMahasiswaPotonganController extends Controller
                 'total_terpotong_tagihan' => (float)($totalApplied > 0 ? $totalApplied : $item->nilai_potongan),
                 'jumlah_tagihan_dipotong' => $item->potonganTagihan->count(),
                 'nomor_sk' => $item->nomor_sk,
+                'nomor_surat_arsip_id' => $item->nomor_surat_arsip_id,
+                'nomor_surat_arsip' => $item->nomor_surat_arsip,
                 'keterangan' => $item->keterangan,
                 'status' => $item->status,
                 'diinput_oleh_nama' => $item->inputter?->name ?? 'Admin Keuangan',
@@ -164,6 +166,8 @@ class PembayaranMahasiswaPotonganController extends Controller
                 'tipe_potongan' => $item->tipe_potongan,
                 'nilai_potongan' => (float)$item->nilai_potongan,
                 'nomor_sk' => $item->nomor_sk,
+                'nomor_surat_arsip_id' => $item->nomor_surat_arsip_id,
+                'nomor_surat_arsip' => $item->nomor_surat_arsip,
                 'keterangan' => $item->keterangan,
                 'status' => $item->status,
                 'diinput_oleh_nama' => $item->inputter?->name ?? 'Admin Keuangan',

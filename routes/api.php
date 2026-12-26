@@ -1079,6 +1079,10 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
     Route::get('mahasiswa/{id}/unpaid-bills', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'getStudentUnpaidBills']);
     Route::post('pembayaran/kasir', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'processPayment']);
     Route::post('pembayaran/direct-cashier', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'directCashierPayment']);
+    Route::delete('pembayaran/loket/{id}', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'deleteLoketPayment'])->whereNumber('id');
+    Route::post('pembayaran/loket/{id}/ajukan-hapus-auditor', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'requestAuditorVoidLoket'])->whereNumber('id');
+    Route::post('pembayaran/loket/{id}/keputusan-auditor', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'decideAuditorVoidLoket'])->whereNumber('id');
+    Route::post('pembayaran/loket/{id}/bukti-transfer', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'uploadBuktiLoket'])->whereNumber('id');
     Route::post('pembayaran/{id}/koreksi', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'koreksiPayment']);
     Route::post('pembayaran/{id}/approve-manual', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'approveManual']);
     Route::post('pembayaran/{id}/reject-manual', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'rejectManual']);

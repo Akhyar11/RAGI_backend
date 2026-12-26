@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Sikeu;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Sikeu\DecideAuditorVoidRequest;
+use App\Http\Requests\Sikeu\DeletePembayaranLoketRequest;
+use App\Http\Requests\Sikeu\UploadBuktiLoketRequest;
 use App\Models\Sikeu\TagihanMahasiswa;
 use App\Models\Sikeu\Pembayaran;
 use App\Models\Sikeu\SettingTarif;
@@ -11,6 +14,8 @@ use App\Models\Sikeu\DetailTagihan;
 use App\Models\Sikeu\MahasiswaTipeTagihan;
 use App\Models\Sikeu\PeriodeAkuntansi;
 use App\Models\Sikeu\PotonganTagihan;
+use App\Services\AuditLogService;
+use App\Services\Sikeu\PembayaranLoketService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -34,6 +39,7 @@ class PembayaranKasirController extends Controller
             'potongan' => 'nullable|numeric|min:0',
             'alasan_potongan' => 'nullable|string|max:255',
             'catatan' => 'nullable|string|max:500',
+            'bukti_transfer' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
         ]);
 
         if ($validator->fails()) {
@@ -143,6 +149,11 @@ class PembayaranKasirController extends Controller
             $totalSisaAkhir = 0;
 
             $allocationIndex = 0;
+            $loketService = app(PembayaranLoketService::class);
+            $uploadedBuktiPath = null;
+            if ($request->hasFile('bukti_transfer')) {
+                $uploadedBuktiPath = $loketService->storeBuktiTransfer($request->file('bukti_transfer'));
+            }
 
             foreach ($tagihans as $tagihan) {
                 $currentSisa = $billBalances[$tagihan->id]['sisa'];
@@ -176,8 +187,12 @@ class PembayaranKasirController extends Controller
                         'jumlah_bayar' => $alokasiBayar,
                         'waktu_bayar' => now(),
                         'channel_bayar' => $request->channel_bayar,
-                        'status' => 'success',
+                        'status' => Pembayaran::STATUS_SUCCESS,
                         'kode_transaksi' => $kodeTransaksi,
+                        'catatan' => $request->catatan,
+                        'bukti_bayar_path' => $uploadedBuktiPath,
+                        'bukti_uploaded_by' => $uploadedBuktiPath ? auth()->id() : null,
+                        'bukti_uploaded_at' => $uploadedBuktiPath ? now() : null,
                         'diverifikasi_oleh' => auth()->id(),
                     ]);
 
@@ -234,6 +249,9 @@ class PembayaranKasirController extends Controller
                         'channel' => $request->channel_bayar,
                         'unit_kas_id' => $unitKasKasir?->id,
                         'tagihan' => $paidBillNumbers,
+                        'bukti_bayar_path' => $uploadedBuktiPath,
+                        'bukti_uploaded_by' => $uploadedBuktiPath ? auth()->id() : null,
+                        'bukti_uploaded_at' => $uploadedBuktiPath ? now()->toDateTimeString() : null,
                     ]
 );
             } catch (\Throwable $e) {
@@ -265,6 +283,7 @@ class PembayaranKasirController extends Controller
                         'potongan_tambahan' => $potonganTambahanTotal,
                         'rincian_komponen' => $rincianAlokasi,
                         'channel' => $request->channel_bayar,
+                        'bukti_bayar_url' => $loketService->resolveBuktiUrl($uploadedBuktiPath),
                         'sisa_setelah_bayar' => $totalSisaAkhir,
                         'status_tagihan' => $totalSisaAkhir <= 0 ? 'lunas' : 'sebagian',
                         'kasir' => auth()->user()->username ?? 'SYSTEM',
@@ -274,6 +293,9 @@ class PembayaranKasirController extends Controller
 
         } catch (\Exception $e) {
             DB::rollBack();
+            if (! empty($uploadedBuktiPath) && isset($loketService)) {
+                $loketService->deleteBuktiIfUnreferenced($uploadedBuktiPath);
+            }
             \Log::error('Pembayaran Kasir Error: ' . $e->getMessage());
             return response()->json([
                 'status' => 'error',
@@ -422,13 +444,281 @@ class PembayaranKasirController extends Controller
     }
 
     /**
+     * DELETE /api/v1/sikeu/pembayaran/loket/{id}
+     * Hapus/batalkan transaksi pembayaran di loket.
+     * Wajib masih dalam periode buku besar terbuka; jika sudah tutup buku, wajib konfirmasi Auditor Keuangan.
+     */
+    public function deleteLoketPayment(DeletePembayaranLoketRequest $request, $id, PembayaranLoketService $loketService)
+    {
+        $user = $request->user();
+        if (! PembayaranLoketService::canManageLoket($user) && ! PembayaranLoketService::hasAuditorOverride($user)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki izin untuk menghapus transaksi pembayaran loket.',
+            ], 403);
+        }
+
+        $pembayaran = Pembayaran::with(['tagihan', 'unitKas'])->findOrFail($id);
+        if (! PembayaranLoketService::isLoketChannel($pembayaran->channel_bayar)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Hanya transaksi pembayaran di loket (tunai / transfer loket) yang dapat dihapus melalui fitur ini.',
+            ], 400);
+        }
+
+        $closedPeriod = PembayaranLoketService::closedPeriodForPayment($pembayaran);
+        if ($closedPeriod && ! PembayaranLoketService::hasAuditorOverride($user)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Periode buku besar \"{$closedPeriod->nama_periode}\" sudah tutup buku. Penghapusan transaksi memerlukan konfirmasi Auditor Keuangan.",
+            ], 400);
+        }
+
+        try {
+            $result = $loketService->voidPayment(
+                $pembayaran,
+                (string) $request->input('alasan'),
+                $user,
+                $request->input('auditor_catatan'),
+            );
+
+            $this->recordAuditEntries($result['audit_entries'], $request);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Transaksi pembayaran loket '.$pembayaran->kode_transaksi.' berhasil dihapus/dibatalkan dan saldo telah dikembalikan.',
+                'data' => null,
+            ]);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 400);
+        } catch (\Throwable $e) {
+            \Log::error('Delete Loket Payment Error: '.$e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal menghapus transaksi pembayaran loket.',
+            ], 500);
+        }
+    }
+
+    /**
+     * POST /api/v1/sikeu/pembayaran/loket/{id}/ajukan-hapus-auditor
+     * Admin loket mengajukan penghapusan transaksi pada periode tutup buku agar dikonfirmasi Auditor Keuangan.
+     */
+    public function requestAuditorVoidLoket(DeletePembayaranLoketRequest $request, $id, PembayaranLoketService $loketService)
+    {
+        $user = $request->user();
+        if (! PembayaranLoketService::canManageLoket($user)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki izin untuk mengajukan pembatalan transaksi loket.',
+            ], 403);
+        }
+
+        $pembayaran = Pembayaran::findOrFail($id);
+        if (! PembayaranLoketService::isLoketChannel($pembayaran->channel_bayar)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Hanya transaksi pembayaran di loket yang dapat diajukan melalui alur ini.',
+            ], 400);
+        }
+
+        if ($pembayaran->status === Pembayaran::STATUS_REVERSED) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Transaksi ini sudah pernah dibatalkan sebelumnya.',
+            ], 400);
+        }
+
+        if ($pembayaran->auditor_status === Pembayaran::AUDITOR_STATUS_PENDING) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Permintaan konfirmasi Auditor Keuangan untuk transaksi ini sudah diajukan dan masih menunggu keputusan.',
+            ], 400);
+        }
+
+        $closedPeriod = PembayaranLoketService::closedPeriodForPayment($pembayaran);
+        if (! $closedPeriod) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Pengajuan konfirmasi auditor hanya berlaku untuk transaksi pada periode buku besar yang sudah tutup buku.',
+            ], 400);
+        }
+
+        $result = $loketService->requestAuditorVoid($pembayaran, (string) $request->input('alasan'), $user);
+        $this->recordAuditEntries($result['audit_entries'], $request);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Permintaan hapus transaksi telah dikirim untuk konfirmasi Auditor Keuangan.',
+            'data' => $result['pembayaran'],
+        ]);
+    }
+
+    /**
+     * POST /api/v1/sikeu/pembayaran/loket/{id}/keputusan-auditor
+     * Auditor Keuangan menyetujui (mengeksekusi void) atau menolak permintaan hapus transaksi periode tutup buku.
+     */
+    public function decideAuditorVoidLoket(DecideAuditorVoidRequest $request, $id, PembayaranLoketService $loketService)
+    {
+        $user = $request->user();
+        if (! PembayaranLoketService::hasAuditorOverride($user)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Hanya Auditor Keuangan (dengan izin konfirmasi tutup buku) yang dapat memutuskan permintaan ini.',
+            ], 403);
+        }
+
+        $pembayaran = Pembayaran::with(['tagihan', 'unitKas'])->findOrFail($id);
+        if ($pembayaran->status === Pembayaran::STATUS_REVERSED) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Transaksi ini sudah pernah dibatalkan sebelumnya.',
+            ], 400);
+        }
+
+        if ($pembayaran->auditor_status !== Pembayaran::AUDITOR_STATUS_PENDING) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Tidak ada permintaan penghapusan yang menunggu keputusan Auditor Keuangan.',
+            ], 400);
+        }
+
+        try {
+            if ($request->input('decision') === Pembayaran::AUDITOR_DECISION_APPROVE) {
+                $alasan = $pembayaran->alasan_batal ?: (string) $request->input('auditor_catatan');
+                $result = $loketService->voidPayment(
+                    $pembayaran,
+                    $alasan,
+                    $user,
+                    (string) $request->input('auditor_catatan'),
+                    true,
+                );
+                $this->recordAuditEntries($result['audit_entries'], $request);
+
+                return response()->json([
+                    'status' => 'success',
+                    'message' => 'Konfirmasi Auditor Keuangan disetujui. Transaksi '.$pembayaran->kode_transaksi.' berhasil dihapus/dibatalkan.',
+                    'data' => $result['pembayaran'],
+                ]);
+            }
+
+            $result = $loketService->rejectAuditorVoid($pembayaran, (string) $request->input('auditor_catatan'), $user);
+            $this->recordAuditEntries($result['audit_entries'], $request);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Permintaan hapus transaksi ditolak oleh Auditor Keuangan.',
+                'data' => $result['pembayaran'],
+            ]);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 400);
+        } catch (\Throwable $e) {
+            \Log::error('Auditor Void Decision Error: '.$e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal memproses keputusan Auditor Keuangan.',
+            ], 500);
+        }
+    }
+
+    /**
+     * POST /api/v1/sikeu/pembayaran/loket/{id}/bukti-transfer
+     * Unggah atau ganti bukti setoran/transfer bank untuk dokumentasi pembayaran loket.
+     */
+    public function uploadBuktiLoket(UploadBuktiLoketRequest $request, $id, PembayaranLoketService $loketService)
+    {
+        $user = $request->user();
+        if (! PembayaranLoketService::canManageLoket($user)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki izin untuk mengunggah bukti transfer loket.',
+            ], 403);
+        }
+
+        $pembayaran = Pembayaran::findOrFail($id);
+        if (! PembayaranLoketService::isLoketChannel($pembayaran->channel_bayar)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unggah bukti setoran bank hanya berlaku untuk transaksi pembayaran di loket.',
+            ], 400);
+        }
+
+        if ($pembayaran->status === Pembayaran::STATUS_REVERSED) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Tidak dapat mengunggah bukti pada transaksi yang sudah dibatalkan.',
+            ], 400);
+        }
+
+        try {
+            $result = $loketService->attachBuktiTransfer($pembayaran, $request->file('bukti_transfer'), (int) $user->id);
+
+            $this->recordAuditEntries([
+                [
+                    'action' => 'update',
+                    'table' => $pembayaran->getTable(),
+                    'record_id' => (int) $pembayaran->id,
+                    'old_values' => $result['old_values'],
+                    'new_values' => $result['new_values'],
+                ],
+            ], $request);
+
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Bukti transfer bank berhasil diunggah.',
+                'data' => [
+                    'id' => $result['pembayaran']->id,
+                    'bukti_bayar_path' => $result['bukti_bayar_path'],
+                    'bukti_bayar_url' => $result['bukti_bayar_url'],
+                    'bukti_uploaded_at' => $result['pembayaran']->bukti_uploaded_at?->format('Y-m-d H:i:s'),
+                ],
+            ]);
+        } catch (\Throwable $e) {
+            \Log::error('Upload Bukti Loket Error: '.$e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal mengunggah bukti transfer bank.',
+            ], 500);
+        }
+    }
+
+    private function recordAuditEntries(array $entries, Request $request): void
+    {
+        foreach ($entries as $entry) {
+            try {
+                AuditLogService::record(
+                    module: 'SIKEU',
+                    action: $entry['action'],
+                    tableName: $entry['table'],
+                    recordId: (int) $entry['record_id'],
+                    oldValues: $entry['old_values'],
+                    newValues: $entry['new_values'],
+                    request: $request,
+                );
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log pembayaran loket: '.$e->getMessage());
+            }
+        }
+    }
+
+    /**
      * POST /api/v1/sikeu/pembayaran/{id}/koreksi
      * Reverse/correct a previously recorded payment.
      */
-    public function koreksiPayment(Request $request, $id)
+    public function koreksiPayment(Request $request, $id, PembayaranLoketService $loketService)
     {
         $validator = Validator::make($request->all(), [
             'alasan_koreksi' => 'required|string|min:10',
+            'auditor_catatan' => 'nullable|string|min:5|max:500',
         ]);
 
         if ($validator->fails()) {
@@ -439,124 +729,53 @@ class PembayaranKasirController extends Controller
             ], 422);
         }
 
+        $user = $request->user();
+        if (! PembayaranLoketService::canManageLoket($user) && ! PembayaranLoketService::hasAuditorOverride($user)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki izin untuk mengoreksi pembayaran.',
+            ], 403);
+        }
+
+        $pembayaran = Pembayaran::with(['tagihan', 'unitKas'])->findOrFail($id);
+        $closedPeriod = PembayaranLoketService::closedPeriodForPayment($pembayaran);
+        if ($closedPeriod && ! PembayaranLoketService::hasAuditorOverride($user)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Periode akuntansi \"{$closedPeriod->nama_periode}\" sudah ditutup. Koreksi memerlukan konfirmasi Auditor Keuangan.",
+            ], 400);
+        }
+
         try {
-            DB::beginTransaction();
+            $result = $loketService->voidPayment(
+                $pembayaran,
+                (string) $request->input('alasan_koreksi'),
+                $user,
+                $request->input('auditor_catatan'),
+            );
 
-            $pembayaran = Pembayaran::with(['tagihan', 'unitKas'])->findOrFail($id);
-
-            if ($pembayaran->status === 'reversed') {
-                return response()->json([
-                    'status' => 'error',
-                    'message' => 'Transaksi ini sudah pernah dikoreksi/dibatalkan sebelumnya.',
-                ], 422);
-            }
-
-            // Validasi Tutup Buku
-            $today = now()->toDateString();
-            $periodeTutup = PeriodeAkuntansi::where('status', 'ditutup')
-                ->where('tanggal_mulai', '<=', $today)
-                ->where('tanggal_selesai', '>=', $today)
-                ->first();
-
-            if ($periodeTutup) {
-                return response()->json([
-                    'status' => 'error',
-                    'message' => "Periode akuntansi sudah ditutup. Tidak dapat melakukan koreksi.",
-                ], 403);
-            }
-
-            if ($pembayaran->unit_kas_id && \App\Services\Sikeu\TutupKasService::isTerkunci((int) $pembayaran->unit_kas_id, $today)) {
-                return response()->json([
-                    'status' => 'error',
-                    'message' => 'Unit kas ini sudah tutup buku pada tanggal tersebut. Koreksi tidak diizinkan.',
-                ], 403);
-            }
-
-            $oldValues = $pembayaran->getOriginal();
-
-            // Reverse pembayaran
-            $pembayaran->update(['status' => 'reversed']);
-
-            // Update tagihan
-            $tagihan = $pembayaran->tagihan;
-
-            // Revert potongan kasir jika ada yang diberikan pada transaksi ini
-            if ($pembayaran->created_at) {
-                $kasirPotongans = PotonganTagihan::where('tagihan_id', $tagihan->id)
-                    ->where('tipe', 'diskon')
-                    ->where('created_at', '>=', $pembayaran->created_at->copy()->subMinutes(5))
-                    ->where('created_at', '<=', $pembayaran->created_at->copy()->addMinutes(5))
-                    ->get();
-
-                foreach ($kasirPotongans as $kp) {
-                    $tagihan->total_potongan = max(0, (float)$tagihan->total_potongan - (float)$kp->nominal_potongan);
-                    // Pembalik jurnal potongan: Dr Piutang / Cr Beban
-                    \App\Services\Sikeu\JurnalSikeuService::jurnalPembatalanPotongan($tagihan, (float)$kp->nominal_potongan, 'Koreksi ' . $pembayaran->kode_transaksi);
-                    $kp->delete();
-                }
-            }
-
-            $newTotalBayar = max(0, (float)$tagihan->total_bayar - (float)$pembayaran->jumlah_bayar);
-            $totalBersih = (float)($tagihan->total_tagihan + $tagihan->total_denda - $tagihan->total_potongan);
-
-            $newStatus = 'belum_bayar';
-            if ($newTotalBayar > 0 && $newTotalBayar < $totalBersih) {
-                $newStatus = 'sebagian';
-            } elseif ($newTotalBayar >= $totalBersih) {
-                $newStatus = 'lunas';
-            }
-
-            $tagihan->update([
-                'total_potongan' => $tagihan->total_potongan,
-                'total_bayar' => $newTotalBayar,
-                'status' => $newStatus,
-            ]);
-
-            // Kembalikan alokasi per komponen secara LIFO
-            \App\Models\Sikeu\DetailTagihan::kurangi($tagihan, (float)$pembayaran->jumlah_bayar);
-
-            // Kembalikan saldo unit kas yang dulu bertambah saat pembayaran dicatat
-            // (pembayaran direct-cashier tanpa unit kas dilewati).
-            $unitKasKoreksi = $pembayaran->unitKas
-                ?? ($pembayaran->unit_kas_id ? \App\Models\Sikeu\UnitKas::find($pembayaran->unit_kas_id) : null);
-            if ($unitKasKoreksi) {
-                $unitKasKoreksi->decrement('saldo_saat_ini', (float)$pembayaran->jumlah_bayar);
-            }
-
-            // Create reversal jurnal (akrual: Dr Piutang / Cr Kas)
-            \App\Services\Sikeu\JurnalSikeuService::jurnalKoreksiPembayaran($pembayaran, $request->alasan_koreksi);
-
-            DB::commit();
-
-            try {
-                \App\Services\AuditLogService::record(
-    module: 'SIKEU',
-    action: 'update',
-    tableName: 'sikeu_pembayaran',
-    recordId: $pembayaran->id,
-    oldValues: $oldValues,
-    newValues: $pembayaran->getChanges() ?: ['status' => 'reversed', 'alasan_koreksi' => $request->alasan_koreksi]
-);
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log koreksi pembayaran: ' . $e->getMessage());
-            }
+            $this->recordAuditEntries($result['audit_entries'], $request);
 
             return response()->json([
                 'status' => 'success',
-                'message' => 'Koreksi pembayaran berhasil. Transaksi ' . $pembayaran->kode_transaksi . ' telah dibatalkan.',
+                'message' => 'Koreksi pembayaran berhasil. Transaksi '.$pembayaran->kode_transaksi.' telah dibatalkan.',
                 'data' => [
-                    'pembayaran' => $pembayaran->fresh(),
-                    'tagihan_status_baru' => $newStatus,
-                    'total_bayar_baru' => $newTotalBayar,
+                    'pembayaran' => $result['pembayaran'],
+                    'tagihan_status_baru' => $result['tagihan_status_baru'],
+                    'total_bayar_baru' => $result['total_bayar_baru'],
                 ],
             ]);
-
-        } catch (\Exception $e) {
-            DB::rollBack();
-            \Log::error('Koreksi Pembayaran Error: ' . $e->getMessage());
+        } catch (\RuntimeException $e) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal melakukan koreksi: ' . $e->getMessage(),
+                'message' => $e->getMessage(),
+            ], 400);
+        } catch (\Exception $e) {
+            \Log::error('Koreksi Pembayaran Error: '.$e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal melakukan koreksi: '.$e->getMessage(),
             ], 500);
         }
     }

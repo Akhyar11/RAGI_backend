@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class PotonganTagihan extends Model
 {
+    public const TIPE_DISKON = 'diskon';
+
     use HasFactory;
 
     protected $table = 'sikeu_potongan_tagihan';

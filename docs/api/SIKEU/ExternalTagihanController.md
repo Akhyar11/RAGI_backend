@@ -4,6 +4,7 @@
 > **Base URL**: `/api/v1/sikeu`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-08-05  
+> **Diperbarui**: 2026-12-26  
 
 ## Daftar Endpoint
 
@@ -76,3 +77,141 @@
     }
 }
 ```
+
+---
+
+## GET /api/v1/sikeu/pembayaran
+
+> Mengambil riwayat transaksi pembayaran mahasiswa dengan pagination dan filter. Field `bukti_bayar_url` kini mengembalikan *signed URL* untuk berkas privat melalui `FileStorageService::signedUrl()`, tanpa mengekspos path penyimpanan internal (`bukti_bayar_path`). Pengecekan status tutup buku dilakukan lewat *prefetch* `sikeu_periode_akuntansi` (bebas N+1 query).
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `search` | string | ❌ | — | Cari kode transaksi, NIM, nama, nomor tagihan, VA, atau catatan |
+| `status` | string | ❌ | — | Filter status: `success`, `pending`, `reversed`, `rejected` |
+| `channel` | string | ❌ | — | Filter kanal pembayaran (`LOKET_TUNAI`, `LOKET_TRANSFER`, dll.) |
+| `tgl_mulai` | date | ❌ | — | Filter tanggal mulai (`YYYY-MM-DD`) |
+| `tgl_selesai` | date | ❌ | — | Filter tanggal selesai (`YYYY-MM-DD`) |
+| `sort_by` | string | ❌ | `created_at` | `waktu_bayar`, `jumlah_bayar`, `kode_transaksi`, `id`, `created_at`, `status` |
+| `sort_order` | string | ❌ | `desc` | `asc` atau `desc` |
+| `per_page` | integer | ❌ | `15` | Jumlah data per halaman (maks. 100) |
+| `page` | integer | ❌ | `1` | Nomor halaman |
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Response Sukses (200 OK)
+
+```json
+{
+    "status": "success",
+    "message": "Data retrieved successfully",
+    "data": [
+        {
+            "id": 10,
+            "kode_transaksi": "TRX-LOKET-20261226-ABC12-1",
+            "nim": "B23064",
+            "no_pendaftaran": null,
+            "is_calon_mahasiswa": false,
+            "nama_mahasiswa": "SILVI HINDUN MAYROHMAH",
+            "program_studi": "Teknologi Rekayasa Perangkat Lunak",
+            "rincian_pembayaran": "SPP Semester Ganjil",
+            "tagihan_id": 155108,
+            "jumlah_bayar": 500000,
+            "kode_unik": null,
+            "nominal_transfer": 500000,
+            "waktu_bayar": "2026-12-26 14:20:00",
+            "channel_bayar": "LOKET_TRANSFER",
+            "bank_pengirim": null,
+            "unit_kas": {
+                "id": 1,
+                "nama_kas": "Kas Loket Kampus",
+                "kanal": "tunai"
+            },
+            "is_loket": true,
+            "is_periode_ditutup": false,
+            "periode_ditutup_nama": null,
+            "bukti_bayar_url": "https://api.example.ac.id/api/files/view?expires=1798293068&path=sikeu%2Fbukti_loket%2F2026%2F12%2Fuuid.jpg&signature=...",
+            "bukti_uploaded_at": "2026-12-26 14:25:00",
+            "alasan_batal": null,
+            "dibatalkan_pada": null,
+            "auditor_status": null,
+            "auditor_catatan": null,
+            "auditor_confirmed_at": null,
+            "status": "success",
+            "catatan": "Setoran loket"
+        }
+    ],
+    "meta": {
+        "current_page": 1,
+        "per_page": 15,
+        "total": 1,
+        "last_page": 1,
+        "from": 1,
+        "to": 1
+    }
+}
+```
+
+### Response Error
+
+**400 Bad Request**
+```json
+{
+    "status": "error",
+    "message": "Permintaan tidak dapat diproses."
+}
+```
+
+**401 Unauthorized**
+```json
+{
+    "status": "error",
+    "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+    "status": "error",
+    "message": "Unauthorized access. Menu ini belum diaktifkan untuk role Anda di database."
+}
+```
+
+**404 Not Found**
+```json
+{
+    "status": "error",
+    "message": "Data tidak ditemukan."
+}
+```
+
+**422 Unprocessable Entity**
+```json
+{
+    "status": "error",
+    "message": "Data yang diberikan tidak valid.",
+    "errors": {
+        "tgl_mulai": ["Format tanggal tidak valid."]
+    }
+}
+```
+
+| Field Baru | Type | Deskripsi |
+|---|---|---|
+| `is_loket` | boolean | `true` jika kanal adalah `LOKET_TUNAI` atau `LOKET_TRANSFER` |
+| `is_periode_ditutup` | boolean | `true` jika tanggal bayar atau hari ini berada pada periode akuntansi berstatus `ditutup` |
+| `periode_ditutup_nama` | string\|null | Nama periode akuntansi tertutup terkait |
+| `bukti_bayar_url` | string\|null | *Signed URL* privat bukti transfer/setoran bank |
+| `bukti_uploaded_at` | string\|null | Waktu unggah bukti bank (`Y-m-d H:i:s`) |
+| `alasan_batal` | string\|null | Alasan penghapusan/pembatalan atau pengajuan ke auditor |
+| `dibatalkan_pada` | string\|null | Waktu pembatalan (`Y-m-d H:i:s`) |
+| `auditor_status` | string\|null | Status konfirmasi auditor (`pending_auditor`, `approved`, `rejected`) |
+| `auditor_catatan` | string\|null | Catatan keputusan Auditor Keuangan |
+| `auditor_confirmed_at` | string\|null | Waktu konfirmasi Auditor Keuangan (`Y-m-d H:i:s`) |

@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Sikeu;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Sikeu\StoreExternalTagihanRequest;
 use App\Models\Sikeu\Pembayaran;
+use App\Models\Sikeu\PeriodeAkuntansi;
 use App\Models\Sikeu\TagihanMahasiswa;
 use App\Services\Sikeu\ExternalTagihanService;
+use App\Services\Sikeu\PembayaranLoketService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -92,13 +94,16 @@ class ExternalTagihanController extends Controller
 
         $pembayaran = $query->paginate($perPage);
 
-        $mappedItems = collect($pembayaran->items())->map(function ($p) {
+        $loketService = app(PembayaranLoketService::class);
+        $closedPeriods = PeriodeAkuntansi::where('status', PeriodeAkuntansi::STATUS_DITUTUP)->get();
+        $mappedItems = collect($pembayaran->items())->map(function ($p) use ($loketService, $closedPeriods) {
             $t = $p->tagihan;
             $calon = $t?->calonMahasiswa;
             $identitas = TagihanMahasiswa::resolveIdentitasDisplay($t, $p->catatan);
             $nim = $identitas['nim'];
             $nama = $identitas['nama'];
             $prodi = $identitas['prodi'];
+            $closedPeriod = PembayaranLoketService::resolveClosedPeriodFromCollection($p, $closedPeriods);
 
             $rincian = $t?->details?->map(function ($d) {
                 return $d->keterangan ?: ($d->masterBiaya->nama ?? 'Komponen Biaya');
@@ -133,13 +138,22 @@ class ExternalTagihanController extends Controller
                 'nominal_transfer' => (float) $p->jumlah_bayar + (int) ($p->kode_unik ?? 0),
                 'waktu_bayar' => $p->waktu_bayar ? (is_object($p->waktu_bayar) && method_exists($p->waktu_bayar, 'format') ? $p->waktu_bayar->format('Y-m-d H:i:s') : (string) $p->waktu_bayar) : null,
                 'channel_bayar' => $p->channel_bayar,
+                'is_loket' => PembayaranLoketService::isLoketChannel($p->channel_bayar),
+                'is_periode_ditutup' => $closedPeriod !== null,
+                'periode_ditutup_nama' => $closedPeriod?->nama_periode,
                 'bank_pengirim' => $p->bank_pengirim,
                 'unit_kas' => $p->unitKas ? [
                     'id' => $p->unitKas->id,
                     'nama_kas' => $p->unitKas->nama_kas,
                     'kanal' => $p->unitKas->kanal,
                 ] : null,
-                'bukti_bayar_url' => $p->bukti_bayar_path ? asset(Storage::url($p->bukti_bayar_path)) : null,
+                'bukti_bayar_url' => $loketService->resolveBuktiUrl($p->bukti_bayar_path),
+                'bukti_uploaded_at' => $p->bukti_uploaded_at?->format('Y-m-d H:i:s'),
+                'alasan_batal' => $p->alasan_batal,
+                'dibatalkan_pada' => $p->dibatalkan_pada?->format('Y-m-d H:i:s'),
+                'auditor_status' => $p->auditor_status,
+                'auditor_catatan' => $p->auditor_catatan,
+                'auditor_confirmed_at' => $p->auditor_confirmed_at?->format('Y-m-d H:i:s'),
                 'status' => $p->status,
                 'catatan' => $p->catatan,
             ];
