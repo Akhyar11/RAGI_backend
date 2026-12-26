@@ -43,7 +43,7 @@ Jika Auditor Keuangan mengaktifkan mode `publik` melalui `/sikeu/pajak/pelaporan
 
 | Parameter | Type | Required | Default | Deskripsi |
 |---|---|---|---|---|
-| `search` | string | ❌ | — | Cari nomor jurnal / keterangan |
+| `search` | string | ❌ | — | Cari `nomor_jurnal`, `keterangan`, nama/NIM mahasiswa, nama/no pendaftaran calon mahasiswa, atau relasi pembayaran mahasiswa melalui tagihan (`referensi_id`) |
 | `jenis_sumber` | string | ❌ | — | Filter sumber: `pembayaran_mahasiswa`, `pemasukan_hibah`, `pencairan_kas`, `pengeluaran_manual`, `penyesuaian`, `penutupan`, `reimbursement` |
 | `referensi_id` | integer | ❌ | — | Filter jurnal by ID pengajuan operasional yang dirujuk |
 | `nomor_pengajuan` | string | ❌ | — | Filter by nomor pengajuan (`PO-*`/`OPR-*`/`RMB-*`/`CAIR-ST-*`); ikut menarik jurnal anak reimbursement |
