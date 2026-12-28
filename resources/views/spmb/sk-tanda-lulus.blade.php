@@ -13,7 +13,7 @@
         @page {
             size: A4 portrait;
             /* Top margin menyisakan ruang untuk kop yang diulang tiap halaman. */
-            margin: {{ $pageTopMarginMm }}mm {{ $pageSideMarginCm }}cm 1.5cm {{ $pageSideMarginCm }}cm;
+            margin: {{ $pageTopMarginMm }}mm {{ $pageSideMarginCm }}cm 1cm {{ $pageSideMarginCm }}cm;
         }
         * {
             box-sizing: border-box;
@@ -165,7 +165,7 @@
         /* TANDA TANGAN */
         .signature-wrap {
             width: 100%;
-            margin-top: 14px;
+            margin-top: 6px;
             page-break-inside: avoid;
         }
         .signature-block {
@@ -182,7 +182,7 @@
             margin: 0 0 2px 0;
         }
         .signature-space {
-            height: 24mm;
+            height: 20mm;
             margin: 2px 0;
         }
         .signature-qr-note {
@@ -252,9 +252,9 @@
 
         /* FOOTER */
         .footer-note {
-            margin-top: 8px;
+            margin-top: 4px;
             border-top: 1px solid #000000;
-            padding-top: 5px;
+            padding-top: 3px;
             font-size: 8.5pt;
             text-align: center;
             line-height: 1.4;
@@ -341,7 +341,7 @@
             <p class="place-date">{{ $kotaPenetapan }}, {{ $tanggalPenetapan }}</p>
             <p class="role">{{ $jabatanPenandatangan }}</p>
             <div class="signature-space">
-                <img src="{{ $qrDataUri }}" alt="QR keaslian surat" style="width: 24mm; height: 24mm;">
+                <img src="{{ $qrDataUri }}" alt="QR keaslian surat" style="width: 20mm; height: 20mm;">
             </div>
             <p class="signature-qr-note">Pindai QR untuk memeriksa keaslian surat</p>
             <p class="signature-name">{{ $namaPenandatangan }}</p>
