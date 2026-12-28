@@ -783,6 +783,7 @@ class PembayaranMahasiswaTarifController extends Controller
             'items.*.nominal' => 'required|numeric|min:0',
             'items.*.keterangan' => 'nullable|string|max:255',
             'mode_pembayaran' => 'required|in:terbitkan_tagihan,bayar_loket_tunai,bayar_loket_transfer',
+            'unit_kas_id' => 'nullable|integer|exists:sikeu_unit_kas,id',
             'jumlah_bayar' => 'nullable|numeric|min:1',
         ]);
 
@@ -897,28 +898,73 @@ class PembayaranMahasiswaTarifController extends Controller
             // Catatan: Jika mode terbitkan tagihan online, nomor VA/QRIS akan digenerate secara otomatis via Xendit
             // saat mahasiswa memilih saluran pembayaran (BCA, Mandiri, BNI, BRI, QRIS, dll) di portal mahasiswa.
             $pembayaran = null;
+            $unitKasLoket = null;
+            $oldUnitKasValues = null;
+            $newUnitKasChanges = null;
             if ($isDirectCashier) {
-                $channel = $modePembayaran === 'bayar_loket_tunai' ? 'LOKET_TUNAI' : 'LOKET_TRANSFER';
+                $channel = $modePembayaran === 'bayar_loket_tunai'
+                    ? Pembayaran::CHANNEL_LOKET_TUNAI
+                    : Pembayaran::CHANNEL_LOKET_TRANSFER;
+                if ($request->filled('unit_kas_id')) {
+                    $unitKasLoket = \App\Models\Sikeu\UnitKas::whereKey($request->unit_kas_id)->lockForUpdate()->first();
+                }
+                if (!$unitKasLoket) {
+                    $resolvedUnitKas = JurnalSikeuService::resolveUnitKasUntukChannel($channel, null);
+                    $unitKasLoket = $resolvedUnitKas
+                        ? \App\Models\Sikeu\UnitKas::whereKey($resolvedUnitKas->id)->lockForUpdate()->first()
+                        : null;
+                }
+                if ($unitKasLoket && \App\Services\Sikeu\TutupKasService::isTerkunci((int) $unitKasLoket->id, now()->toDateString())) {
+                    DB::rollBack();
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Unit kas ini sudah tutup buku pada tanggal tersebut. Transaksi tidak diizinkan.',
+                    ], 400);
+                }
                 $kodeBayar = 'KASIR-' . date('YmdHis') . '-' . rand(100, 999);
 
                 $pembayaran = Pembayaran::create([
                     'tagihan_id' => $tagihan->id,
                     'virtual_account_id' => null,
+                    'unit_kas_id' => $unitKasLoket?->id,
                     'kode_transaksi' => $kodeBayar,
                     'jumlah_bayar' => $totalNominal,
                     'waktu_bayar' => now(),
                     'channel_bayar' => $channel,
                     'bank_pengirim' => $modePembayaran === 'bayar_loket_tunai' ? 'KAS KAMPUS' : 'TRANSFER BANK',
                     'catatan' => 'Pembayaran lunas via Loket Kasir Kampus',
-                    'status' => 'success',
+                    'status' => Pembayaran::STATUS_SUCCESS,
                     'diverifikasi_oleh' => auth()->id(),
                 ]);
 
+                if ($unitKasLoket) {
+                    $oldUnitKasValues = $unitKasLoket->getOriginal();
+                    $unitKasLoket->saldo_saat_ini = (float) $unitKasLoket->saldo_saat_ini + (float) $totalNominal;
+                    $unitKasLoket->save();
+                    $newUnitKasChanges = $unitKasLoket->getChanges();
+                }
+
                 // Jurnal pelunasan: Dr Kas/Bank / Cr Piutang
-                JurnalSikeuService::jurnalPembayaranKasir($pembayaran, $channel, $tagihan);
+                JurnalSikeuService::jurnalPembayaranKasir($pembayaran, $channel, $tagihan, $unitKasLoket);
             }
 
             DB::commit();
+
+            if ($unitKasLoket && $newUnitKasChanges) {
+                try {
+                    AuditLogService::record(
+                        module: 'SIKEU',
+                        action: 'update',
+                        tableName: $unitKasLoket->getTable(),
+                        recordId: (int) $unitKasLoket->id,
+                        oldValues: $oldUnitKasValues,
+                        newValues: $newUnitKasChanges,
+                        request: $request,
+                    );
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit mutasi saldo UnitKas: ' . $e->getMessage());
+                }
+            }
 
             AuditLogService::record(
                 module: 'SIKEU',

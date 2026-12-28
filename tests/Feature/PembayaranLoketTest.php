@@ -25,6 +25,8 @@ class PembayaranLoketTest extends TestCase
 
     private UnitKas $unitKas;
 
+    private UnitKas $unitKasBankManual;
+
     private string $privateDisk;
 
     protected function setUp(): void
@@ -38,24 +40,42 @@ class PembayaranLoketTest extends TestCase
             ['kode_akun' => JurnalSikeuService::AKUN_PIUTANG],
             ['nama_akun' => 'Piutang Mahasiswa', 'kelompok' => 'aset', 'saldo_normal' => 'debet', 'is_active' => true]
         );
-        $kasAkun = AkunKeuangan::firstOrCreate(
+        $kasBankAkun = AkunKeuangan::firstOrCreate(
             ['kode_akun' => JurnalSikeuService::AKUN_KAS_BANK],
             ['nama_akun' => 'Kas Bank', 'kelompok' => 'aset', 'saldo_normal' => 'debet', 'is_active' => true]
         );
-        AkunKeuangan::firstOrCreate(
+        $kasTunaiAkun = AkunKeuangan::firstOrCreate(
             ['kode_akun' => JurnalSikeuService::AKUN_KAS_TUNAI],
             ['nama_akun' => 'Kas Tunai', 'kelompok' => 'aset', 'saldo_normal' => 'debet', 'is_active' => true]
+        );
+        AkunKeuangan::firstOrCreate(
+            ['kode_akun' => JurnalSikeuService::AKUN_PENDAPATAN_UKT],
+            ['nama_akun' => 'Pendapatan UKT', 'kelompok' => 'pendapatan', 'saldo_normal' => 'kredit', 'is_active' => true]
         );
 
         $this->unitKas = UnitKas::create([
             'nama_kas' => 'Kas Loket Test '.uniqid(),
             'tipe_kas' => 'operasional',
             'kanal' => 'tunai',
-            'akun_keuangan_id' => $kasAkun->id,
+            'akun_keuangan_id' => $kasTunaiAkun->id,
             'saldo_awal' => 0,
             'saldo_saat_ini' => 0,
             'status' => 1,
         ]);
+
+        // Pastikan kanal bank_manual aktif dan terpetakan COA agar resolusi LOKET_TRANSFER deterministik.
+        $this->unitKasBankManual = UnitKas::updateOrCreate(
+            ['kanal' => 'bank_manual'],
+            [
+                'nama_kas' => 'Bank Manual Loket Test',
+                'tipe_kas' => 'operasional',
+                'bank_name' => 'BNI',
+                'akun_keuangan_id' => $kasBankAkun->id,
+                'saldo_awal' => 0,
+                'saldo_saat_ini' => 0,
+                'status' => 1,
+            ]
+        );
 
         // Ensure today is not inside a pre-existing closed period
         PeriodeAkuntansi::where('status', PeriodeAkuntansi::STATUS_DITUTUP)
@@ -137,6 +157,11 @@ class PembayaranLoketTest extends TestCase
         $pembayaranId = (int) $payRes->json('data.pembayaran.id');
         $oldPath = (string) Pembayaran::findOrFail($pembayaranId)->bukti_bayar_path;
         $this->assertNotEmpty($oldPath);
+        $this->assertMatchesRegularExpression('#^sikeu/bukti_loket/\d{4}/\d{2}/[^/]+\.jpg$#', $oldPath);
+        $this->assertStringNotContainsString(date('Y/m').'/'.date('Y/m'), $oldPath);
+        $payBuktiUrl = (string) $payRes->json('data.kuitansi.bukti_bayar_url');
+        $this->assertStringContainsString('/api/files/view', $payBuktiUrl);
+        $this->assertStringContainsString('signature=', $payBuktiUrl);
         Storage::disk($this->privateDisk)->assertExists($oldPath);
         $this->assertSame('lunas', $tagihan->fresh()->status);
         $this->assertEquals(500000.0, (float) $this->unitKas->fresh()->saldo_saat_ini);
@@ -150,6 +175,11 @@ class PembayaranLoketTest extends TestCase
         $uploadRes->assertStatus(200)->assertJson(['status' => 'success']);
         $newPath = (string) $uploadRes->json('data.bukti_bayar_path');
         $this->assertNotSame($oldPath, $newPath);
+        $this->assertMatchesRegularExpression('#^sikeu/bukti_loket/\d{4}/\d{2}/[^/]+\.pdf$#', $newPath);
+        $this->assertStringNotContainsString(date('Y/m').'/'.date('Y/m'), $newPath);
+        $newBuktiUrl = (string) $uploadRes->json('data.bukti_bayar_url');
+        $this->assertStringContainsString('/api/files/view', $newBuktiUrl);
+        $this->assertStringContainsString('signature=', $newBuktiUrl);
         Storage::disk($this->privateDisk)->assertMissing($oldPath);
         Storage::disk($this->privateDisk)->assertExists($newPath);
 
@@ -244,5 +274,221 @@ class PembayaranLoketTest extends TestCase
 
         $this->assertEquals(0.0, (float) $this->unitKas->fresh()->saldo_saat_ini);
         $this->assertSame(TagihanMahasiswa::STATUS_BELUM_BAYAR, $tagihan->fresh()->status);
+    }
+
+    public function test_mahasiswa_with_pembayaran_create_cannot_void_or_upload_bukti_loket(): void
+    {
+        $kasir = $this->makeUserWithPermission('sikeu.pembayaran.create', 'test_kasir_mhs_guard');
+        $mahasiswa = $this->makeUserWithPermission('sikeu.pembayaran.create', 'mahasiswa');
+
+        $tagihan = $this->makeTagihan(250000);
+        Passport::actingAs($kasir);
+        $payRes = $this->postJson('/api/v1/sikeu/pembayaran/kasir', [
+            'tagihan_ids' => [$tagihan->id],
+            'jumlah_bayar' => 250000,
+            'channel_bayar' => Pembayaran::CHANNEL_LOKET_TUNAI,
+            'unit_kas_id' => $this->unitKas->id,
+        ]);
+        $payRes->assertStatus(201);
+        $pembayaranId = (int) $payRes->json('data.pembayaran.id');
+
+        Passport::actingAs($mahasiswa);
+        $file = UploadedFile::fake()->image('bukti-mhs.jpg', 200, 200);
+        $this->post('/api/v1/sikeu/pembayaran/loket/'.$pembayaranId.'/bukti-transfer', [
+            'bukti_transfer' => $file,
+        ], ['Accept' => 'application/json'])->assertStatus(403);
+
+        $this->deleteJson('/api/v1/sikeu/pembayaran/loket/'.$pembayaranId, [
+            'alasan' => 'Mahasiswa mencoba hapus pembayaran loket',
+        ])->assertStatus(403);
+
+        $this->postJson('/api/v1/sikeu/pembayaran/loket/'.$pembayaranId.'/ajukan-hapus-auditor', [
+            'alasan' => 'Mahasiswa mencoba ajukan hapus auditor',
+        ])->assertStatus(403);
+
+        $this->assertSame(Pembayaran::STATUS_SUCCESS, Pembayaran::findOrFail($pembayaranId)->status);
+    }
+
+    public function test_admin_sdm_and_other_admins_without_auditor_override_are_denied_403(): void
+    {
+        $kasir = $this->makeUserWithPermission('sikeu.pembayaran.create', 'test_kasir_admin_guard');
+        $adminSdm = $this->makeUserWithPermission('simpeg.pegawai.read', 'admin_sdm');
+        $operatorSdm = $this->makeUserWithPermission('simpeg.pegawai.read', 'operator_sdm');
+        $adminSiakad = $this->makeUserWithPermission('siakad.dashboard.read', 'admin_siakad');
+        $superadmin = $this->makeUserWithPermission('sikeu.dashboard.read', 'superadmin');
+
+        $tagihan = $this->makeTagihan(300000);
+        Passport::actingAs($kasir);
+        $payRes = $this->postJson('/api/v1/sikeu/pembayaran/kasir', [
+            'tagihan_ids' => [$tagihan->id],
+            'jumlah_bayar' => 300000,
+            'channel_bayar' => Pembayaran::CHANNEL_LOKET_TRANSFER,
+            'unit_kas_id' => $this->unitKasBankManual->id,
+        ]);
+        $payRes->assertStatus(201);
+        $pembayaranId = (int) $payRes->json('data.pembayaran.id');
+
+        PeriodeAkuntansi::create([
+            'nama_periode' => 'Tutup Buku Admin Guard '.uniqid(),
+            'tahun' => (int) now()->format('Y'),
+            'bulan' => (int) now()->format('n'),
+            'tanggal_mulai' => now()->subDays(2)->toDateString(),
+            'tanggal_selesai' => now()->addDays(2)->toDateString(),
+            'status' => PeriodeAkuntansi::STATUS_DITUTUP,
+            'ditutup_oleh' => $superadmin->id,
+            'ditutup_pada' => now(),
+        ]);
+
+        // Kasir ajukan penghapusan tutup buku
+        $this->postJson('/api/v1/sikeu/pembayaran/loket/'.$pembayaranId.'/ajukan-hapus-auditor', [
+            'alasan' => 'Koreksi salah nominal pada periode tutup buku',
+        ])->assertStatus(200);
+
+        // Semua role admin non-superadmin tanpa sikeu.pembayaran.auditor_override ditolak 403
+        foreach ([$adminSdm, $operatorSdm, $adminSiakad] as $nonAuditorAdmin) {
+            Passport::actingAs($nonAuditorAdmin);
+            $this->postJson('/api/v1/sikeu/pembayaran/loket/'.$pembayaranId.'/keputusan-auditor', [
+                'decision' => 'approve',
+                'auditor_catatan' => 'Mencoba override tanpa permission auditor.',
+            ])->assertStatus(403);
+
+            $this->deleteJson('/api/v1/sikeu/pembayaran/loket/'.$pembayaranId, [
+                'alasan' => 'Mencoba void langsung pada periode tutup buku.',
+            ])->assertStatus(403);
+        }
+
+        // Superadmin tetap berwenang mengeksekusi keputusan auditor
+        Passport::actingAs($superadmin);
+        $this->postJson('/api/v1/sikeu/pembayaran/loket/'.$pembayaranId.'/keputusan-auditor', [
+            'decision' => 'approve',
+            'auditor_catatan' => 'Disetujui superadmin berdasarkan rekonsiliasi.',
+        ])->assertStatus(200)
+            ->assertJsonPath('data.status', Pembayaran::STATUS_REVERSED)
+            ->assertJsonPath('data.auditor_status', Pembayaran::AUDITOR_STATUS_APPROVED);
+    }
+
+    public function test_void_loket_with_null_unit_kas_and_with_resolved_unit_kas_bank_manual(): void
+    {
+        $kasir = $this->makeUserWithPermission('sikeu.pembayaran.create', 'test_kasir_unit_kas');
+        $tagihanMenu = \App\Models\Menu::where('url', '/sikeu/pembayaran-mahasiswa/tagihan')->first();
+        if ($tagihanMenu) {
+            $kasir->roles()->first()?->menus()->syncWithoutDetaching([$tagihanMenu->id]);
+        }
+        Passport::actingAs($kasir);
+
+        // Kasus 1: transaksi legacy KASIR-* dengan unit_kas_id = null
+        $tagihanNull = $this->makeTagihan(400000);
+        $tagihanNull->update(['total_bayar' => 400000, 'status' => TagihanMahasiswa::STATUS_LUNAS]);
+        $pembayaranNull = Pembayaran::create([
+            'tagihan_id' => $tagihanNull->id,
+            'unit_kas_id' => null,
+            'kode_transaksi' => 'KASIR-'.date('YmdHis').'-999',
+            'jumlah_bayar' => 400000,
+            'waktu_bayar' => now(),
+            'channel_bayar' => Pembayaran::CHANNEL_LOKET_TRANSFER,
+            'status' => Pembayaran::STATUS_SUCCESS,
+            'diverifikasi_oleh' => $kasir->id,
+        ]);
+
+        $saldoBankAwal = (float) $this->unitKasBankManual->fresh()->saldo_saat_ini;
+        $this->deleteJson('/api/v1/sikeu/pembayaran/loket/'.$pembayaranNull->id, [
+            'alasan' => 'Void transaksi KASIR lama dengan unit kas null',
+        ])->assertStatus(200);
+
+        $this->assertSame(Pembayaran::STATUS_REVERSED, $pembayaranNull->fresh()->status);
+        $this->assertSame(TagihanMahasiswa::STATUS_BELUM_BAYAR, $tagihanNull->fresh()->status);
+        $this->assertEquals($saldoBankAwal, (float) $this->unitKasBankManual->fresh()->saldo_saat_ini);
+
+        // Kasus 2: transaksi storeTagihan (KASIR-*) mode bayar_loket_transfer mengisi unit_kas_id otomatis
+        $biaya = MasterBiaya::firstOrCreate(
+            ['kode' => 'SPP-LKT'],
+            ['nama' => 'SPP Loket Test', 'tipe' => 'spp', 'nominal_standar' => 600000, 'is_active' => true]
+        );
+        $storeRes = $this->postJson('/api/v1/sikeu/pembayaran-mahasiswa/tagihan', [
+            'mahasiswa_id' => 99991,
+            'jatuh_tempo' => now()->addDays(7)->toDateString(),
+            'mode_pembayaran' => 'bayar_loket_transfer',
+            'items' => [
+                [
+                    'master_biaya_id' => $biaya->id,
+                    'nominal' => 600000,
+                    'keterangan' => 'SPP Transfer Loket',
+                ],
+            ],
+        ]);
+        $storeRes->assertStatus(201)->assertJson(['status' => 'success']);
+        $kasirPaymentId = (int) $storeRes->json('data.pembayaran.id');
+        $kasirPayment = Pembayaran::findOrFail($kasirPaymentId);
+        $this->assertSame($this->unitKasBankManual->id, (int) $kasirPayment->unit_kas_id);
+        $this->assertEquals($saldoBankAwal + 600000.0, (float) $this->unitKasBankManual->fresh()->saldo_saat_ini);
+
+        $this->deleteJson('/api/v1/sikeu/pembayaran/loket/'.$kasirPaymentId, [
+            'alasan' => 'Void transaksi KASIR baru dengan unit kas terisi',
+        ])->assertStatus(200);
+
+        $this->assertSame(Pembayaran::STATUS_REVERSED, $kasirPayment->fresh()->status);
+        $this->assertEquals($saldoBankAwal, (float) $this->unitKasBankManual->fresh()->saldo_saat_ini);
+
+        // Kasus 3: directCashierPayment LOKET_TRANSFER mengisi unit_kas_id otomatis
+        $directRes = $this->postJson('/api/v1/sikeu/pembayaran/direct-cashier', [
+            'mahasiswa_id' => 99992,
+            'items' => [
+                [
+                    'master_biaya_id' => $biaya->id,
+                    'nominal' => 200000,
+                    'keterangan' => 'Biaya Administrasi Loket',
+                ],
+            ],
+            'jumlah_bayar' => 200000,
+            'channel_bayar' => Pembayaran::CHANNEL_LOKET_TRANSFER,
+            'catatan' => 'Direct cashier transfer test',
+        ]);
+        $directRes->assertStatus(201)->assertJson(['status' => 'success']);
+        $directPaymentId = (int) $directRes->json('data.pembayaran_id');
+        $directPayment = Pembayaran::findOrFail($directPaymentId);
+        $this->assertSame($this->unitKasBankManual->id, (int) $directPayment->unit_kas_id);
+        $this->assertEquals($saldoBankAwal + 200000.0, (float) $this->unitKasBankManual->fresh()->saldo_saat_ini);
+    }
+
+    public function test_legacy_offline_channel_and_invalid_bukti_upload_are_rejected_consistently(): void
+    {
+        $kasir = $this->makeUserWithPermission('sikeu.pembayaran.create', 'test_kasir_validation');
+        Passport::actingAs($kasir);
+
+        $tagihan = $this->makeTagihan(150000);
+        $offlinePayment = Pembayaran::create([
+            'tagihan_id' => $tagihan->id,
+            'kode_transaksi' => 'BYR-MIG-'.uniqid(),
+            'jumlah_bayar' => 150000,
+            'waktu_bayar' => now(),
+            'channel_bayar' => 'OFFLINE',
+            'status' => Pembayaran::STATUS_SUCCESS,
+        ]);
+
+        // Legacy OFFLINE sengaja tidak termasuk LOKET_CHANNELS -> 400
+        $this->deleteJson('/api/v1/sikeu/pembayaran/loket/'.$offlinePayment->id, [
+            'alasan' => 'Mencoba hapus transaksi legacy offline lewat endpoint loket',
+        ])->assertStatus(400)->assertJson(['status' => 'error']);
+
+        $file = UploadedFile::fake()->image('slip.jpg', 200, 200);
+        $this->post('/api/v1/sikeu/pembayaran/loket/'.$offlinePayment->id.'/bukti-transfer', [
+            'bukti_transfer' => $file,
+        ], ['Accept' => 'application/json'])->assertStatus(400)->assertJson(['status' => 'error']);
+
+        // Format file tidak valid pada transaksi loket -> 422
+        $loketPayment = Pembayaran::create([
+            'tagihan_id' => $tagihan->id,
+            'kode_transaksi' => 'TRX-LOKET-'.uniqid(),
+            'jumlah_bayar' => 150000,
+            'waktu_bayar' => now(),
+            'channel_bayar' => Pembayaran::CHANNEL_LOKET_TUNAI,
+            'status' => Pembayaran::STATUS_SUCCESS,
+        ]);
+        $invalidFile = UploadedFile::fake()->create('script.txt', 10, 'text/plain');
+        $this->post('/api/v1/sikeu/pembayaran/loket/'.$loketPayment->id.'/bukti-transfer', [
+            'bukti_transfer' => $invalidFile,
+        ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonStructure(['status', 'message', 'errors' => ['bukti_transfer']]);
     }
 }

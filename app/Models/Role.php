@@ -13,6 +13,15 @@ class Role extends Model
     /** Slug role calon mahasiswa (selaras dengan RoleSeeder). */
     public const SLUG_CALON_MAHASISWA = 'calon_mhs';
 
+    /** Slug role mahasiswa (selaras dengan RoleSeeder). */
+    public const SLUG_MAHASISWA = 'mahasiswa';
+
+    /** Role self-service yang tidak boleh mengelola transaksi kasir/loket backoffice. */
+    public const SELF_SERVICE_SLUGS = [
+        self::SLUG_MAHASISWA,
+        self::SLUG_CALON_MAHASISWA,
+    ];
+
     protected $table = 'core_roles';
 
     public function permissions()

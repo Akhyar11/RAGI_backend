@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1/sikeu/pembayaran-mahasiswa`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-09-21  
-> **Diperbarui**: 2026-09-21
+> **Diperbarui**: 2026-12-28
 
 ## Daftar Endpoint
 
@@ -263,7 +263,67 @@ Tarif ditolak dihapus (`422`) hanya bila ada tagihan yang memuat komponen biaya 
     "items": "array, required, min:1",
     "items.*.master_biaya_id": "integer, required, exists:sikeu_master_biaya,id",
     "items.*.nominal": "numeric, required, min:0",
-    "mode_pembayaran": "enum: terbitkan_tagihan|bayar_loket_tunai|bayar_loket_transfer"
+    "mode_pembayaran": "enum: terbitkan_tagihan|bayar_loket_tunai|bayar_loket_transfer",
+    "unit_kas_id": "integer, nullable, exists:sikeu_unit_kas,id (opsional untuk mode bayar_loket_*; otomatis di-resolve via JurnalSikeuService::resolveUnitKasUntukChannel bila kosong)",
+    "jumlah_bayar": "numeric, nullable, min:1"
+}
+```
+
+### Resolusi Unit Kas, Tutup Kas, dan Audit Log (Mode `bayar_loket_*`)
+
+- Saat `mode_pembayaran` bernilai `bayar_loket_tunai` atau `bayar_loket_transfer`, sistem mengunci baris `UnitKas` (`lockForUpdate()`) dari `unit_kas_id` (bila dikirim) atau hasil `JurnalSikeuService::resolveUnitKasUntukChannel($channel, null)` (`tunai` untuk `LOKET_TUNAI`, `bank_manual` untuk `LOKET_TRANSFER`).
+- Bila unit kas tersebut terkunci (`TutupKasService::isTerkunci()`), transaksi di-rollback dan mengembalikan `400 Bad Request`.
+- Pembayaran `KASIR-*` menyimpan `unit_kas_id`, memperbarui `saldo_saat_ini` menggunakan assignment atribut + `save()`, mencatat perubahan ke `audit_logs` (`getOriginal()` / `getChanges()`) di dalam `try/catch` setelah `DB::commit()`, serta membuat jurnal pelunasan dengan akun COA unit kas terkait.
+
+### Response Sukses (`201 Created`)
+
+```json
+{
+    "status": "success",
+    "message": "Tagihan dan transaksi pembayaran kasir loket berhasil diproses.",
+    "data": {
+        "tagihan": {
+            "id": 120,
+            "nomor_tagihan": "INV-MHS-20261228-AB12",
+            "total_tagihan": 600000,
+            "status": "lunas"
+        },
+        "nomor_tagihan": "INV-MHS-20261228-AB12",
+        "va_number": null,
+        "total_tagihan": 600000,
+        "status": "lunas",
+        "nama_mahasiswa": "Bintang Pratama Putra",
+        "pembayaran": {
+            "id": 88,
+            "tagihan_id": 120,
+            "unit_kas_id": 2,
+            "kode_transaksi": "KASIR-20261228170000-123",
+            "jumlah_bayar": 600000,
+            "channel_bayar": "LOKET_TRANSFER",
+            "status": "success"
+        }
+    }
+}
+```
+
+### Response Error
+
+**400 Bad Request — Unit Kas Tutup Buku**
+```json
+{
+    "status": "error",
+    "message": "Unit kas ini sudah tutup buku pada tanggal tersebut. Transaksi tidak diizinkan."
+}
+```
+
+**422 Unprocessable Entity — Validasi Gagal (`unit_kas_id` tidak valid / duplikat semester)**
+```json
+{
+    "status": "error",
+    "message": "Validasi tagihan mahasiswa gagal.",
+    "errors": {
+        "unit_kas_id": ["The selected unit kas id is invalid."]
+    }
 }
 ```
 

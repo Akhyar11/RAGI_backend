@@ -128,7 +128,7 @@ class PembayaranKasirController extends Controller
             }
             if (!$unitKasKasir) {
                 $unitKasKasir = \App\Services\Sikeu\JurnalSikeuService::resolveUnitKasUntukChannel(
-                    $request->channel_bayar === 'LOKET_TUNAI' ? 'TUNAI' : 'LOKET_TRANSFER',
+                    $request->channel_bayar,
                     null
                 );
             }
@@ -1380,6 +1380,7 @@ class PembayaranKasirController extends Controller
             'potongan' => 'nullable|numeric|min:0',
             'alasan_potongan' => 'nullable|string',
             'channel_bayar' => 'required|in:LOKET_TUNAI,LOKET_TRANSFER',
+            'unit_kas_id' => 'nullable|integer|exists:sikeu_unit_kas,id',
             'catatan' => 'nullable|string',
         ]);
 
@@ -1526,10 +1527,16 @@ class PembayaranKasirController extends Controller
 
             // 4. Catat Transaksi Pembayaran Kasir
             $kodeTransaksi = 'TRX-LOKET-' . date('Ymd') . '-' . strtoupper(Str::random(5));
-            $unitKasLoket = \App\Services\Sikeu\JurnalSikeuService::resolveUnitKasUntukChannel(
-                $request->channel_bayar === 'LOKET_TUNAI' ? 'TUNAI' : 'LOKET_TRANSFER',
-                null
-            );
+            $unitKasLoket = null;
+            if ($request->filled('unit_kas_id')) {
+                $unitKasLoket = \App\Models\Sikeu\UnitKas::find($request->unit_kas_id);
+            }
+            if (!$unitKasLoket) {
+                $unitKasLoket = \App\Services\Sikeu\JurnalSikeuService::resolveUnitKasUntukChannel(
+                    $request->channel_bayar,
+                    null
+                );
+            }
             if ($unitKasLoket && \App\Services\Sikeu\TutupKasService::isTerkunci((int) $unitKasLoket->id, $todayLoket)) {
                 DB::rollBack();
                 return response()->json([

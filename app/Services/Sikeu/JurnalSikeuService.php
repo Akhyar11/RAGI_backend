@@ -191,6 +191,13 @@ class JurnalSikeuService
             }
         }
 
+        if (in_array($ch, Pembayaran::BANK_MANUAL_TRANSFER_CHANNELS, true)) {
+            return UnitKas::query()
+                ->where('kanal', UnitKas::KANAL_BANK_MANUAL)
+                ->where('status', true)
+                ->first();
+        }
+
         return null;
     }
 

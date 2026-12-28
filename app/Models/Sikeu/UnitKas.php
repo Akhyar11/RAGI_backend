@@ -9,6 +9,8 @@ class UnitKas extends Model
 {
     use HasFactory;
 
+    public const KANAL_BANK_MANUAL = 'bank_manual';
+
     protected $table = 'sikeu_unit_kas';
 
     protected $fillable = [

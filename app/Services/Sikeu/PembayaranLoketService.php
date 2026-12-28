@@ -2,6 +2,7 @@
 
 namespace App\Services\Sikeu;
 
+use App\Models\Role;
 use App\Models\Sikeu\DetailTagihan;
 use App\Models\Sikeu\Pembayaran;
 use App\Models\Sikeu\PeriodeAkuntansi;
@@ -37,7 +38,18 @@ class PembayaranLoketService
             return false;
         }
 
-        return $user->isAdmin() || $user->hasPermission(self::PERMISSION_KASIR_CREATE);
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        $selfServiceRoleIds = Role::query()
+            ->whereIn('slug', Role::SELF_SERVICE_SLUGS)
+            ->pluck('id');
+
+        return $user->roles()
+            ->when($selfServiceRoleIds->isNotEmpty(), fn ($q) => $q->whereNotIn('core_roles.id', $selfServiceRoleIds))
+            ->whereHas('permissions', fn ($q) => $q->where('slug', self::PERMISSION_KASIR_CREATE))
+            ->exists();
     }
 
     public static function hasAuditorOverride(?User $user): bool
@@ -46,7 +58,7 @@ class PembayaranLoketService
             return false;
         }
 
-        return $user->isAdmin() || $user->hasPermission(self::PERMISSION_AUDITOR_OVERRIDE);
+        return $user->isSuperAdmin() || $user->hasPermission(self::PERMISSION_AUDITOR_OVERRIDE);
     }
 
     public static function findClosedLedgerPeriod(?string $date): ?PeriodeAkuntansi
@@ -98,9 +110,7 @@ class PembayaranLoketService
 
     public function storeBuktiTransfer(UploadedFile $file): string
     {
-        $dir = self::BUKTI_DIR_PREFIX.'/'.date('Y/m');
-
-        return $this->fileStorage->store($file, $dir, private: true);
+        return $this->fileStorage->store($file, self::BUKTI_DIR_PREFIX, private: true);
     }
 
     public function deleteBuktiIfUnreferenced(?string $path, ?int $excludePembayaranId = null): void

@@ -20,9 +20,19 @@ class Pembayaran extends Model
 
     public const CHANNEL_LOKET_TRANSFER = 'LOKET_TRANSFER';
 
+    public const CHANNEL_MANUAL_TRANSFER = 'MANUAL_TRANSFER';
+
+    public const CHANNEL_TRANSFER_BANK = 'TRANSFER_BANK';
+
     public const LOKET_CHANNELS = [
         self::CHANNEL_LOKET_TUNAI,
         self::CHANNEL_LOKET_TRANSFER,
+    ];
+
+    public const BANK_MANUAL_TRANSFER_CHANNELS = [
+        self::CHANNEL_LOKET_TRANSFER,
+        self::CHANNEL_MANUAL_TRANSFER,
+        self::CHANNEL_TRANSFER_BANK,
     ];
 
     public const AUDITOR_STATUS_PENDING = 'pending_auditor';
