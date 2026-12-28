@@ -212,6 +212,19 @@ class CalonMahasiswaController extends Controller
         ]);
     }
 
+    /** Calon mahasiswa membatalkan tagihan pendaftarannya sendiri yang belum dibayar. */
+    public function batalkanTagihan(\App\Http\Requests\Spmb\BatalkanTagihanPendaftaranRequest $request, \App\Services\Spmb\SpmbPembatalanTagihanService $service): JsonResponse
+    {
+        $pendaftaran = PendaftaranCalonMhs::query()->where('user_id', $request->user()->id)->firstOrFail();
+        $service->batalkan($pendaftaran, $request);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Tagihan pendaftaran dibatalkan. Anda dapat memperbarui data lalu membuat tagihan baru.',
+            'data' => null,
+        ]);
+    }
+
     /** Issue the unpaid registration invoice for the authenticated applicant. */
     public function issueRegistrationInvoice(IssueSpmbRegistrationInvoiceRequest $request): JsonResponse
     {

@@ -1,6 +1,6 @@
 # CalonMahasiswaController
 
-> **Modul**: SPMB / **Base URL**: `/api/spmb/pendaftaran` / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat/Diperbarui**: 2026-12-24
+> **Modul**: SPMB / **Base URL**: `/api/spmb/pendaftaran` / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat/Diperbarui**: 2026-12-28
 
 ## Daftar Endpoint
 
@@ -10,6 +10,7 @@
 | POST | `/api/spmb/pendaftaran/biodata` | Menyimpan / auto-save draft biodata pendaftaran calon mahasiswa | ✅ Calon Mhs |
 | POST | `/api/spmb/pendaftaran/terbitkan-tagihan` | Menerbitkan satu invoice pendaftaran, mengklaim kode diskon, dan memproses checkout | ✅ Calon Mhs |
 | POST | `/api/spmb/pendaftaran/finalize` | Finalisasi pendaftaran (kunci formulir dan ubah status draft menjadi submitted) | ✅ Calon Mhs |
+| POST | `/api/spmb/pendaftaran/batalkan-tagihan` | Membatalkan tagihan pendaftaran sendiri yang belum dibayar | ✅ Calon Mhs |
 
 ---
 
@@ -228,3 +229,54 @@ Penerbitan invoice membuat beban per kanal yang ditetapkan pada komponen biaya. 
 - Referensi `WNI` dan `WNA` dibuat/diaktifkan oleh migrasi identitas WNA. Dropdown mengambil label/kode master; server menggunakan kode master sebagai sumber aturan.
 
 Tagihan menyimpan `payment_gateway_config_id/payment_gateway_name/payment_gateway_environment`. VA dapat null sebelum checkout; jangan membuat VA lokal pengganti pada browser. Registrasi membuka `/spmb/pembayaran?tahap=pendaftaran`. Reissue VA tidak mengubah tagihan dengan kanal eksplisit atau pembayaran tercatat (422). Reset pendaftaran dengan tagihan kanal eksplisit atau pembayaran juga ditolak (422) agar riwayat/order provider tidak terhapus. Kesalahan mapping komponen diteruskan sebagai validasi 422.
+
+---
+
+## [POST] /api/spmb/pendaftaran/batalkan-tagihan
+
+> Calon mahasiswa membatalkan seluruh tagihan pendaftarannya sendiri yang belum dibayar. Tagihan dan VA lokal dihapus dan klaim kode diskon dikembalikan.
+
+**Autentikasi:** ✅ Calon Mhs (hanya pendaftaran miliknya)
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Query Parameters
+
+Tidak ada.
+
+### Request Body
+
+Tidak ada.
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+  "status": "success",
+  "message": "Tagihan pendaftaran dibatalkan. Anda dapat memperbarui data lalu membuat tagihan baru.",
+  "data": null
+}
+```
+
+### Response Error
+
+**400** — Syarat tidak terpenuhi. Pesan lain: tidak ada tagihan, sudah ada bukti transfer, link pembayaran masih aktif, VA Xendit/billing H2H sudah terbit, gelombang ditutup, periode akuntansi ditutup.
+```json
+{ "status": "error", "message": "Hanya tagihan yang belum dibayar yang dapat diubah atau dibatalkan." }
+```
+
+**401** — Token tidak ada/tidak valid
+```json
+{ "message": "Unauthenticated." }
+```
+
+**403** — Pengguna tidak punya pendaftaran
+```json
+{ "status": "error", "message": "This action is unauthorized." }
+```

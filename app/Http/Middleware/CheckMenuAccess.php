@@ -34,6 +34,7 @@ class CheckMenuAccess
         'POST /spmb/pembayaran/{id}/checkout',
         'POST /spmb/pendaftaran/biodata',
         'POST /spmb/pendaftaran/terbitkan-tagihan',
+        'POST /spmb/pendaftaran/batalkan-tagihan',
         'POST /spmb/kode-diskon/validate',
         'POST /spmb/pendaftaran/berkas',
         'POST /spmb/pendaftaran/finalize',

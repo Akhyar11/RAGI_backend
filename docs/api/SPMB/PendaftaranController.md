@@ -1,6 +1,6 @@
 # PendaftaranController
 
-> **Modul**: SPMB / **Base URL**: `/api/spmb/pendaftaran` / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat**: 2026-09-30 / **Diperbarui**: 2026-10-12
+> **Modul**: SPMB / **Base URL**: `/api/spmb/pendaftaran` / **Autentikasi**: Bearer Token (Sanctum) / **Dibuat**: 2026-09-30 / **Diperbarui**: 2026-12-28
 
 Menangani data pendaftaran calon mahasiswa untuk sisi admin/panitia SPMB dan calon mahasiswa: daftar pendaftar, detail pendaftar (termasuk ringkasan pembayaran **daftar ulang**), unduh dokumen PDF **SK Tanda Lulus**, verifikasi berkas, penetapan status kelulusan administrasi, dan sinkronisasi data dari sistem eksternal.
 
@@ -17,6 +17,7 @@ Menangani data pendaftaran calon mahasiswa untuk sisi admin/panitia SPMB dan cal
 | POST | `/api/spmb/pendaftaran/berkas/{id}/verify` | Verifikasi satu berkas pendaftaran | ✅ |
 | POST | `/api/spmb/pendaftaran/{id}/status` | Tetapkan status pendaftaran (verifikasi) | ✅ |
 | POST | `/api/spmb/pendaftaran/{id}/konversi-mahasiswa` | Konversi manual calon mahasiswa → mahasiswa resmi (generate NIM, role, email) | ✅ `spmb.manage` |
+| POST | `/api/spmb/pendaftaran/{id}/kode-diskon` | Admin menerapkan kode diskon susulan pada tagihan yang belum dibayar | ✅ `spmb.manage` |
 
 ---
 
@@ -769,3 +770,73 @@ Kegagalan `kode_diskon` (semuanya 422, dan tidak ada perubahan lain yang tersimp
 Kode yang tidak dikenal atau tidak berlaku untuk jalur, program studi, dan gelombang pendaftar juga 422 pada `errors.kode_diskon`. Syarat "belum ada tagihan pendaftaran" diperiksa oleh layanan kode diskon saat kode diklaim.
 
 Setiap perubahan pada PUT dicatat di audit log (`SPMB` / `pendaftaran_diedit`) berisi nilai lama dan baru (termasuk email, referral, dan pihak ketiga). Endpoint penambahan bukti transfer terdokumentasi di `PendaftaranManualController.md`.
+
+---
+
+## [POST] /api/spmb/pendaftaran/{id}/kode-diskon
+
+> Admin menerapkan kode diskon susulan pada tagihan pendaftaran yang sudah terbit tetapi belum dibayar. Potongan masuk ke tagihan, nominal VA lokal diperbarui, kuota kode terpakai, dan jurnal potongan dicatat bila tagihan punya jurnal penerbitan.
+
+**Autentikasi:** ✅ `spmb.manage`
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Query Parameters
+
+Tidak ada.
+
+### Request Body
+
+| Field | Type | Required | Deskripsi |
+|---|---|---|---|
+| `kode_diskon` | string (maks. 50) | ✅ | Kode diskon yang diterapkan |
+
+```json
+{ "kode_diskon": "SUSULAN" }
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+  "status": "success",
+  "message": "Kode diskon berhasil diterapkan pada tagihan.",
+  "data": { "kode_diskon": "SUSULAN", "nominal_diskon": 100000, "sisa_tagihan": 200000 }
+}
+```
+
+### Response Error
+
+**400** — Syarat tagihan tidak terpenuhi. Pesan lain: tagihan belum terbit, kode sudah dipakai, link pembayaran masih aktif, VA Xendit/billing H2H sudah terbit, rincian atau potongan tidak lagi cocok, periode akuntansi ditutup.
+```json
+{ "status": "error", "message": "Hanya tagihan yang belum dibayar yang dapat diubah atau dibatalkan." }
+```
+
+**401** — Token tidak ada/tidak valid
+```json
+{ "message": "Unauthenticated." }
+```
+
+**403** — Tanpa izin `spmb.manage`
+```json
+{ "status": "error", "message": "This action is unauthorized." }
+```
+
+**404** — Pendaftaran tidak ditemukan
+```json
+{ "message": "No query results for model." }
+```
+
+**422** — Kode tidak valid
+```json
+{
+  "message": "Kode diskon tidak ditemukan atau sudah tidak berlaku.",
+  "errors": { "kode_diskon": ["Kode diskon tidak ditemukan atau sudah tidak berlaku."] }
+}
+```
