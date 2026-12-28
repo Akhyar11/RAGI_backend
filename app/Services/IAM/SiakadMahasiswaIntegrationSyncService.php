@@ -333,9 +333,9 @@ class SiakadMahasiswaIntegrationSyncService
 
             try {
                 DB::transaction(function () use ($row, $sourceId, $nim, $status, $period, $program, $index, $actorId, &$result): void {
-                    $student = $this->resolveExistingStudent($sourceId, $nim);
+                    $student = $this->resolveExistingStudent($sourceId, $nim, $row);
                     if ($student === false) {
-                        $this->skipPddikti($result, $index, $row, 'UUID id_mahasiswa terhubung ke lebih dari satu record lokal.');
+                        $this->skipPddikti($result, $index, $row, 'UUID id_mahasiswa atau NIM lokal ambigu / identitas berbeda jauh; perlu rekonsiliasi manual.');
                         return;
                     }
                     if ($student?->trashed()) {
@@ -606,9 +606,9 @@ class SiakadMahasiswaIntegrationSyncService
                 continue;
             }
             $seenIds[$seenKey] = true;
-            $existing = $this->resolveExistingStudent($sourceId, $nim);
+            $existing = $this->resolveExistingStudent($sourceId, $nim, $row);
             if ($existing === false || $existing?->trashed()) {
-                $this->skipPddikti($result, $index, $row, 'Record lokal dengan UUID id_mahasiswa ini ambigu atau sudah dihapus; perlu rekonsiliasi.');
+                $this->skipPddikti($result, $index, $row, 'Record lokal dengan UUID id_mahasiswa/NIM ini ambigu, identitas berbeda, atau sudah dihapus; perlu rekonsiliasi.');
                 continue;
             }
             if (Mahasiswa::withTrashed()->where('nim', $nim)
@@ -741,7 +741,7 @@ class SiakadMahasiswaIntegrationSyncService
         return $matches->count() === 1 ? $matches->first() : null;
     }
 
-    private function resolveExistingStudent(string $sourceId, string $nim): Mahasiswa|false|null
+    private function resolveExistingStudent(string $sourceId, string $nim, ?array $incomingRow = null): Mahasiswa|false|null
     {
         $matches = Mahasiswa::withTrashed()
             ->where(fn ($query) => $query->where('id_feeder_biodata', $sourceId)->orWhere('id_feeder', $sourceId))
@@ -761,7 +761,48 @@ class SiakadMahasiswaIntegrationSyncService
             ->limit(2)
             ->get();
 
-        return $legacyMatches->count() > 1 ? false : $legacyMatches->first();
+        if ($legacyMatches->count() > 1) {
+            return false;
+        }
+
+        $candidate = $legacyMatches->first();
+        if ($candidate && $incomingRow !== null && ! $this->isIdentityCompatibleForNimFallback($candidate, $incomingRow)) {
+            return false;
+        }
+
+        return $candidate;
+    }
+
+    /**
+     * Cegah penimpaan mahasiswa lokal saat fallback hanya menggunakan NIM (tanpa id_feeder)
+     * apabila NIK, tanggal lahir, atau nama berbeda jauh.
+     */
+    private function isIdentityCompatibleForNimFallback(Mahasiswa $local, array $incoming): bool
+    {
+        $localNik = preg_replace('/\D+/', '', (string) ($local->nik ?? ''));
+        $incomingNik = preg_replace('/\D+/', '', (string) ($incoming['nik'] ?? ''));
+        if ($localNik !== '' && $incomingNik !== '' && $localNik !== $incomingNik) {
+            return false;
+        }
+
+        $localDob = $local->tanggal_lahir ? (is_object($local->tanggal_lahir) ? $local->tanggal_lahir->format('Y-m-d') : substr((string) $local->tanggal_lahir, 0, 10)) : '';
+        $incomingDob = $this->parsePddiktiDate($incoming['tanggal_lahir'] ?? null) ?? '';
+        if ($localDob !== '' && $incomingDob !== '' && $localDob !== $incomingDob) {
+            return false;
+        }
+
+        $localName = trim((string) preg_replace('/\s+/', ' ', mb_strtoupper((string) ($local->nama_lengkap ?? ''), 'UTF-8')));
+        $incomingName = trim((string) preg_replace('/\s+/', ' ', mb_strtoupper((string) ($incoming['nama_mahasiswa'] ?? $incoming['nama_lengkap'] ?? ''), 'UTF-8')));
+        if ($localName !== '' && $incomingName !== '' && $localName !== $incomingName) {
+            if (! str_contains($localName, $incomingName) && ! str_contains($incomingName, $localName)) {
+                similar_text($localName, $incomingName, $percent);
+                if ($percent < 70.0) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private function mapPddiktiStatus(mixed $value, mixed $label = null): ?string

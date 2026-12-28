@@ -527,6 +527,9 @@ class SikeuMigratorService
             $mhsId = null;
             if ($nim !== '') {
                 $mhsId = \App\Models\Siakad\Mahasiswa::where('nim', $nim)->value('id');
+                if (! $mhsId && \Illuminate\Support\Facades\Schema::hasColumn('siakad_mahasiswa', 'h2h_kode_bayar')) {
+                    $mhsId = \App\Models\Siakad\Mahasiswa::where('h2h_kode_bayar', $nim)->value('id');
+                }
             }
 
             // Guard ketat: Jangan membuat tagihan/pembayaran jika mahasiswa tidak ditemukan (Domain Isolation)

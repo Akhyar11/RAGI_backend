@@ -51,14 +51,16 @@ class LegacyTagihanLinkerService
 
             $rawIds = array_filter([$nim, $kodeBayar], fn (string $v) => $v !== '');
 
-            if (Schema::hasTable('sikeu_mig_mahasiswa_mapping')) {
-                $nimLama = DB::table('sikeu_mig_mahasiswa_mapping')
-                    ->where('mahasiswa_id_baru', $mahasiswa->id)
-                    ->pluck('nim_lama')
-                    ->filter()
-                    ->map(fn ($v) => trim((string) $v))
-                    ->all();
-                $rawIds = array_merge($rawIds, $nimLama);
+            foreach (['sikeu_mig_mahasiswa_mapping', '_mig_mahasiswa_mapping'] as $mappingTable) {
+                if (Schema::hasTable($mappingTable)) {
+                    $nimLama = DB::table($mappingTable)
+                        ->where('mahasiswa_id_baru', $mahasiswa->id)
+                        ->pluck('nim_lama')
+                        ->filter()
+                        ->map(fn ($v) => trim((string) $v))
+                        ->all();
+                    $rawIds = array_merge($rawIds, $nimLama);
+                }
             }
 
             $calonIds = [];

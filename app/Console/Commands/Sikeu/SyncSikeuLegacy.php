@@ -159,10 +159,10 @@ class SyncSikeuLegacy extends Command
                                 'updated_at' => now(),
                             ]
                         );
-                        // coba mapping ke siakad_mahasiswas
-                        $mhsBaru = DB::table('siakad_mahasiswas')->where('nim', $nim)->first();
+                        // coba mapping ke siakad_mahasiswa
+                        $mhsBaru = DB::table('siakad_mahasiswa')->where('nim', $nim)->first();
                         if (!$mhsBaru) {
-                            $mhsBaru = DB::table('siakad_mahasiswas')->whereRaw('LOWER(REPLACE(nama_lengkap," ","")) = ?', [strtolower(str_replace(' ', '', trim($r->nama ?? '')))])->first();
+                            $mhsBaru = DB::table('siakad_mahasiswa')->whereRaw('LOWER(REPLACE(nama_lengkap," ","")) = ?', [strtolower(str_replace(' ', '', trim($r->nama ?? '')))])->first();
                         }
                         if ($mhsBaru) {
                             DB::table('_mig_mahasiswa_mapping')->where('nim_lama', $nim)->update([

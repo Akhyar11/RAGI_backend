@@ -288,14 +288,16 @@ class BackfillH2hKodeBayarCommand extends Command
             }
         }
 
-        if (Schema::hasTable('sikeu_mig_mahasiswa_mapping')) {
-            $mapped = DB::table('sikeu_mig_mahasiswa_mapping')
-                ->where('mahasiswa_id_baru', $mhs->id)
-                ->pluck('nim_lama')
-                ->all();
-            foreach ($mapped as $val) {
-                if (! empty($val)) {
-                    $candidates[] = (string) $val;
+        foreach (['sikeu_mig_mahasiswa_mapping', '_mig_mahasiswa_mapping'] as $mappingTable) {
+            if (Schema::hasTable($mappingTable)) {
+                $mapped = DB::table($mappingTable)
+                    ->where('mahasiswa_id_baru', $mhs->id)
+                    ->pluck('nim_lama')
+                    ->all();
+                foreach ($mapped as $val) {
+                    if (! empty($val)) {
+                        $candidates[] = (string) $val;
+                    }
                 }
             }
         }

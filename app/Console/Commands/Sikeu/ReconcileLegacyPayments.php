@@ -63,7 +63,10 @@ class ReconcileLegacyPayments extends Command
         }
 
         $tagihans = $query->get();
-        $hasMigMapping = Schema::hasTable('sikeu_mig_mahasiswa_mapping');
+        $mappingTables = array_values(array_filter(
+            ['sikeu_mig_mahasiswa_mapping', '_mig_mahasiswa_mapping'],
+            fn (string $table) => Schema::hasTable($table)
+        ));
 
         $stats = [
             'scanned' => $tagihans->count(),
@@ -92,10 +95,15 @@ class ReconcileLegacyPayments extends Command
 
             foreach (array_unique(array_filter($nimCandidates)) as $nim) {
                 $mhsId = Mahasiswa::where('nim', $nim)->value('id');
-                if (!$mhsId && $hasMigMapping) {
-                    $mhsId = DB::table('sikeu_mig_mahasiswa_mapping')
-                        ->where('nim_lama', $nim)
-                        ->value('mahasiswa_id_baru');
+                if (! $mhsId) {
+                    foreach ($mappingTables as $mappingTable) {
+                        $mhsId = DB::table($mappingTable)
+                            ->where('nim_lama', $nim)
+                            ->value('mahasiswa_id_baru');
+                        if ($mhsId) {
+                            break;
+                        }
+                    }
                 }
                 if ($mhsId) {
                     if (!$dryRun) {
