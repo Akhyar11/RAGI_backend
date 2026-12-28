@@ -175,3 +175,11 @@ Dokumentasi API untuk pembacaan dan pemantauan rekam jejak aktivitas sistem (Aud
     "data": null
 }
 ```
+
+---
+
+## Pencarian isi perubahan dan masa simpan (2026-12-28)
+
+- `search` dan `payload` mencari di kolom `old_values` dan `new_values`.
+- Urutan memakai `sort_by` (`id`, `user_id`, `action`, `ip_address`, `module`, `table_name`, `created_at`) dan `sort_order` (`asc`/`desc`).
+- Audit log yang lebih tua dari `AUDIT_LOG_RETENTION_DAYS` (default 7, `0` = selamanya) **dihapus permanen** oleh perintah `php artisan audit:bersihkan`, dijadwalkan setiap hari pukul 02:00.
