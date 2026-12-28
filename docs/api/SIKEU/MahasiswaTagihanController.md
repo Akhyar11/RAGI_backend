@@ -224,3 +224,14 @@ Field `h2h_base_amount`, `h2h_admin_fee`, dan `h2h_total_bridge` merepresentasik
   - Apabila `is_nominal_hidden = true`, seluruh field nominal (`total_tagihan`, `total_potongan`, `total_denda`, `total_bayar`, `sisa_bayar`, `jumlah_bayar`, `kode_unik`, `nominal_transfer`, `h2h_*`, serta `details[].nominal/potongan/nominal_bersih`) dikembalikan sebagai `null`.
 - **`GET /api/v1/sikeu/mahasiswa/akses-pembayaran`, `PUT .../akses-pembayaran`, & `POST .../akses-pembayaran/bulk`**:
   - Mendukung filter & input `program_khusus_id` (`nullable|integer|exists:siakad_program_khusus,id`) dan `is_nominal_hidden` (`boolean`). Mengembalikan `422 Unprocessable Entity` jika `program_khusus_id` tidak ditemukan di `siakad_program_khusus`.
+
+---
+
+## Pembaruan Riwayat Pembayaran Migrasi & Rincian Komponen
+
+- **`GET /api/v1/sikeu/mahasiswa/riwayat-pembayaran` (`myPaymentHistory`)**:
+  - Tagihan dengan `source_system = LEGACY_MIGRATOR` dan `tahun_akademik_id = null` kini menampilkan `periode_label = "Riwayat Migrasi"` (bukan `"Semester 1"`).
+  - `rincian_pembayaran` menggunakan prioritas `sikeu_detail_tagihan` → `catatan_approval` → `catatan_bersih` (prefix `NIM: ... | ` dibersihkan) → `"Pembayaran Migrasi (belum dirinci)"`.
+  - Field tambahan: `is_legacy` (`boolean`), `has_detail_rincian` (`boolean`), `catatan_bersih` (`string|null`), dan `details[].terbayar` (`float|null`).
+- **Komponen Pembayaran Mahasiswa (`MobileMahasiswaService::getKomponenPembayaran`)**:
+  - Status komponen kini mendukung `sebagian` ketika total `sikeu_detail_tagihan.terbayar` (termasuk dari migrasi) > 0 namun masih di bawah tarif komponen, serta mengembalikan `terbayar`, `sisa`, `is_legacy_paid`, dan `riwayat_pembayaran_refs`.

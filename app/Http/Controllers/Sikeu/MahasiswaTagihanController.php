@@ -31,6 +31,9 @@ class MahasiswaTagihanController extends Controller
 
     protected function extractSemesterLabel($tagihan)
     {
+        if ($tagihan->source_system === \App\Models\Sikeu\Pembayaran::SOURCE_LEGACY_MIGRATOR && empty($tagihan->tahun_akademik_id)) {
+            return 'Riwayat Migrasi';
+        }
         if (!empty($tagihan->catatan_approval) && !str_contains($tagihan->catatan_approval, 'Pembayaran langsung')) {
             return str_replace('Tagihan masal ', '', $tagihan->catatan_approval);
         }
@@ -1050,11 +1053,12 @@ class MahasiswaTagihanController extends Controller
             $mhs = $t?->mahasiswa;
             $tipeMhs = $t?->tipeTagihanMahasiswa;
 
-            $periode = $t ? $this->extractSemesterLabel($t) : 'Semester Ganjil 2026/2027';
-
-            $rincian = $t?->details?->map(function ($d) {
-                return $d->keterangan ?: ($d->masterBiaya->nama ?? 'Komponen Biaya');
-            })->filter()->implode(', ') ?: ($t?->catatan_approval ?? 'Tagihan Semester');
+            $periode = $t ? $this->extractSemesterLabel($t) : 'Riwayat Pembayaran';
+            $isLegacy = $p->isLegacyMigration();
+            $hasDetailRincian = (bool) ($t?->details && $t->details->isNotEmpty());
+            $catatanBersih = Pembayaran::cleanCatatanForDisplay($p->catatan);
+            $rincianDefault = $isLegacy ? 'Pembayaran Migrasi (belum dirinci)' : 'Tagihan Semester';
+            $rincian = Pembayaran::resolveRincianSummary($t, $p->catatan, $rincianDefault);
 
             return [
                 'id' => $p->id,
@@ -1063,6 +1067,9 @@ class MahasiswaTagihanController extends Controller
                 'nomor_tagihan' => $t?->nomor_tagihan ?? '-',
                 'periode_label' => $periode,
                 'rincian_pembayaran' => $hideNominal ? null : $rincian,
+                'is_legacy' => $isLegacy,
+                'has_detail_rincian' => $hasDetailRincian,
+                'catatan_bersih' => $hideNominal ? null : $catatanBersih,
                 'program_khusus_id' => $mhs?->program_khusus_id,
                 'is_nominal_hidden' => $hideNominal,
                 'jumlah_bayar' => $hideNominal ? null : (float)$p->jumlah_bayar,
@@ -1087,6 +1094,7 @@ class MahasiswaTagihanController extends Controller
                         'nominal' => $hideNominal ? null : (float)$d->nominal,
                         'potongan' => $hideNominal ? null : (float)$d->potongan,
                         'nominal_bersih' => $hideNominal ? null : (float)$d->nominal_bersih,
+                        'terbayar' => $hideNominal ? null : (float)$d->terbayar,
                     ];
                 }) ?? [],
             ];

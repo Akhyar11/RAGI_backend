@@ -66,10 +66,12 @@ Super Admin mengikuti bypass permission sistem yang sudah ada untuk oversight, t
             "status": "pending",
             "pembayaran": {
                 "id": 31,
+                "tagihan_id": 81,
                 "kode_transaksi": "LEG-2024-0031",
                 "jumlah_bayar": "1500000.00",
                 "waktu_bayar": "2024-08-12T10:00:00.000000Z",
-                "status": "success"
+                "status": "success",
+                "catatan": "NIM: 20240012 | #Daftar Ulang"
             },
             "mahasiswa": {
                 "id": 12,
@@ -78,7 +80,21 @@ Super Admin mengikuti bypass permission sistem yang sudah ada untuk oversight, t
             },
             "tagihan_asal": {
                 "id": 81,
-                "nomor_tagihan": "INV-MIG-0081"
+                "nomor_tagihan": "INV-MIG-0081",
+                "catatan_approval": "Biaya Daftar Ulang",
+                "source_system": "LEGACY_MIGRATOR",
+                "details": [
+                    {
+                        "id": 101,
+                        "master_biaya_id": 6,
+                        "keterangan": "Biaya Daftar Ulang",
+                        "terbayar": "1500000.00",
+                        "master_biaya": {
+                            "id": 6,
+                            "nama": "Biaya Daftar Ulang"
+                        }
+                    }
+                ]
             },
             "tagihan_tujuan": {
                 "id": 92,
@@ -171,3 +187,39 @@ Response menggunakan struktur hasil batch yang sama, dengan `decision: "rejected
 - Kas dan jurnal pembayaran tidak dibuat ulang karena tidak ada dana baru yang diterima; riwayat transaksi dan kode pembayaran asli tetap dipertahankan.
 - Data pengajuan, keputusan, pembayaran, tagihan, dan rincian komponen dicatat ke `audit_logs`.
 - Usulan yang ditolak atau gagal validasi tidak mengubah alokasi pembayaran.
+
+## Catatan Field Rincian pada `studentOptions()` (`GET /api/v1/mobile/mahasiswa/sikeu/payment-matches` & opsi admin)
+
+Setiap item di `data.pembayaran` juga mengembalikan informasi asal transaksi untuk validasi sebelum pencocokan:
+
+```json
+{
+    "id": 31,
+    "kode_transaksi": "LEG-2024-0031",
+    "jumlah_bayar": 1500000,
+    "waktu_bayar": "2024-08-12T10:00:00.000000Z",
+    "channel_bayar": "NONTUNAI",
+    "catatan": "NIM: 20240012 | #Daftar Ulang",
+    "catatan_bersih": "#Daftar Ulang",
+    "rincian_pembayaran": "Biaya Daftar Ulang",
+    "has_detail_rincian": true,
+    "tagihan_asal": {
+        "id": 81,
+        "nomor_tagihan": "INV-MIG-0081",
+        "catatan_approval": "Biaya Daftar Ulang",
+        "source_system": "LEGACY_MIGRATOR",
+        "details": [
+            {
+                "id": 101,
+                "nama_biaya": "Biaya Daftar Ulang",
+                "keterangan": "Biaya Daftar Ulang",
+                "terbayar": 1500000
+            }
+        ]
+    }
+}
+```
+
+- `catatan_bersih`: isi `catatan` tanpa prefix teknis `NIM: ... | `.
+- `rincian_pembayaran`: ringkasan dengan prioritas `sikeu_detail_tagihan` → `catatan_approval` → `catatan_bersih` → `"Pembayaran Migrasi (belum dirinci)"`.
+- `has_detail_rincian`: `true` apabila tagihan asal sudah memiliki baris di `sikeu_detail_tagihan`.

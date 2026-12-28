@@ -121,7 +121,33 @@
             "nama_mahasiswa": "SILVI HINDUN MAYROHMAH",
             "program_studi": "Teknologi Rekayasa Perangkat Lunak",
             "rincian_pembayaran": "SPP Semester Ganjil",
+            "is_legacy": false,
+            "has_detail_rincian": true,
+            "catatan_bersih": "Setoran loket",
+            "status_pencocokan": null,
+            "details": [
+                {
+                    "id": 21,
+                    "nama_biaya": "SPP Semester Ganjil",
+                    "keterangan": "SPP Semester Ganjil",
+                    "nominal": 500000,
+                    "potongan": 0,
+                    "nominal_bersih": 500000,
+                    "terbayar": 500000
+                }
+            ],
             "tagihan_id": 155108,
+            "tagihan": {
+                "id": 155108,
+                "nomor_tagihan": "INV-MHS-B23064-20261226085933-BRY",
+                "mahasiswa_id": 2672,
+                "calon_mahasiswa_id": null,
+                "total_tagihan": 500000,
+                "total_bayar": 500000,
+                "status": "lunas",
+                "source_system": "SIKEU",
+                "rincian": "SPP Semester Ganjil"
+            },
             "jumlah_bayar": 500000,
             "kode_unik": null,
             "nominal_transfer": 500000,

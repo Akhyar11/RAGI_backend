@@ -907,13 +907,17 @@ class MobileMahasiswaService
         $existingDetails = \App\Models\Sikeu\DetailTagihan::query()
             ->join('sikeu_tagihan_mahasiswa as tm', 'tm.id', '=', 'sikeu_detail_tagihan.tagihan_id')
             ->where('tm.mahasiswa_id', $mahasiswa->id)
+            ->where('tm.status', '!=', 'batal')
             ->whereNotNull('sikeu_detail_tagihan.master_biaya_id')
             ->orderByDesc('tm.id')
             ->get([
                 'sikeu_detail_tagihan.master_biaya_id',
+                'sikeu_detail_tagihan.terbayar',
+                'sikeu_detail_tagihan.keterangan',
                 'tm.id as tagihan_id',
                 'tm.nomor_tagihan',
                 'tm.status as tagihan_status',
+                'tm.source_system',
             ])
             ->groupBy('master_biaya_id');
 
@@ -932,14 +936,28 @@ class MobileMahasiswaService
                 continue;
             }
 
-            $detailMatch = $existingDetails->get($mb->id)?->first();
+            $matchedRows = $existingDetails->get($mb->id, collect());
+            $detailMatch = $matchedRows->first();
+            $totalTerbayar = (float) $matchedRows->sum(fn ($r) => (float) ($r->terbayar ?? 0));
+            $nominalTarif = (float) $selected->nominal;
+            $isLegacyPaid = $matchedRows->contains(fn ($r) => $r->source_system === \App\Models\Sikeu\Pembayaran::SOURCE_LEGACY_MIGRATOR && (float) ($r->terbayar ?? 0) > 0);
+            $activeNonLegacy = $matchedRows->first(fn ($r) => $r->source_system !== \App\Models\Sikeu\Pembayaran::SOURCE_LEGACY_MIGRATOR);
             $statusBayar = 'belum_bayar';
             $tagihanId = null;
             $kodeTagihan = null;
             if ($detailMatch) {
-                $tagihanId = (int) $detailMatch->tagihan_id;
-                $kodeTagihan = $detailMatch->nomor_tagihan;
-                $statusBayar = $detailMatch->tagihan_status === 'lunas' ? 'lunas' : 'terbit';
+                if ($isLegacyPaid && ! $activeNonLegacy) {
+                    $statusBayar = $totalTerbayar + 1 >= $nominalTarif ? 'lunas' : 'sebagian';
+                    $tagihanId = (int) $detailMatch->tagihan_id;
+                    $kodeTagihan = $detailMatch->nomor_tagihan;
+                } else {
+                    $ref = $activeNonLegacy ?: $detailMatch;
+                    $tagihanId = (int) $ref->tagihan_id;
+                    $kodeTagihan = $ref->nomor_tagihan;
+                    $statusBayar = ($ref->tagihan_status === 'lunas' || $totalTerbayar + 1 >= $nominalTarif)
+                        ? 'lunas'
+                        : ($totalTerbayar > 0 ? 'sebagian' : 'terbit');
+                }
             }
 
             $sem = $selected->semester !== null ? (int) $selected->semester : null;
@@ -949,13 +967,25 @@ class MobileMahasiswaService
                 'kode' => $mb->kode,
                 'nama' => $mb->nama,
                 'tipe' => $mb->tipe,
-                'nominal' => (float) $selected->nominal,
+                'nominal' => $nominalTarif,
+                'terbayar' => $totalTerbayar,
+                'sisa' => max(0, $nominalTarif - $totalTerbayar),
                 'semester' => $sem,
                 'is_recurring' => (bool) $mb->is_recurring,
                 'keterangan' => $selected->keterangan,
                 'status_bayar' => $statusBayar,
+                'is_legacy_paid' => $isLegacyPaid,
                 'tagihan_id' => $tagihanId,
                 'kode_tagihan' => $kodeTagihan,
+                'riwayat_pembayaran_refs' => $matchedRows
+                    ->filter(fn ($r) => (float) ($r->terbayar ?? 0) > 0)
+                    ->map(fn ($r) => [
+                        'tagihan_id' => (int) $r->tagihan_id,
+                        'nomor_tagihan' => $r->nomor_tagihan,
+                        'terbayar' => (float) $r->terbayar,
+                        'keterangan' => $r->keterangan,
+                        'source_system' => $r->source_system,
+                    ])->values()->all(),
             ];
 
             if ($sem === null || $sem <= $effectiveMaxSemester) {

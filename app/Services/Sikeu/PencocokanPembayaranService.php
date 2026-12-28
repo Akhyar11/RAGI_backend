@@ -69,7 +69,8 @@ class PencocokanPembayaranService
                 });
             })
             ->with([
-                'tagihan:id,mahasiswa_id,nomor_tagihan,total_tagihan,total_bayar,status',
+                'tagihan:id,mahasiswa_id,nomor_tagihan,total_tagihan,total_bayar,status,catatan_approval,source_system',
+                'tagihan.details.masterBiaya',
                 'matchingRequests' => fn ($query) => $query->latest('id'),
             ])
             ->orderByDesc('waktu_bayar')
@@ -79,6 +80,9 @@ class PencocokanPembayaranService
             $source = $payment->tagihan;
             $latestRequest = $payment->matchingRequests->first();
             $isEligible = $this->isEligible($payment, $source);
+            $hasDetailRincian = (bool) ($source?->details && $source->details->isNotEmpty());
+            $catatanBersih = Pembayaran::cleanCatatanForDisplay($payment->catatan);
+            $rincianPembayaran = Pembayaran::resolveRincianSummary($source, $payment->catatan, 'Pembayaran Migrasi (belum dirinci)');
 
             return [
                 'id' => $payment->id,
@@ -86,9 +90,21 @@ class PencocokanPembayaranService
                 'jumlah_bayar' => (float) $payment->jumlah_bayar,
                 'waktu_bayar' => $payment->waktu_bayar,
                 'channel_bayar' => $payment->channel_bayar,
+                'catatan' => $payment->catatan,
+                'catatan_bersih' => $catatanBersih,
+                'rincian_pembayaran' => $rincianPembayaran,
+                'has_detail_rincian' => $hasDetailRincian,
                 'tagihan_asal' => [
                     'id' => $source->id,
                     'nomor_tagihan' => $source->nomor_tagihan,
+                    'catatan_approval' => $source->catatan_approval,
+                    'source_system' => $source->source_system,
+                    'details' => $source->details->map(fn (DetailTagihan $detail) => [
+                        'id' => $detail->id,
+                        'nama_biaya' => $detail->masterBiaya?->nama ?? 'Komponen Biaya',
+                        'keterangan' => $detail->keterangan ?: ($detail->masterBiaya?->nama ?? 'Komponen Biaya'),
+                        'terbayar' => (float) $detail->terbayar,
+                    ])->values(),
                 ],
                 'is_eligible' => $isEligible,
                 'status_pencocokan' => $latestRequest?->status,
@@ -190,9 +206,10 @@ class PencocokanPembayaranService
     {
         $query = PencocokanPembayaran::query()
             ->with([
-                'pembayaran:id,kode_transaksi,jumlah_bayar,waktu_bayar,channel_bayar,status',
+                'pembayaran:id,tagihan_id,kode_transaksi,jumlah_bayar,waktu_bayar,channel_bayar,status,catatan',
                 'mahasiswa:id,nim,nama_lengkap',
-                'tagihanAsal:id,nomor_tagihan',
+                'tagihanAsal:id,nomor_tagihan,catatan_approval,source_system',
+                'tagihanAsal.details.masterBiaya:id,nama',
                 'tagihanTujuan:id,nomor_tagihan',
                 'detailTagihanTujuan:id,master_biaya_id',
                 'detailTagihanTujuan.masterBiaya:id,nama',
@@ -409,9 +426,7 @@ class PencocokanPembayaranService
 
     private function isMigratedPayment(Pembayaran $payment): bool
     {
-        return ! empty($payment->legacy_source)
-            || strtoupper((string) $payment->channel_bayar) === 'MIGRASI'
-            || str_starts_with((string) $payment->kode_transaksi, 'C-');
+        return $payment->isLegacyMigration();
     }
 
     private function isEligible(Pembayaran $payment, ?TagihanMahasiswa $source): bool

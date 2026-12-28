@@ -40,7 +40,62 @@ class Pembayaran extends Model
         self::AUDITOR_DECISION_REJECT,
     ];
 
+    public const SOURCE_LEGACY_MIGRATOR = 'LEGACY_MIGRATOR';
+
     use HasFactory;
+
+    public function isLegacyMigration(): bool
+    {
+        $sourceSystem = $this->relationLoaded('tagihan') ? $this->tagihan?->source_system : null;
+
+        return ! empty($this->legacy_source)
+            || strtoupper((string) $this->channel_bayar) === 'MIGRASI'
+            || str_starts_with((string) $this->kode_transaksi, 'C-')
+            || $sourceSystem === self::SOURCE_LEGACY_MIGRATOR;
+    }
+
+    /**
+     * Bersihkan prefix teknis migrasi seperti "NIM: 202620135 | " dari catatan pembayaran.
+     */
+    public static function cleanCatatanForDisplay(?string $catatan): ?string
+    {
+        if ($catatan === null) {
+            return null;
+        }
+        $cleaned = trim((string) preg_replace('/^NIM:\s*[^|]+\|\s*/i', '', trim($catatan)));
+
+        return $cleaned !== '' ? $cleaned : null;
+    }
+
+    /**
+     * Susun ringkasan uraian komponen pembayaran yang mudah dibaca.
+     * Prioritas: rincian sikeu_detail_tagihan -> catatan_approval tagihan -> catatan pembayaran bersih -> default.
+     */
+    public static function resolveRincianSummary(?TagihanMahasiswa $tagihan, ?string $catatan = null, string $default = 'Tagihan Semester'): string
+    {
+        if ($tagihan && $tagihan->relationLoaded('details') && $tagihan->details->isNotEmpty()) {
+            $summary = $tagihan->details
+                ->map(fn (DetailTagihan $d) => $d->keterangan ?: ($d->masterBiaya->nama ?? 'Komponen Biaya'))
+                ->filter()
+                ->unique()
+                ->implode(', ');
+            if ($summary !== '') {
+                return $summary;
+            }
+        }
+
+        $approvalNote = trim((string) ($tagihan?->catatan_approval ?? ''));
+        if ($approvalNote !== '' && ! str_contains($approvalNote, 'Pembayaran langsung')) {
+            return str_replace('Tagihan masal ', '', $approvalNote);
+        }
+
+        $cleanedNote = static::cleanCatatanForDisplay($catatan);
+        if ($cleanedNote !== null) {
+            return $cleanedNote;
+        }
+
+        return $default;
+    }
 
     protected $table = 'sikeu_pembayaran';
 

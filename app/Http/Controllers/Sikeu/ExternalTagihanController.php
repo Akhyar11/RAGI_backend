@@ -96,7 +96,16 @@ class ExternalTagihanController extends Controller
 
         $loketService = app(PembayaranLoketService::class);
         $closedPeriods = PeriodeAkuntansi::where('status', PeriodeAkuntansi::STATUS_DITUTUP)->get();
-        $mappedItems = collect($pembayaran->items())->map(function ($p) use ($loketService, $closedPeriods) {
+        $pembayaranIds = collect($pembayaran->items())->pluck('id')->all();
+        $latestMatches = empty($pembayaranIds)
+            ? collect()
+            : \App\Models\Sikeu\PencocokanPembayaran::whereIn('pembayaran_id', $pembayaranIds)
+                ->orderByDesc('id')
+                ->get(['id', 'pembayaran_id', 'status'])
+                ->unique('pembayaran_id')
+                ->keyBy('pembayaran_id');
+
+        $mappedItems = collect($pembayaran->items())->map(function ($p) use ($loketService, $closedPeriods, $latestMatches) {
             $t = $p->tagihan;
             $calon = $t?->calonMahasiswa;
             $identitas = TagihanMahasiswa::resolveIdentitasDisplay($t, $p->catatan);
@@ -104,10 +113,15 @@ class ExternalTagihanController extends Controller
             $nama = $identitas['nama'];
             $prodi = $identitas['prodi'];
             $closedPeriod = PembayaranLoketService::resolveClosedPeriodFromCollection($p, $closedPeriods);
-
-            $rincian = $t?->details?->map(function ($d) {
-                return $d->keterangan ?: ($d->masterBiaya->nama ?? 'Komponen Biaya');
-            })->filter()->implode(', ') ?: ($t?->catatan_approval ?? 'Tagihan Mahasiswa');
+            $isLegacy = $p->isLegacyMigration();
+            $hasDetailRincian = (bool) ($t?->details && $t->details->isNotEmpty());
+            $catatanBersih = Pembayaran::cleanCatatanForDisplay($p->catatan);
+            $rincian = Pembayaran::resolveRincianSummary(
+                $t,
+                $p->catatan,
+                $isLegacy ? 'Pembayaran Migrasi (belum dirinci)' : 'Tagihan Mahasiswa'
+            );
+            $matchStatus = $latestMatches->get($p->id)?->status;
 
             return [
                 'id' => $p->id,
@@ -118,6 +132,19 @@ class ExternalTagihanController extends Controller
                 'nama_mahasiswa' => $nama,
                 'program_studi' => $prodi,
                 'rincian_pembayaran' => $rincian,
+                'is_legacy' => $isLegacy,
+                'has_detail_rincian' => $hasDetailRincian,
+                'catatan_bersih' => $catatanBersih,
+                'status_pencocokan' => $matchStatus,
+                'details' => $t?->details?->map(fn ($d) => [
+                    'id' => $d->id,
+                    'nama_biaya' => $d->masterBiaya?->nama ?? 'Komponen Biaya',
+                    'keterangan' => $d->keterangan ?: ($d->masterBiaya?->nama ?? 'Komponen Biaya'),
+                    'nominal' => (float) $d->nominal,
+                    'potongan' => (float) $d->potongan,
+                    'nominal_bersih' => (float) $d->nominal_bersih,
+                    'terbayar' => (float) $d->terbayar,
+                ])->values() ?? [],
                 'tagihan_id' => $p->tagihan_id,
                 'tagihan' => [
                     'id' => $t?->id,
@@ -127,6 +154,7 @@ class ExternalTagihanController extends Controller
                     'total_tagihan' => (float) ($t?->total_tagihan ?? 0),
                     'total_bayar' => (float) ($t?->total_bayar ?? 0),
                     'status' => $t?->status,
+                    'source_system' => $t?->source_system,
                     'rincian' => $rincian,
                 ],
                 'virtual_account' => $p->virtualAccount ? [

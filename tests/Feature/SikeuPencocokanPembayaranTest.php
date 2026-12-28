@@ -176,6 +176,73 @@ class SikeuPencocokanPembayaranTest extends TestCase
         ]);
     }
 
+    public function test_legacy_payment_history_and_match_options_expose_rincian_and_clean_catatan(): void
+    {
+        $studentUser = User::factory()->create();
+        $this->grantPermissions($studentUser, ['sikeu.tagihan.read'], 'mahasiswa');
+        $student = $this->createStudent($studentUser);
+
+        $legacyBillNoDetails = TagihanMahasiswa::create([
+            'mahasiswa_id' => $student->id,
+            'nomor_tagihan' => 'TRX-LEG-TEST001',
+            'total_tagihan' => 6750000,
+            'total_bayar' => 6750000,
+            'status' => 'lunas',
+            'source_system' => Pembayaran::SOURCE_LEGACY_MIGRATOR,
+        ]);
+        Pembayaran::create([
+            'tagihan_id' => $legacyBillNoDetails->id,
+            'kode_transaksi' => 'C-10710202600007',
+            'jumlah_bayar' => 6750000,
+            'waktu_bayar' => now(),
+            'channel_bayar' => 'NONTUNAI',
+            'status' => 'success',
+            'catatan' => 'NIM: '.$student->nim.' | #Daftar Ulang',
+        ]);
+
+        Passport::actingAs($studentUser, [], 'api');
+        $history = $this->getJson('/api/v1/sikeu/mahasiswa/riwayat-pembayaran')
+            ->assertOk()
+            ->json('data.0');
+
+        $this->assertSame('Riwayat Migrasi', $history['periode_label']);
+        $this->assertSame('#Daftar Ulang', $history['rincian_pembayaran']);
+        $this->assertSame('#Daftar Ulang', $history['catatan_bersih']);
+        $this->assertTrue($history['is_legacy']);
+        $this->assertFalse($history['has_detail_rincian']);
+
+        $options = $this->getJson('/api/v1/mobile/mahasiswa/sikeu/payment-matches')
+            ->assertOk()
+            ->json('data.pembayaran.0');
+
+        $this->assertSame('#Daftar Ulang', $options['rincian_pembayaran']);
+        $this->assertSame('#Daftar Ulang', $options['catatan_bersih']);
+        $this->assertFalse($options['has_detail_rincian']);
+
+        $fee = MasterBiaya::create([
+            'kode' => 'DU-'.fake()->unique()->numerify('#####'),
+            'nama' => 'Biaya Daftar Ulang',
+            'tipe' => 'spp',
+            'is_active' => true,
+        ]);
+        DetailTagihan::create([
+            'tagihan_id' => $legacyBillNoDetails->id,
+            'master_biaya_id' => $fee->id,
+            'nominal' => 6750000,
+            'nominal_bersih' => 6750000,
+            'terbayar' => 6750000,
+            'keterangan' => 'Biaya Daftar Ulang — Sebagian (tarif Rp 7.500.000, sisa Rp 5.000.000)',
+        ]);
+
+        $historyWithDetails = $this->getJson('/api/v1/sikeu/mahasiswa/riwayat-pembayaran')
+            ->assertOk()
+            ->json('data.0');
+
+        $this->assertTrue($historyWithDetails['has_detail_rincian']);
+        $this->assertStringContainsString('Biaya Daftar Ulang', $historyWithDetails['rincian_pembayaran']);
+        $this->assertSame(6750000.0, (float) $historyWithDetails['details'][0]['terbayar']);
+    }
+
     private function createStudent(User $user): Mahasiswa
     {
         $prodi = ProgramStudi::create([
