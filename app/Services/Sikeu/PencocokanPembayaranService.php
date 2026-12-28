@@ -368,7 +368,7 @@ class PencocokanPembayaranService
             $this->auditUpdate($payment, $paymentBefore, $payment->only(['tagihan_id', 'catatan']));
             $this->auditUpdate($source, $sourceBefore, $source->only(['status', 'total_bayar']));
 
-            return $match->fresh();
+            return $match;
         });
     }
 

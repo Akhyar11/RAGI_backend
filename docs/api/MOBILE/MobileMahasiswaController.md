@@ -1384,7 +1384,7 @@ Tidak memerlukan request body (opsional payload kosong `{}`).
 
 ## 27. Komponen Pembayaran Wajib & Mendatang — `GET /api/v1/mobile/mahasiswa/sikeu/komponen-pembayaran`
 
-> Mengambil daftar komponen tarif (`sikeu_setting_tarif`) yang berlaku untuk angkatan & program studi mahasiswa, terbagi menjadi `pembayaran_wajib` (semester berjalan/rutin) dan `pembayaran_mendatang` (semester berikutnya).
+> Mengambil daftar komponen tarif (`sikeu_setting_tarif`) yang berlaku untuk angkatan, program studi, dan `program_khusus_id` mahasiswa (serta tarif global dengan `program_khusus_id IS NULL`), terbagi menjadi `pembayaran_wajib` dan `pembayaran_mendatang`. Pemilihan tarif memprioritaskan kombinasi `(prodi + program_khusus)` → `(global prodi + program_khusus)` → `(prodi + global jalur)` → `(global prodi + global jalur)`.
 
 ### Headers
 
@@ -1412,6 +1412,9 @@ Tidak memerlukan request body (opsional payload kosong `{}`).
                 "nominal": 400000,
                 "semester": 6,
                 "is_recurring": true,
+                "program_khusus_id": 4,
+                "program_khusus": "Program Khusus K2",
+                "jalur_kelas": "Reguler",
                 "keterangan": null
             }
         ],
@@ -1488,7 +1491,19 @@ Tidak memerlukan request body (opsional payload kosong `{}`).
 
 * **`401 Unauthorized`**: Token belum login atau tidak valid.
 * **`403 Forbidden`**: Tidak memiliki izin `sikeu.pembayaran.create`.
-* **`422 Unprocessable Entity`**: `setting_tarif_ids` kosong atau komponen tarif tidak aktif.
+* **`422 Unprocessable Entity`**: `setting_tarif_ids` kosong, komponen tarif tidak aktif, atau tarif berasal dari `program_khusus_id` jalur lain yang tidak sesuai dengan jalur mahasiswa (tarif global `program_khusus_id IS NULL` tetap diperbolehkan).
+
+```json
+{
+    "status": "error",
+    "message": "Komponen tarif 'SPP Bulanan' hanya diperuntukkan bagi jalur Program Khusus K2 dan tidak sesuai dengan jalur mahasiswa.",
+    "errors": {
+        "setting_tarif_ids": [
+            "Komponen tarif 'SPP Bulanan' hanya diperuntukkan bagi jalur Program Khusus K2 dan tidak sesuai dengan jalur mahasiswa."
+        ]
+    }
+}
+```
 
 
 ---

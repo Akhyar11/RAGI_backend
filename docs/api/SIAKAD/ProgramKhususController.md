@@ -76,3 +76,5 @@
 ```
 
 > Catatan: Parameter query `per_page`, `sort_by`, dan `sort_order` menggunakan clamping/fallback ke nilai default sehingga tidak mengembalikan `422`.
+>
+> Daftar kode master pada `ProgramKhususSeeder` (idempoten via `updateOrCreate`): `RPL` (`is_active = false`, kompatibilitas FK), `RPL_PEROLEHAN`, `RPL_TRANSFER`, `K2`, `K3`, `PINDAHAN`, `PETANG`, dan `VHS`.

@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Sikeu;
 
 use App\Http\Controllers\Controller;
+use App\Models\Siakad\Mahasiswa;
+use App\Models\Siakad\ProgramKhusus;
 use App\Models\Sikeu\SettingTarif;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -16,7 +18,7 @@ class SettingTarifController extends Controller
     public function index(Request $request)
     {
         $perPage = min(100, $request->integer('per_page', 15));
-        $query = SettingTarif::with(['masterBiaya', 'programStudi']);
+        $query = SettingTarif::with(['masterBiaya', 'programStudi', 'programKhusus', 'jalurKelas']);
 
         // Filter Tahun Angkatan
         if ($request->filled('tahun_angkatan')) {
@@ -49,23 +51,40 @@ class SettingTarifController extends Controller
             }
         }
 
-        // Filter Jalur Kelas
-        if ($request->filled('jalur_kelas')) {
-            $query->where('jalur_kelas', $request->jalur_kelas);
+        // Filter Jalur Kelas berdasarkan referensi ID master sikeu_jalur_kelas
+        if ($request->filled('jalur_kelas_id')) {
+            $jalurKelasIdFilter = $request->integer('jalur_kelas_id');
+            if ($jalurKelasIdFilter <= 0 || ! \App\Models\Sikeu\JalurKelas::whereKey($jalurKelasIdFilter)->exists()) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Jalur kelas tidak valid.',
+                    'errors' => ['jalur_kelas_id' => ['Jalur kelas tidak ditemukan.']],
+                ], 422);
+            }
+            $query->where('jalur_kelas_id', $jalurKelasIdFilter);
+        } elseif ($request->filled('jalur_kelas')) {
+            $jalurId = \App\Models\Sikeu\JalurKelas::where('nama_jalur', $request->jalur_kelas)->value('id');
+            if (! $jalurId) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Jalur kelas tidak ditemukan.',
+                    'errors' => ['jalur_kelas' => ['Jalur kelas tidak ditemukan.']],
+                ], 422);
+            }
+            $query->where('jalur_kelas_id', $jalurId);
         }
 
-        // Filter Program Khusus
-        if ($request->filled('program_khusus_id')) {
-            $pkId = $request->integer('program_khusus_id');
-            if ($request->boolean('include_global', false)) {
-                $query->where(function ($q) use ($pkId) {
-                    $q->where('program_khusus_id', $pkId)
-                      ->orWhereNull('program_khusus_id');
-                });
-            } else {
-                $query->where('program_khusus_id', $pkId);
+        // Filter Program Khusus (ketat untuk mahasiswa: cegah override lewat query param)
+        $includeGlobal = $request->boolean('include_global', false);
+        $pkScope = SettingTarif::applyProgramKhususFilter($query, $request, $includeGlobal);
+        if (! $pkScope['allowed']) {
+            $body = ['status' => 'error', 'message' => $pkScope['message'] ?? 'Akses ditolak.'];
+            if ($pkScope['status'] === 422) {
+                $body['errors'] = ['program_khusus_id' => [$body['message']]];
             }
+            return response()->json($body, $pkScope['status']);
         }
+        $effectiveProgramKhususId = $pkScope['filter'];
 
         // Filter aktif
         if ($request->has('is_active')) {
@@ -107,6 +126,8 @@ class SettingTarifController extends Controller
             'filters' => [
                 'tahun_angkatan' => $request->tahun_angkatan,
                 'program_studi_id' => $request->program_studi_id,
+                'program_khusus_id' => $effectiveProgramKhususId,
+                'include_global' => $includeGlobal,
                 'semester' => $request->semester,
                 'jalur_kelas' => $request->jalur_kelas,
                 'search' => $request->search,
@@ -127,7 +148,7 @@ class SettingTarifController extends Controller
             'tahun_angkatan' => 'required|integer|min:2020|max:2040',
             'program_studi_id' => 'nullable|integer',
             'semester' => 'nullable|integer|min:1|max:14',
-            'jalur_kelas' => 'required|string|max:50',
+            'jalur_kelas_id' => 'nullable|integer|exists:sikeu_jalur_kelas,id',
             'program_khusus_id' => 'nullable|integer|exists:siakad_program_khusus,id',
             'nominal' => 'required|numeric|min:0',
             'is_active' => 'nullable|boolean',
@@ -142,10 +163,18 @@ class SettingTarifController extends Controller
             ], 422);
         }
 
-        // Check unique combination
+        $programKhususId = $request->filled('program_khusus_id') ? $request->integer('program_khusus_id') : null;
+        $jalurKelasId = $request->filled('jalur_kelas_id') ? $request->integer('jalur_kelas_id') : null;
+        $jalurKelas = $jalurKelasId ? \App\Models\Sikeu\JalurKelas::find($jalurKelasId)?->nama_jalur : null;
+
+        // Check unique combination using FK IDs (jalur_kelas_id & program_khusus_id)
         $query = SettingTarif::where('master_biaya_id', $request->master_biaya_id)
-            ->where('tahun_angkatan', $request->tahun_angkatan)
-            ->where('jalur_kelas', $request->jalur_kelas);
+            ->where('tahun_angkatan', $request->tahun_angkatan);
+        if ($jalurKelasId !== null) {
+            $query->where('jalur_kelas_id', $jalurKelasId);
+        } else {
+            $query->whereNull('jalur_kelas_id');
+        }
 
         if ($request->has('program_studi_id') && $request->program_studi_id !== null) {
             $query->where('program_studi_id', $request->program_studi_id);
@@ -174,18 +203,22 @@ class SettingTarifController extends Controller
             ], 422);
         }
 
-        $setting = SettingTarif::create([
+        $createPayload = [
             'master_biaya_id' => $request->master_biaya_id,
             'tahun_angkatan' => $request->tahun_angkatan,
             'program_studi_id' => $request->program_studi_id,
             'semester' => $request->semester,
-            'jalur_kelas' => $request->jalur_kelas,
-            'program_khusus_id' => $request->filled('program_khusus_id') ? $request->integer('program_khusus_id') : null,
+            'jalur_kelas_id' => $jalurKelasId,
+            'program_khusus_id' => $programKhususId,
             'nominal' => $request->nominal,
             'is_active' => $request->boolean('is_active', true),
             'keterangan' => $request->keterangan,
             'created_by' => auth()->id(),
-        ]);
+        ];
+        if ($jalurKelas !== null) {
+            $createPayload['jalur_kelas'] = $jalurKelas;
+        }
+        $setting = SettingTarif::create($createPayload);
 
         try {
             \App\Services\AuditLogService::record(
@@ -203,7 +236,7 @@ class SettingTarifController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Setting tarif berhasil ditambahkan.',
-            'data' => $setting->load(['masterBiaya', 'programStudi']),
+            'data' => $setting->load(['masterBiaya', 'programStudi', 'programKhusus']),
         ], 201);
     }
 
@@ -308,7 +341,7 @@ class SettingTarifController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Setting tarif berhasil diperbarui.',
-            'data' => $setting->load(['masterBiaya', 'programStudi']),
+            'data' => $setting->load(['masterBiaya', 'programStudi', 'programKhusus']),
         ]);
     }
 
@@ -318,7 +351,7 @@ class SettingTarifController extends Controller
      */
     public function show($id)
     {
-        $setting = SettingTarif::with(['masterBiaya', 'programStudi'])->findOrFail($id);
+        $setting = SettingTarif::with(['masterBiaya', 'programStudi', 'programKhusus'])->findOrFail($id);
 
         return response()->json([
             'status' => 'success',

@@ -12,6 +12,7 @@ use App\Models\Sikeu\SettingTarif;
 use App\Models\Sikeu\TagihanMahasiswa;
 use App\Models\Sikeu\VirtualAccount;
 use App\Models\Siakad\Mahasiswa;
+use App\Models\Siakad\ProgramKhusus;
 use App\Models\Spmb\MasterProgramStudi;
 use App\Models\Spmb\MasterTahunAkademik;
 use App\Models\Spmb\PendaftaranCalonMhs;
@@ -30,7 +31,7 @@ class PembayaranMahasiswaTarifController extends Controller
     public function index(Request $request)
     {
         $perPage = min(100, $request->integer('per_page', 15));
-        $query = SettingTarif::with(['masterBiaya', 'programStudi']);
+        $query = SettingTarif::with(['masterBiaya', 'programStudi', 'programKhusus', 'jalurKelas']);
 
         // Filter Komponen Biaya (Katalog Biaya)
         if ($request->filled('master_biaya_id')) {
@@ -50,6 +51,41 @@ class PembayaranMahasiswaTarifController extends Controller
                 $query->where('program_studi_id', $request->program_studi_id);
             }
         }
+
+        // Filter Jalur Kelas berdasarkan referensi ID master sikeu_jalur_kelas
+        if ($request->filled('jalur_kelas_id')) {
+            $jalurKelasIdFilter = $request->integer('jalur_kelas_id');
+            if ($jalurKelasIdFilter <= 0 || ! \App\Models\Sikeu\JalurKelas::whereKey($jalurKelasIdFilter)->exists()) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Jalur kelas tidak valid.',
+                    'errors' => ['jalur_kelas_id' => ['Jalur kelas tidak ditemukan.']],
+                ], 422);
+            }
+            $query->where('jalur_kelas_id', $jalurKelasIdFilter);
+        } elseif ($request->filled('jalur_kelas')) {
+            $jalurId = \App\Models\Sikeu\JalurKelas::where('nama_jalur', $request->jalur_kelas)->value('id');
+            if (! $jalurId) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Jalur kelas tidak ditemukan.',
+                    'errors' => ['jalur_kelas' => ['Jalur kelas tidak ditemukan.']],
+                ], 422);
+            }
+            $query->where('jalur_kelas_id', $jalurId);
+        }
+
+        // Filter Program Khusus (ketat untuk mahasiswa: cegah override lewat query param)
+        $includeGlobal = $request->boolean('include_global', false);
+        $pkScope = SettingTarif::applyProgramKhususFilter($query, $request, $includeGlobal);
+        if (! $pkScope['allowed']) {
+            $body = ['status' => 'error', 'message' => $pkScope['message'] ?? 'Akses ditolak.'];
+            if ($pkScope['status'] === 422) {
+                $body['errors'] = ['program_khusus_id' => [$body['message']]];
+            }
+            return response()->json($body, $pkScope['status']);
+        }
+        $effectiveProgramKhususFilter = $pkScope['filter'];
 
         // Filter Semester (khusus semester tertentu atau umum semua semester)
         if ($request->has('semester') && $request->semester !== '' && $request->semester !== 'all') {
@@ -111,6 +147,9 @@ class PembayaranMahasiswaTarifController extends Controller
                 'master_biaya_id' => $request->master_biaya_id,
                 'tahun_angkatan' => $request->tahun_angkatan,
                 'program_studi_id' => $request->program_studi_id,
+                'program_khusus_id' => $effectiveProgramKhususFilter,
+                'include_global' => $includeGlobal,
+                'jalur_kelas' => $request->jalur_kelas,
                 'semester' => $request->semester,
                 'is_active' => $request->is_active,
                 'search' => $request->search,
@@ -128,6 +167,8 @@ class PembayaranMahasiswaTarifController extends Controller
             'master_biaya_id' => 'required|integer|exists:sikeu_master_biaya,id',
             'tahun_angkatan' => 'required|integer|min:2000|max:2050',
             'program_studi_id' => 'nullable|integer|exists:siakad_program_studi,id',
+            'program_khusus_id' => 'nullable|integer|exists:siakad_program_khusus,id',
+            'jalur_kelas_id' => 'nullable|integer|exists:sikeu_jalur_kelas,id',
             'semester' => 'nullable|integer|min:1|max:14',
             'nominal' => 'required|numeric|min:0',
             'keterangan' => 'nullable|string|max:500',
@@ -143,6 +184,9 @@ class PembayaranMahasiswaTarifController extends Controller
         }
 
         $prodiId = $request->filled('program_studi_id') ? (int)$request->program_studi_id : null;
+        $programKhususId = $request->filled('program_khusus_id') ? (int)$request->program_khusus_id : null;
+        $jalurKelasId = $request->filled('jalur_kelas_id') ? $request->integer('jalur_kelas_id') : null;
+        $jalurKelas = $jalurKelasId ? \App\Models\Sikeu\JalurKelas::find($jalurKelasId)?->nama_jalur : null;
         $tahunAngkatan = (int)$request->tahun_angkatan;
         $masterBiayaId = (int)$request->master_biaya_id;
         // Semester null = berlaku semua semester; angka = hanya semester tersebut
@@ -158,42 +202,53 @@ class PembayaranMahasiswaTarifController extends Controller
                 });
             }
         };
+        $scopeProgramKhusus = function ($query) use ($programKhususId) {
+            if ($programKhususId === null) {
+                $query->whereNull('program_khusus_id');
+            } else {
+                $query->where('program_khusus_id', $programKhususId);
+            }
+        };
 
         // Rule 1: Jika sudah ada tarif aktif untuk "Semua Program Studi" (Global) pada komponen,
-        // angkatan, dan cakupan semester ini, maka tarif global sudah mencakup -> dilarang input baru.
+        // angkatan, jalur program khusus, dan cakupan semester ini -> dilarang input baru.
         $globalQuery = SettingTarif::where('master_biaya_id', $masterBiayaId)
             ->where('tahun_angkatan', $tahunAngkatan)
             ->whereNull('program_studi_id')
             ->where('is_active', true);
+        $scopeProgramKhusus($globalQuery);
         $scopeSemester($globalQuery);
         $globalActiveExists = $globalQuery->exists();
 
         if ($globalActiveExists) {
+            $suffix = $programKhususId !== null ? ' dan jalur program khusus' : '';
             return response()->json([
                 'status' => 'error',
-                'message' => 'Komponen biaya ini sudah disetting aktif untuk Semua Program Studi pada angkatan ini. Tidak perlu menginputkan tarif lagi.',
+                'message' => "Komponen biaya ini sudah disetting aktif untuk Semua Program Studi pada angkatan{$suffix} ini. Tidak perlu menginputkan tarif lagi.",
             ], 422);
         }
 
         // Rule 2: Jika user memilih "Semua Program Studi" (Global),
-        // pastikan belum ada tarif spesifik per prodi yang aktif untuk komponen & angkatan ini.
+        // pastikan belum ada tarif spesifik per prodi yang aktif pada jalur program khusus yang sama.
         if ($prodiId === null) {
             $prodiQuery = SettingTarif::where('master_biaya_id', $masterBiayaId)
                 ->where('tahun_angkatan', $tahunAngkatan)
                 ->whereNotNull('program_studi_id')
                 ->where('is_active', true);
+            $scopeProgramKhusus($prodiQuery);
             $scopeSemester($prodiQuery);
             $prodiTarifActiveExists = $prodiQuery->exists();
 
             if ($prodiTarifActiveExists) {
+                $suffix = $programKhususId !== null ? ' dan jalur program khusus' : '';
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Sudah terdapat tarif aktif spesifik per program studi untuk komponen biaya ini pada angkatan ini. Harap nonaktifkan tarif prodi terlebih dahulu jika ingin menerapkan satu tarif untuk Semua Program Studi.',
+                    'message' => "Sudah terdapat tarif aktif spesifik per program studi untuk komponen biaya ini pada angkatan{$suffix} ini. Harap nonaktifkan tarif prodi terlebih dahulu jika ingin menerapkan satu tarif untuk Semua Program Studi.",
                 ], 422);
             }
         }
 
-        // Rule 3: Cek duplikasi kombinasi tepat (master_biaya_id + tahun_angkatan + program_studi_id + semester)
+        // Rule 3: Cek duplikasi kombinasi tepat (master_biaya_id + tahun_angkatan + program_studi_id + program_khusus_id + semester)
         $existsQuery = SettingTarif::where('master_biaya_id', $masterBiayaId)
             ->where('tahun_angkatan', $tahunAngkatan);
 
@@ -202,6 +257,8 @@ class PembayaranMahasiswaTarifController extends Controller
         } else {
             $existsQuery->where('program_studi_id', $prodiId);
         }
+
+        $scopeProgramKhusus($existsQuery);
 
         if ($semester === null) {
             $existsQuery->whereNull('semester');
@@ -212,26 +269,44 @@ class PembayaranMahasiswaTarifController extends Controller
         if ($existsQuery->exists()) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Tarif untuk komponen biaya ini pada tahun angkatan dan program studi yang dipilih sudah terdaftar.',
+                'message' => 'Tarif untuk komponen biaya ini pada tahun angkatan, program studi, dan jalur program khusus yang dipilih sudah terdaftar.',
             ], 422);
         }
 
-        $item = SettingTarif::create([
+        $payload = [
             'master_biaya_id' => $masterBiayaId,
             'tahun_angkatan' => $tahunAngkatan,
             'program_studi_id' => $prodiId,
+            'program_khusus_id' => $programKhususId,
+            'jalur_kelas_id' => $jalurKelasId,
             'semester' => $semester,
-            'jalur_kelas' => 'Reguler', // Default background agar kompatibel
             'nominal' => $request->nominal,
             'is_active' => $request->boolean('is_active', true),
             'keterangan' => $request->keterangan,
             'created_by' => auth()->id(),
-        ]);
+        ];
+        if ($jalurKelas !== null) {
+            $payload['jalur_kelas'] = $jalurKelas;
+        }
+        $item = SettingTarif::create($payload);
+
+        try {
+            AuditLogService::record(
+                module: 'SIKEU',
+                action: 'create',
+                tableName: $item->getTable(),
+                recordId: (int) $item->id,
+                oldValues: null,
+                newValues: $item->getAttributes(),
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit create setting tarif: ' . $e->getMessage());
+        }
 
         return response()->json([
             'status' => 'success',
             'message' => 'Tarif komponen biaya berhasil ditambahkan.',
-            'data' => $item->load(['masterBiaya', 'programStudi']),
+            'data' => $item->load(['masterBiaya', 'programStudi', 'programKhusus', 'jalurKelas']),
         ], 201);
     }
 
@@ -241,7 +316,7 @@ class PembayaranMahasiswaTarifController extends Controller
      */
     public function show($id)
     {
-        $item = SettingTarif::with(['masterBiaya', 'programStudi'])->findOrFail($id);
+        $item = SettingTarif::with(['masterBiaya', 'programStudi', 'programKhusus'])->findOrFail($id);
 
         return response()->json([
             'status' => 'success',
@@ -262,6 +337,8 @@ class PembayaranMahasiswaTarifController extends Controller
             'master_biaya_id' => 'sometimes|required|integer|exists:sikeu_master_biaya,id',
             'tahun_angkatan' => 'sometimes|required|integer|min:2000|max:2050',
             'program_studi_id' => 'nullable|integer|exists:siakad_program_studi,id',
+            'program_khusus_id' => 'nullable|integer|exists:siakad_program_khusus,id',
+            'jalur_kelas_id' => 'nullable|integer|exists:sikeu_jalur_kelas,id',
             'semester' => 'nullable|integer|min:1|max:14',
             'nominal' => 'sometimes|required|numeric|min:0',
             'keterangan' => 'nullable|string|max:500',
@@ -281,6 +358,9 @@ class PembayaranMahasiswaTarifController extends Controller
         $newProdiId = $request->has('program_studi_id')
             ? ($request->filled('program_studi_id') ? (int)$request->program_studi_id : null)
             : $item->program_studi_id;
+        $newProgramKhususId = $request->has('program_khusus_id')
+            ? ($request->filled('program_khusus_id') ? (int)$request->program_khusus_id : null)
+            : ($item->program_khusus_id ? (int)$item->program_khusus_id : null);
         $newSemester = $request->has('semester')
             ? ($request->filled('semester') ? (int)$request->semester : null)
             : $item->semester;
@@ -293,9 +373,16 @@ class PembayaranMahasiswaTarifController extends Controller
                 });
             }
         };
+        $scopeProgramKhusus = function ($query) use ($newProgramKhususId) {
+            if ($newProgramKhususId === null) {
+                $query->whereNull('program_khusus_id');
+            } else {
+                $query->where('program_khusus_id', $newProgramKhususId);
+            }
+        };
 
         // Cek duplikasi kombinasi jika kombinasi berubah
-        if ($newBiayaId !== $item->master_biaya_id || $newAngkatan !== $item->tahun_angkatan || $newProdiId !== $item->program_studi_id || $newSemester !== $item->semester) {
+        if ($newBiayaId !== $item->master_biaya_id || $newAngkatan !== $item->tahun_angkatan || $newProdiId !== $item->program_studi_id || $newProgramKhususId !== ($item->program_khusus_id ? (int)$item->program_khusus_id : null) || $newSemester !== $item->semester) {
             $duplicateQuery = SettingTarif::where('id', '!=', $item->id)
                 ->where('master_biaya_id', $newBiayaId)
                 ->where('tahun_angkatan', $newAngkatan);
@@ -306,6 +393,8 @@ class PembayaranMahasiswaTarifController extends Controller
                 $duplicateQuery->where('program_studi_id', $newProdiId);
             }
 
+            $scopeProgramKhusus($duplicateQuery);
+
             if ($newSemester === null) {
                 $duplicateQuery->whereNull('semester');
             } else {
@@ -315,7 +404,7 @@ class PembayaranMahasiswaTarifController extends Controller
             if ($duplicateQuery->exists()) {
                 return response()->json([
                     'status' => 'error',
-                    'message' => 'Kombinasi tarif untuk komponen biaya, angkatan, program studi, dan semester ini sudah ada pada data lain.',
+                    'message' => 'Kombinasi tarif untuk komponen biaya, angkatan, program studi, jalur program khusus, dan semester ini sudah ada pada data lain.',
                 ], 422);
             }
         }
@@ -328,13 +417,15 @@ class PembayaranMahasiswaTarifController extends Controller
                     ->where('tahun_angkatan', $newAngkatan)
                     ->whereNull('program_studi_id')
                     ->where('is_active', true);
+                $scopeProgramKhusus($globalQuery);
                 $semesterOverlap($globalQuery);
                 $hasGlobalActive = $globalQuery->exists();
 
                 if ($hasGlobalActive) {
+                    $suffix = $newProgramKhususId !== null ? ' dan jalur program khusus' : '';
                     return response()->json([
                         'status' => 'error',
-                        'message' => 'Komponen biaya ini sudah disetting aktif untuk Semua Program Studi pada angkatan ini. Tidak perlu mengaktifkan tarif spesifik prodi.',
+                        'message' => "Komponen biaya ini sudah disetting aktif untuk Semua Program Studi pada angkatan{$suffix} ini. Tidak perlu mengaktifkan tarif spesifik prodi.",
                     ], 422);
                 }
             } else {
@@ -343,13 +434,15 @@ class PembayaranMahasiswaTarifController extends Controller
                     ->where('tahun_angkatan', $newAngkatan)
                     ->whereNotNull('program_studi_id')
                     ->where('is_active', true);
+                $scopeProgramKhusus($prodiQuery);
                 $semesterOverlap($prodiQuery);
                 $hasProdiActive = $prodiQuery->exists();
 
                 if ($hasProdiActive) {
+                    $suffix = $newProgramKhususId !== null ? ' dan jalur program khusus' : '';
                     return response()->json([
                         'status' => 'error',
-                        'message' => 'Sudah terdapat tarif aktif spesifik per program studi untuk komponen biaya ini pada angkatan ini. Harap nonaktifkan tarif prodi terlebih dahulu jika ingin menggunakan tarif Semua Program Studi.',
+                        'message' => "Sudah terdapat tarif aktif spesifik per program studi untuk komponen biaya ini pada angkatan{$suffix} ini. Harap nonaktifkan tarif prodi terlebih dahulu jika ingin menggunakan tarif Semua Program Studi.",
                     ], 422);
                 }
             }
@@ -359,17 +452,45 @@ class PembayaranMahasiswaTarifController extends Controller
         if ($request->filled('master_biaya_id')) $updateData['master_biaya_id'] = $newBiayaId;
         if ($request->filled('tahun_angkatan')) $updateData['tahun_angkatan'] = $newAngkatan;
         if ($request->has('program_studi_id')) $updateData['program_studi_id'] = $newProdiId;
+        if ($request->has('program_khusus_id')) {
+            $updateData['program_khusus_id'] = $newProgramKhususId;
+        }
+        if ($request->has('jalur_kelas_id')) {
+            $newJalurKelasId = $request->filled('jalur_kelas_id') ? $request->integer('jalur_kelas_id') : null;
+            $updateData['jalur_kelas_id'] = $newJalurKelasId;
+            if ($newJalurKelasId !== null) {
+                $jalurNama = \App\Models\Sikeu\JalurKelas::find($newJalurKelasId)?->nama_jalur;
+                if ($jalurNama !== null) {
+                    $updateData['jalur_kelas'] = $jalurNama;
+                }
+            }
+        }
         if ($request->has('semester')) $updateData['semester'] = $newSemester;
         if ($request->has('nominal')) $updateData['nominal'] = $request->nominal;
         if ($request->has('is_active')) $updateData['is_active'] = $newIsActive;
         if ($request->has('keterangan')) $updateData['keterangan'] = $request->keterangan;
 
+        $oldValues = $item->getOriginal();
         $item->update($updateData);
+        $newValues = $item->getChanges();
+
+        try {
+            AuditLogService::record(
+                module: 'SIKEU',
+                action: 'update',
+                tableName: $item->getTable(),
+                recordId: (int) $item->id,
+                oldValues: $oldValues,
+                newValues: $newValues,
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit update setting tarif: ' . $e->getMessage());
+        }
 
         return response()->json([
             'status' => 'success',
             'message' => 'Tarif komponen biaya berhasil diperbarui.',
-            'data' => $item->load(['masterBiaya', 'programStudi']),
+            'data' => $item->load(['masterBiaya', 'programStudi', 'programKhusus', 'jalurKelas']),
         ]);
     }
 
@@ -468,10 +589,20 @@ class PembayaranMahasiswaTarifController extends Controller
         }
 
         // Ambil seluruh setting tarif yang aktif untuk angkatan tersebut
-        $tarifs = SettingTarif::with('masterBiaya')
+        $tarifQuery = SettingTarif::with(['masterBiaya', 'programKhusus'])
             ->where('tahun_angkatan', $tahunAngkatan)
-            ->where('is_active', true)
-            ->get();
+            ->where('is_active', true);
+        if (isset($siakad) && $siakad) {
+            if ($siakad->program_khusus_id) {
+                $pkId = (int) $siakad->program_khusus_id;
+                $tarifQuery->where(function ($q) use ($pkId) {
+                    $q->where('program_khusus_id', $pkId)->orWhereNull('program_khusus_id');
+                });
+            } else {
+                $tarifQuery->whereNull('program_khusus_id');
+            }
+        }
+        $tarifs = $tarifQuery->get();
 
         // Saring berdasarkan semester penagihan bila diminta: tarif umum
         // (semester null) selalu ikut; tarif khusus hanya bila cocok.

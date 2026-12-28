@@ -34,8 +34,11 @@
 |---|---|---|---|---|
 | `tahun_angkatan` | integer | ❌ | — | Filter per tahun angkatan |
 | `program_studi_id` | integer | ❌ | — | Filter per program studi |
+| `program_khusus_id` | integer / `null` / `global` | ❌ | auto (bila mahasiswa) | Filter per jalur program khusus. Mahasiswa dikunci ketat ke `program_khusus_id` miliknya (`403` bila meminta ID jalur lain). |
+| `include_global` | boolean | ❌ | `false` | Bila `true`, sertakan juga tarif umum (`program_khusus_id IS NULL`) |
 | `semester` | integer | ❌ | — | Filter per semester (1-14) |
-| `jalur_kelas` | string | ❌ | — | Filter per jalur (Reguler/Karyawan/Internasional) |
+| `jalur_kelas_id` | integer | ❌ | — | Filter berdasarkan FK `sikeu_jalur_kelas.id` |
+| `jalur_kelas` | string | ❌ | — | Filter kompatibilitas legacy berdasarkan string jalur kelas |
 | `is_active` | boolean | ❌ | — | Filter aktif/nonaktif |
 | `search` | string | ❌ | — | Cari berdasarkan keterangan atau nama master biaya |
 | `sort_by` | string | ❌ | `id` | Kolom pengurutan: id, created_at, tahun_angkatan, semester, nominal |
@@ -56,6 +59,8 @@
             "master_biaya_id": 1,
             "tahun_angkatan": 2025,
             "program_studi_id": null,
+            "program_khusus_id": 4,
+            "jalur_kelas_id": 1,
             "semester": null,
             "jalur_kelas": "Reguler",
             "nominal": 3500000.00,
@@ -69,6 +74,12 @@
                 "kode": "UKT_REG",
                 "nama": "Uang Kuliah Tunggal Reguler",
                 "tipe": "spp"
+            },
+            "program_khusus": {
+                "id": 4,
+                "kode": "K2",
+                "nama": "Program Khusus K2",
+                "is_active": true
             }
         }
     ],
@@ -82,6 +93,11 @@
     },
     "filters": {
         "tahun_angkatan": "2025",
+        "program_studi_id": null,
+        "program_khusus_id": "4",
+        "include_global": false,
+        "semester": null,
+        "jalur_kelas": null,
         "search": null,
         "sort_by": "id",
         "sort_order": "desc"
@@ -102,13 +118,16 @@
     "master_biaya_id": 1,
     "tahun_angkatan": 2025,
     "program_studi_id": null,
+    "program_khusus_id": 4,
+    "jalur_kelas_id": 1,
     "semester": 3,
-    "jalur_kelas": "Reguler",
     "nominal": 3500000,
     "is_active": true,
     "keterangan": "UKT Reguler Angkatan 2025"
 }
 ```
+
+> Catatan: `jalur_kelas_id` merujuk pada `sikeu_jalur_kelas.id` (nullable). Kolom string `jalur_kelas` bersifat legacy dan diisi otomatis dari `sikeu_jalur_kelas.nama_jalur` bila `jalur_kelas_id` diberikan.
 
 ### Response Sukses
 

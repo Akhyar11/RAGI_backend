@@ -717,7 +717,7 @@ class MahasiswaCheckoutService
      */
     public function createTagihanMandiri(Mahasiswa $mhs, array $settingTarifIds, string $bankCode = 'BSN'): array
     {
-        $tarifs = \App\Models\Sikeu\SettingTarif::with('masterBiaya')
+        $tarifs = \App\Models\Sikeu\SettingTarif::with(['masterBiaya', 'programKhusus'])
             ->whereIn('id', $settingTarifIds)
             ->where('is_active', true)
             ->get();
@@ -725,6 +725,23 @@ class MahasiswaCheckoutService
         if ($tarifs->isEmpty()) {
             throw ValidationException::withMessages([
                 'setting_tarif_ids' => ['Komponen tarif yang dipilih tidak ditemukan.'],
+            ]);
+        }
+
+        // Validasi kesesuaian jalur program_khusus_id mahasiswa.
+        // Tarif global/umum (program_khusus_id IS NULL) tetap diperbolehkan (mis. Skripsi, Ukomnas, Perpanjangan),
+        // sedangkan tarif milik program khusus lain wajib ditolak (422).
+        $studentPkId = $mhs->program_khusus_id ? (int) $mhs->program_khusus_id : null;
+        $mismatchedTarif = $tarifs->first(function ($t) use ($studentPkId) {
+            $tarifPkId = $t->program_khusus_id ? (int) $t->program_khusus_id : null;
+
+            return $tarifPkId !== null && $tarifPkId !== $studentPkId;
+        });
+        if ($mismatchedTarif) {
+            $komponenNama = $mismatchedTarif->masterBiaya?->nama ?? "#{$mismatchedTarif->id}";
+            $jalurTarif = $mismatchedTarif->programKhusus?->nama ?? $mismatchedTarif->jalur_kelas ?? 'jalur khusus lain';
+            throw ValidationException::withMessages([
+                'setting_tarif_ids' => ["Komponen tarif '{$komponenNama}' hanya diperuntukkan bagi jalur {$jalurTarif} dan tidak sesuai dengan jalur mahasiswa."],
             ]);
         }
 

@@ -892,10 +892,19 @@ class MobileMahasiswaService
         $effectiveMaxSemester = $batasSemesterBayar ?? $semesterBerjalan;
         $izinkanMendatang = (bool) ($mahasiswa->izinkan_bayar_mendatang ?? false);
 
-        $tarifs = \App\Models\Sikeu\SettingTarif::with('masterBiaya')
+        $studentPkId = $mahasiswa->program_khusus_id ? (int) $mahasiswa->program_khusus_id : null;
+        $tarifs = \App\Models\Sikeu\SettingTarif::with(['masterBiaya', 'programKhusus'])
             ->where(function ($q) use ($angkatan) {
                 $q->where('tahun_angkatan', $angkatan)
                     ->orWhereNull('tahun_angkatan');
+            })
+            ->where(function ($q) use ($studentPkId) {
+                if ($studentPkId !== null) {
+                    $q->where('program_khusus_id', $studentPkId)
+                        ->orWhereNull('program_khusus_id');
+                } else {
+                    $q->whereNull('program_khusus_id');
+                }
             })
             ->where('is_active', true)
             ->get();
@@ -926,11 +935,12 @@ class MobileMahasiswaService
 
         foreach ($masterBiayas as $mb) {
             $items = $grouped->get($mb->id, collect());
-            $prodiTarif = $mahasiswa->program_studi_id
-                ? $items->firstWhere('program_studi_id', $mahasiswa->program_studi_id)
-                : null;
-            $globalTarif = $items->first(fn ($t) => $t->program_studi_id === null);
-            $selected = $prodiTarif ?: $globalTarif;
+            $matchProdi = fn ($t) => $mahasiswa->program_studi_id && (int) $t->program_studi_id === (int) $mahasiswa->program_studi_id;
+            $matchPk = fn ($t) => $studentPkId !== null && (int) $t->program_khusus_id === $studentPkId;
+            $selected = $items->first(fn ($t) => $matchProdi($t) && $matchPk($t))
+                ?: $items->first(fn ($t) => $t->program_studi_id === null && $matchPk($t))
+                ?: $items->first(fn ($t) => $matchProdi($t) && $t->program_khusus_id === null)
+                ?: $items->first(fn ($t) => $t->program_studi_id === null && $t->program_khusus_id === null);
 
             if (! $selected) {
                 continue;
@@ -972,6 +982,9 @@ class MobileMahasiswaService
                 'sisa' => max(0, $nominalTarif - $totalTerbayar),
                 'semester' => $sem,
                 'is_recurring' => (bool) $mb->is_recurring,
+                'program_khusus_id' => $selected->program_khusus_id ? (int) $selected->program_khusus_id : null,
+                'program_khusus' => $selected->programKhusus?->nama,
+                'jalur_kelas' => $selected->jalur_kelas,
                 'keterangan' => $selected->keterangan,
                 'status_bayar' => $statusBayar,
                 'is_legacy_paid' => $isLegacyPaid,

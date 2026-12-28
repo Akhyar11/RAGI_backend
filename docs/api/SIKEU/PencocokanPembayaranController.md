@@ -223,3 +223,85 @@ Setiap item di `data.pembayaran` juga mengembalikan informasi asal transaksi unt
 - `catatan_bersih`: isi `catatan` tanpa prefix teknis `NIM: ... | `.
 - `rincian_pembayaran`: ringkasan dengan prioritas `sikeu_detail_tagihan` → `catatan_approval` → `catatan_bersih` → `"Pembayaran Migrasi (belum dirinci)"`.
 - `has_detail_rincian`: `true` apabila tagihan asal sudah memiliki baris di `sikeu_detail_tagihan`.
+
+---
+
+## POST `/api/v1/sikeu/payment-matches/direct`
+
+> Koreksi pencocokan pembayaran langsung oleh Admin Keuangan (`sikeu.pembayaran.reconcile`). Mendukung pencocokan satu (`pembayaran_id`) atau banyak transaksi (`pembayaran_ids`) ke satu tagihan tujuan (`tagihan_id`). Setiap transaksi diproses melalui `submit()` lalu `approve()` dalam satu `DB::transaction()` dan dicatat ke `audit_logs` per record menggunakan `getOriginal()` / `getChanges()`.
+
+### Request Body
+
+```json
+{
+    "mahasiswa_id": 12,
+    "is_calon": false,
+    "tagihan_id": 92,
+    "pembayaran_ids": [31, 32],
+    "pembayaran_id": null,
+    "catatan_keputusan": "Koreksi langsung oleh Admin Keuangan"
+}
+```
+
+### Response Sukses (201 Created)
+
+```json
+{
+    "status": "success",
+    "message": "Koreksi pencocokan pembayaran berhasil diterapkan langsung.",
+    "data": {
+        "id": 14,
+        "status": "approved",
+        "count": 2,
+        "request_ids": [14, 15]
+    }
+}
+```
+
+### Response Error
+
+**401 Unauthorized**
+```json
+{
+    "status": "error",
+    "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+    "status": "error",
+    "message": "This action is unauthorized."
+}
+```
+
+**404 Not Found**
+```json
+{
+    "status": "error",
+    "message": "Resource tidak ditemukan."
+}
+```
+
+**422 Unprocessable Entity (tagihan tujuan belum memiliki detail)**
+```json
+{
+    "status": "error",
+    "message": "Tagihan tujuan belum memiliki rincian komponen biaya sehingga tidak dapat dicocokkan.",
+    "errors": {
+        "tagihan_id": ["Tagihan tujuan belum memiliki rincian komponen biaya sehingga tidak dapat dicocokkan."]
+    }
+}
+```
+
+**422 Unprocessable Entity (aturan bisnis pembayaran tidak terpenuhi)**
+```json
+{
+    "status": "error",
+    "message": "Total sisa komponen tagihan yang dipilih belum mencukupi nominal pembayaran.",
+    "errors": {
+        "pembayaran_id": ["Total sisa komponen tagihan yang dipilih belum mencukupi nominal pembayaran."]
+    }
+}
+```

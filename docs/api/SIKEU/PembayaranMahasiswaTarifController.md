@@ -26,6 +26,204 @@
 
 ---
 
+## GET /api/v1/sikeu/pembayaran-mahasiswa/tarif
+
+> Mengambil daftar pengaturan tarif komponen biaya dengan pagination dan filter. Mendukung isolasi ketat `program_khusus_id` (mahasiswa hanya dapat melihat `program_khusus_id` miliknya, `403` bila meminta ID jalur lain; user tanpa izin pengelola maupun profil mahasiswa ditolak `403`).
+
+### Request Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+
+### Query Parameters
+
+| Parameter | Type | Required | Default | Deskripsi |
+|---|---|---|---|---|
+| `master_biaya_id` | integer | ❌ | — | Filter berdasarkan ID komponen biaya |
+| `tahun_angkatan` | integer | ❌ | — | Filter per tahun angkatan |
+| `program_studi_id` | integer / `global` / `null` | ❌ | — | Filter per program studi |
+| `program_khusus_id` | integer / `global` / `null` | ❌ | auto (bila mahasiswa) | Filter per jalur program khusus |
+| `include_global` | boolean | ❌ | `false` | Bila `true`, sertakan juga tarif umum (`program_khusus_id IS NULL`) |
+| `jalur_kelas_id` | integer | ❌ | — | Filter berdasarkan FK `sikeu_jalur_kelas.id` (`422` bila tidak valid) |
+| `jalur_kelas` | string | ❌ | — | Kompatibilitas legacy: di-resolve ke `jalur_kelas_id` (`422` bila tidak ditemukan) |
+| `semester` | integer / `global` / `null` | ❌ | — | Filter per semester |
+| `is_active` | boolean | ❌ | — | Filter status aktif |
+| `search` | string | ❌ | — | Cari keterangan, nama/kode biaya, atau prodi |
+| `sort_by` | string | ❌ | `id` | `id`, `created_at`, `tahun_angkatan`, `semester`, `nominal`, `komponen` |
+| `sort_order` | string | ❌ | `desc` | `asc` atau `desc` |
+| `per_page` | integer | ❌ | `15` | Jumlah data per halaman (maks. `100`) |
+| `page` | integer | ❌ | `1` | Nomor halaman |
+
+### Response Sukses (`200 OK`)
+
+```json
+{
+    "status": "success",
+    "message": "Daftar tarif komponen biaya berhasil dimuat",
+    "data": [
+        {
+            "id": 10,
+            "master_biaya_id": 1,
+            "tahun_angkatan": 2026,
+            "program_studi_id": 3,
+            "program_khusus_id": 4,
+            "jalur_kelas_id": 1,
+            "semester": 1,
+            "jalur_kelas": "Reguler",
+            "nominal": 600000,
+            "is_active": true,
+            "keterangan": "SPP K2 Farmasi",
+            "master_biaya": {
+                "id": 1,
+                "kode": "SPP_K2",
+                "nama": "SPP Bulanan"
+            },
+            "program_studi": {
+                "id": 3,
+                "nama": "Farmasi"
+            },
+            "program_khusus": {
+                "id": 4,
+                "kode": "K2",
+                "nama": "Program Khusus K2",
+                "is_active": true
+            }
+        }
+    ],
+    "meta": {
+        "current_page": 1,
+        "per_page": 15,
+        "total": 1,
+        "last_page": 1,
+        "from": 1,
+        "to": 1
+    },
+    "filters": {
+        "master_biaya_id": null,
+        "tahun_angkatan": "2026",
+        "program_studi_id": null,
+        "program_khusus_id": "4",
+        "include_global": false,
+        "jalur_kelas": null,
+        "semester": null,
+        "is_active": null,
+        "search": null
+    }
+}
+```
+
+### Response Error
+
+* **`401 Unauthorized`**: `{ "status": "error", "message": "Unauthenticated." }`
+* **`403 Forbidden`**: `{ "status": "error", "message": "Anda tidak diizinkan mengakses tarif program khusus lain." }`
+* **`422 Unprocessable Entity`**: `{ "status": "error", "message": "Jalur kelas tidak valid.", "errors": { "jalur_kelas_id": ["Jalur kelas tidak ditemukan."] } }`
+
+---
+
+## POST /api/v1/sikeu/pembayaran-mahasiswa/tarif
+
+> Membuat pengaturan tarif baru. Aturan duplikasi dan hierarki global-vs-prodi dipisahkan per `program_khusus_id`. Aksi dicatat ke `audit_logs`.
+
+### Request Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+| `Content-Type` | `application/json` | ✅ |
+
+### Request Body
+
+```json
+{
+    "master_biaya_id": 1,
+    "tahun_angkatan": 2026,
+    "program_studi_id": 3,
+    "program_khusus_id": 4,
+    "jalur_kelas_id": 1,
+    "semester": 1,
+    "nominal": 600000,
+    "is_active": true,
+    "keterangan": "SPP K2 Farmasi"
+}
+```
+
+### Response Sukses (`201 Created`)
+
+```json
+{
+    "status": "success",
+    "message": "Tarif komponen biaya berhasil ditambahkan.",
+    "data": {
+        "id": 10,
+        "master_biaya_id": 1,
+        "tahun_angkatan": 2026,
+        "program_studi_id": 3,
+        "program_khusus_id": 4,
+        "jalur_kelas_id": 1,
+        "semester": 1,
+        "nominal": 600000,
+        "is_active": true,
+        "keterangan": "SPP K2 Farmasi",
+        "master_biaya": { "id": 1, "kode": "SPP_K2", "nama": "SPP Bulanan" },
+        "program_studi": { "id": 3, "nama": "Farmasi" },
+        "program_khusus": { "id": 4, "kode": "K2", "nama": "Program Khusus K2", "is_active": true }
+    }
+}
+```
+
+### Response Error
+
+* **`400 Bad Request`**: Permintaan tidak dapat diproses.
+* **`401 Unauthorized`**: Token tidak valid atau belum login.
+* **`403 Forbidden`**: Tidak memiliki izin.
+* **`422 Unprocessable Entity`**: `{ "status": "error", "message": "Validasi tarif gagal diproses.", "errors": { "program_khusus_id": ["The selected program khusus id is invalid."] } }`
+
+---
+
+## PUT /api/v1/sikeu/pembayaran-mahasiswa/tarif/{id}
+
+> Memperbarui pengaturan tarif. Pengecekan duplikasi dan hierarki global-vs-prodi mempertimbangkan `program_khusus_id`. Perubahan dicatat ke `audit_logs` dengan `getOriginal()` dan `getChanges()`.
+
+### Request Body
+
+```json
+{
+    "program_khusus_id": 4,
+    "jalur_kelas_id": 1,
+    "nominal": 650000,
+    "is_active": true,
+    "keterangan": "Penyesuaian SPP K2"
+}
+```
+
+### Response Sukses (`200 OK`)
+
+```json
+{
+    "status": "success",
+    "message": "Tarif komponen biaya berhasil diperbarui.",
+    "data": {
+        "id": 10,
+        "program_khusus_id": 4,
+        "jalur_kelas_id": 1,
+        "nominal": 650000,
+        "is_active": true
+    }
+}
+```
+
+### Response Error
+
+* **`401 Unauthorized`**: Token tidak valid atau belum login.
+* **`403 Forbidden`**: Tidak memiliki izin.
+* **`404 Not Found`**: Data tarif tidak ditemukan.
+* **`422 Unprocessable Entity`**: Validasi gagal atau bentrok kombinasi tarif pada jalur program khusus yang sama.
+
+---
+
 ## DELETE /api/v1/sikeu/pembayaran-mahasiswa/tarif/{id}
 
 > Hapus tarif. Proteksi disesuaikan dengan cara penagihan bekerja: penagihan selalu mengambil tarif berdasarkan **tahun angkatan** mahasiswa (lihat `tarif-mahasiswa`), sehingga tarif angkatan 2023 **bisa** dihapus walaupun komponen biayanya pernah dipakai menagih mahasiswa angkatan lain.
