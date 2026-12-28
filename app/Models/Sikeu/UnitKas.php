@@ -11,6 +11,8 @@ class UnitKas extends Model
 
     public const KANAL_BANK_MANUAL = 'bank_manual';
 
+    public const KANAL_BANK_H2H = 'bank_h2h';
+
     protected $table = 'sikeu_unit_kas';
 
     protected $fillable = [

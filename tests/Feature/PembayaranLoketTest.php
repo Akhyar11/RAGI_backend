@@ -491,4 +491,52 @@ class PembayaranLoketTest extends TestCase
             ->assertStatus(422)
             ->assertJsonStructure(['status', 'message', 'errors' => ['bukti_transfer']]);
     }
+
+    public function test_public_validation_supports_batch_kode_and_reports_reversed_status(): void
+    {
+        $kasir = $this->makeUserWithPermission('sikeu.pembayaran.create', 'test_kasir_public_valid');
+        Passport::actingAs($kasir);
+
+        $tagihan1 = $this->makeTagihan(200000);
+        $tagihan2 = $this->makeTagihan(300000);
+
+        $payRes = $this->postJson('/api/v1/sikeu/pembayaran/kasir', [
+            'tagihan_ids' => [$tagihan1->id, $tagihan2->id],
+            'jumlah_bayar' => 500000,
+            'channel_bayar' => Pembayaran::CHANNEL_LOKET_TUNAI,
+            'unit_kas_id' => $this->unitKas->id,
+        ]);
+        $payRes->assertStatus(201);
+
+        $batchKode = (string) $payRes->json('data.kuitansi.kode_transaksi');
+        $row1Id = (int) $payRes->json('data.pembayarans.0.id');
+        $row1Kode = (string) $payRes->json('data.pembayarans.0.kode_transaksi');
+
+        // Kode batch (tanpa -1/-2) harus ditemukan dan menjumlahkan nominal seluruh baris batch
+        $this->getJson('/api/v1/sikeu/pembayaran/validasi/'.rawurlencode($batchKode))
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('data.is_valid', true)
+            ->assertJsonPath('data.jumlah_bayar', 500000);
+
+        // Batalkan baris pertama -> verifikasi publik tidak 404, melainkan is_valid = false
+        $this->deleteJson('/api/v1/sikeu/pembayaran/loket/'.$row1Id, [
+            'alasan' => 'Salah input alokasi pembayaran batch',
+        ])->assertOk();
+
+        $this->getJson('/api/v1/sikeu/pembayaran/validasi/'.rawurlencode($row1Kode))
+            ->assertOk()
+            ->assertJsonPath('data.is_valid', false)
+            ->assertJsonPath('data.status', Pembayaran::STATUS_REVERSED)
+            ->assertJsonPath('data.alasan_batal', 'Salah input alokasi pembayaran batch');
+
+        $this->getJson('/api/v1/sikeu/pembayaran/validasi/'.rawurlencode($batchKode))
+            ->assertOk()
+            ->assertJsonPath('data.is_valid', false)
+            ->assertJsonPath('data.status', 'partial_reversed');
+
+        // Kode acak yang memang tidak ada tetap 404
+        $this->getJson('/api/v1/sikeu/pembayaran/validasi/TRX-TIDAK-ADA-999')
+            ->assertStatus(404);
+    }
 }

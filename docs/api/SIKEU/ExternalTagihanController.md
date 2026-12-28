@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1/sikeu`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-08-05  
-> **Diperbarui**: 2026-12-26  
+> **Diperbarui**: 2026-12-28  
 
 ## Daftar Endpoint
 
@@ -12,6 +12,7 @@
 |---|---|---|---|
 | POST | `/api/v1/sikeu/tagihan/external` | Penerbitan Tagihan Eksternal (SPMB, SIAKAD, SIMPEG, SIPPM) | ✅ Bearer |
 | GET | `/api/v1/sikeu/pembayaran` | Riwayat transaksi pembayaran tagihan mahasiswa | ✅ Bearer |
+| GET | `/api/v1/sikeu/pembayaran/validasi/{kode_transaksi}` | Verifikasi publik bukti pembayaran via QR Code (mendukung kode batch `TRX-LOKET-...`) | ❌ Publik |
 
 ---
 
@@ -241,3 +242,61 @@
 | `auditor_status` | string\|null | Status konfirmasi auditor (`pending_auditor`, `approved`, `rejected`) |
 | `auditor_catatan` | string\|null | Catatan keputusan Auditor Keuangan |
 | `auditor_confirmed_at` | string\|null | Waktu konfirmasi Auditor Keuangan (`Y-m-d H:i:s`) |
+
+---
+
+## GET /api/v1/sikeu/pembayaran/validasi/{kode_transaksi}
+
+> Endpoint publik untuk verifikasi keaslian bukti pembayaran melalui QR Code atau tautan `/validasi-pembayaran/{kode_transaksi}`. Mencari `kode_transaksi` secara eksak terlebih dahulu; bila tidak ditemukan dan berformat kode batch loket (`TRX-LOKET-YYYYMMDD-XXXXX`), sistem menggabungkan seluruh baris alokasi batch (`TRX-LOKET-YYYYMMDD-XXXXX-{n}`). Transaksi berstatus `reversed` tetap mengembalikan `200` dengan `is_valid: false`, `alasan_batal`, dan `dibatalkan_pada`.
+
+### Response Sukses (`200 OK` — Valid)
+
+```json
+{
+    "status": "success",
+    "message": "Dokumen pembayaran sah dan terverifikasi di sistem keuangan kampus.",
+    "data": {
+        "kode_transaksi": "TRX-LOKET-20261228-AB12C",
+        "status": "success",
+        "is_valid": true,
+        "verified_at": "2026-12-28 17:30:00",
+        "waktu_bayar": "2026-12-28 17:00:00",
+        "jumlah_bayar": 500000,
+        "channel_bayar": "LOKET_TUNAI",
+        "channel_label": "Tunai di Loket Kasir Kampus",
+        "kasir": "Petugas Administrasi Keuangan (Loket Kasir Kampus)",
+        "catatan": "Setoran loket",
+        "alasan_batal": null,
+        "dibatalkan_pada": null,
+        "mahasiswa": {
+            "nama_mahasiswa": "Budi Santoso",
+            "nim": "2026001001",
+            "no_pendaftaran": null,
+            "is_calon_mahasiswa": false,
+            "program_studi": "Teknik Informatika",
+            "tahun_angkatan": 2026
+        },
+        "tagihan": {
+            "id": 10,
+            "nomor_tagihan": "INV-MHS-20261228-AB12",
+            "uraian": "SPP Semester 1",
+            "total_tagihan": 500000,
+            "total_bayar": 500000,
+            "sisa": 0,
+            "status": "lunas"
+        },
+        "security_hash": "sha256..."
+    }
+}
+```
+
+### Response Error
+
+**404 Not Found — Kode Transaksi Tidak Ditemukan**
+```json
+{
+    "status": "error",
+    "message": "Dokumen transaksi pembayaran tidak ditemukan atau tidak valid.",
+    "data": null
+}
+```

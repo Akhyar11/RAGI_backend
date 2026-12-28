@@ -217,15 +217,31 @@ class ExternalTagihanController extends Controller
      */
     public function validasiPembayaranPublik(string $kode_transaksi)
     {
-        $pembayaran = Pembayaran::where('kode_transaksi', $kode_transaksi)
-            ->with([
-                'tagihan.details.masterBiaya',
-                'tagihan.mahasiswa.programStudi',
-                'tagihan.tipeTagihanMahasiswa',
-                'tagihan.calonMahasiswa.programStudi',
-                'virtualAccount',
-            ])
+        $normalizedKode = trim(rawurldecode($kode_transaksi));
+        $relations = [
+            'tagihan.details.masterBiaya',
+            'tagihan.mahasiswa.programStudi',
+            'tagihan.tipeTagihanMahasiswa',
+            'tagihan.calonMahasiswa.programStudi',
+            'virtualAccount',
+        ];
+
+        $pembayaran = Pembayaran::where('kode_transaksi', $normalizedKode)
+            ->with($relations)
             ->first();
+
+        $batchRows = collect();
+        if (! $pembayaran && preg_match('/^TRX-LOKET-\d{8}-[A-Z0-9]+$/i', $normalizedKode)) {
+            $pattern = '/^'.preg_quote($normalizedKode, '/').'-\d+$/i';
+            $batchRows = Pembayaran::where('kode_transaksi', 'like', $normalizedKode.'-%')
+                ->with($relations)
+                ->orderBy('id')
+                ->get()
+                ->filter(fn (Pembayaran $row) => preg_match($pattern, (string) $row->kode_transaksi) === 1)
+                ->values();
+
+            $pembayaran = $batchRows->first();
+        }
 
         if (! $pembayaran) {
             return response()->json([
@@ -234,6 +250,10 @@ class ExternalTagihanController extends Controller
                 'data' => null,
             ], 404);
         }
+
+        $isBatch = $batchRows->isNotEmpty();
+        $rows = $isBatch ? $batchRows : collect([$pembayaran]);
+        $validStatuses = ['success', 'valid', 'lunas', 'verified'];
 
         $t = $pembayaran->tagihan;
         $mhs = $t?->mahasiswa;
@@ -244,20 +264,40 @@ class ExternalTagihanController extends Controller
         $prodi = $identitas['prodi'];
         $angkatan = $mhs?->tahun_angkatan ?? $mhs?->angkatan ?? $calon?->tahun_akademik ?? null;
 
-        $rincian = $t?->details?->map(function ($d) {
-            return $d->keterangan ?: ($d->masterBiaya->nama ?? 'Komponen Biaya');
-        })->filter()->implode(', ') ?: ($t?->catatan_approval ?? 'Tagihan Mahasiswa');
+        $nomorTagihan = $rows->map(fn (Pembayaran $row) => $row->tagihan?->nomor_tagihan)
+            ->filter()
+            ->unique()
+            ->implode(', ') ?: null;
 
-        $isValid = in_array(
-            strtolower((string) $pembayaran->status),
-            ['success', 'valid', 'lunas', 'verified'],
-            true,
-        );
+        $rincian = $rows->flatMap(function (Pembayaran $row) {
+            $tagihanRow = $row->tagihan;
+            $details = $tagihanRow?->details?->map(fn ($d) => $d->keterangan ?: ($d->masterBiaya->nama ?? 'Komponen Biaya'))->filter();
+            if ($details && $details->isNotEmpty()) {
+                return $details;
+            }
+
+            return collect([$tagihanRow?->catatan_approval])->filter();
+        })->unique()->implode(', ') ?: 'Tagihan Mahasiswa';
+
+        $jumlahBayarTotal = (float) $rows->sum('jumlah_bayar');
+        $totalTagihanSum = (float) $rows->pluck('tagihan')->filter()->unique('id')->sum('total_tagihan');
+        $totalBayarTagihanSum = (float) $rows->pluck('tagihan')->filter()->unique('id')->sum('total_bayar');
+        $totalSisaSum = (float) $rows->pluck('tagihan')->filter()->unique('id')->sum(function ($tagihanRow) {
+            return max(0, (float) $tagihanRow->total_tagihan + (float) $tagihanRow->total_denda - (float) $tagihanRow->total_potongan - (float) $tagihanRow->total_bayar);
+        });
+
+        $statuses = $rows->map(fn (Pembayaran $row) => strtolower((string) $row->status))->unique()->values();
+        $isValid = $statuses->every(fn (string $st) => in_array($st, $validStatuses, true));
+        $effectiveStatus = $statuses->count() === 1
+            ? $statuses->first()
+            : ($statuses->contains(Pembayaran::STATUS_REVERSED) ? 'partial_reversed' : (string) $pembayaran->status);
+
+        $cancelledRow = $rows->first(fn (Pembayaran $row) => strtolower((string) $row->status) === Pembayaran::STATUS_REVERSED);
         $channelUpper = strtoupper((string) $pembayaran->channel_bayar);
         $channelName = match ($pembayaran->channel_bayar) {
-            'LOKET_TUNAI' => 'Tunai di Loket Kasir Kampus',
-            'LOKET_TRANSFER' => 'Transfer Manual Rekening Resmi Kampus',
-            'TRANSFER_BANK', 'MIGRASI', 'LEGACY' => 'Transfer Bank (Migrasi / Manual)',
+            Pembayaran::CHANNEL_LOKET_TUNAI => 'Tunai di Loket Kasir Kampus',
+            Pembayaran::CHANNEL_LOKET_TRANSFER => 'Transfer Manual Rekening Resmi Kampus',
+            Pembayaran::CHANNEL_TRANSFER_BANK, 'MIGRASI', 'LEGACY' => 'Transfer Bank (Migrasi / Manual)',
             default => str_contains($channelUpper, 'MIDTRANS')
                 ? 'Pembayaran Online (Midtrans — ' . trim(str_replace('MIDTRANS_', '', $channelUpper)) . ')'
                 : (str_contains($channelUpper, 'H2H') || str_contains($channelUpper, 'BSN')
@@ -268,27 +308,31 @@ class ExternalTagihanController extends Controller
         };
 
         $kasirName = match ($pembayaran->channel_bayar) {
-            'LOKET_TUNAI', 'LOKET_TRANSFER' => 'Petugas Administrasi Keuangan (Loket Kasir Kampus)',
-            'TRANSFER_BANK', 'MIGRASI', 'LEGACY' => 'Data Migrasi / Transfer Bank',
+            Pembayaran::CHANNEL_LOKET_TUNAI, Pembayaran::CHANNEL_LOKET_TRANSFER => 'Petugas Administrasi Keuangan (Loket Kasir Kampus)',
+            Pembayaran::CHANNEL_TRANSFER_BANK, 'MIGRASI', 'LEGACY' => 'Data Migrasi / Transfer Bank',
             default => 'Sistem Payment Gateway (Xendit)',
         };
+
+        $displayKode = $isBatch ? $normalizedKode : $pembayaran->kode_transaksi;
 
         return response()->json([
             'status' => 'success',
             'message' => $isValid
                 ? 'Dokumen pembayaran sah dan terverifikasi di sistem keuangan kampus.'
-                : 'Catatan transaksi ditemukan namun berstatus: '.strtoupper($pembayaran->status),
+                : 'Catatan transaksi ditemukan namun berstatus: '.strtoupper((string) $effectiveStatus),
             'data' => [
-                'kode_transaksi' => $pembayaran->kode_transaksi,
-                'status' => $pembayaran->status,
+                'kode_transaksi' => $displayKode,
+                'status' => $effectiveStatus,
                 'is_valid' => $isValid,
                 'verified_at' => now()->format('Y-m-d H:i:s'),
                 'waktu_bayar' => $pembayaran->waktu_bayar ? (is_object($pembayaran->waktu_bayar) && method_exists($pembayaran->waktu_bayar, 'format') ? $pembayaran->waktu_bayar->format('Y-m-d H:i:s') : (string) $pembayaran->waktu_bayar) : null,
-                'jumlah_bayar' => (float) $pembayaran->jumlah_bayar,
+                'jumlah_bayar' => $jumlahBayarTotal,
                 'channel_bayar' => $pembayaran->channel_bayar,
                 'channel_label' => $channelName,
                 'kasir' => $kasirName,
                 'catatan' => $pembayaran->catatan,
+                'alasan_batal' => $cancelledRow?->alasan_batal,
+                'dibatalkan_pada' => $cancelledRow?->dibatalkan_pada?->format('Y-m-d H:i:s'),
                 'mahasiswa' => [
                     'nama_mahasiswa' => $nama,
                     'nim' => $nim,
@@ -299,14 +343,14 @@ class ExternalTagihanController extends Controller
                 ],
                 'tagihan' => [
                     'id' => $t?->id,
-                    'nomor_tagihan' => $t?->nomor_tagihan,
+                    'nomor_tagihan' => $nomorTagihan,
                     'uraian' => $rincian,
-                    'total_tagihan' => (float) ($t?->total_tagihan ?? 0),
-                    'total_bayar' => (float) ($t?->total_bayar ?? 0),
-                    'sisa' => $t ? max(0, (float) $t->total_tagihan + (float) $t->total_denda - (float) $t->total_potongan - (float) $t->total_bayar) : 0,
+                    'total_tagihan' => $totalTagihanSum,
+                    'total_bayar' => $totalBayarTagihanSum,
+                    'sisa' => $totalSisaSum,
                     'status' => $t?->status,
                 ],
-                'security_hash' => hash('sha256', $pembayaran->kode_transaksi.'|'.$pembayaran->jumlah_bayar.'|'.($pembayaran->waktu_bayar ?? '')),
+                'security_hash' => hash('sha256', $displayKode.'|'.$jumlahBayarTotal.'|'.($pembayaran->waktu_bayar ?? '')),
             ],
         ]);
     }

@@ -1187,7 +1187,8 @@ Route::middleware('auth:api')->prefix('sikeu')->group(function () {
 Route::get('sippm/pengumuman/{id}/html-draft', [App\Http\Controllers\Sippm\PengumumanSippmController::class, 'renderDraftHtml']);
 
 // Public Payment Receipt Verification Route (Accessible by scanning QR Code on physical receipt)
-Route::get('v1/sikeu/pembayaran/validasi/{kode_transaksi}', [App\Http\Controllers\Sikeu\ExternalTagihanController::class, 'validasiPembayaranPublik']);
+Route::get('v1/sikeu/pembayaran/validasi/{kode_transaksi}', [App\Http\Controllers\Sikeu\ExternalTagihanController::class, 'validasiPembayaranPublik'])
+    ->where('kode_transaksi', '.*');
 
 // Public Kartu Ujian Verification Route (Accessible by scanning QR Code on printed card)
 Route::middleware('throttle:30,1')->get('v1/siakad/kartu-ujian/validasi/{token}', [App\Http\Controllers\API\Siakad\KartuUjianController::class, 'validasi']);

@@ -24,6 +24,10 @@ class Pembayaran extends Model
 
     public const CHANNEL_TRANSFER_BANK = 'TRANSFER_BANK';
 
+    public const CHANNEL_VA_BSN = 'VA_BSN';
+
+    public const BANK_CODE_BSN = 'BSN';
+
     public const LOKET_CHANNELS = [
         self::CHANNEL_LOKET_TUNAI,
         self::CHANNEL_LOKET_TRANSFER,

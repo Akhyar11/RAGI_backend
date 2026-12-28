@@ -6,6 +6,7 @@ use App\Models\Sikeu\DetailTagihan;
 use App\Models\Sikeu\PaymentGatewayConfig;
 use App\Models\Sikeu\Pembayaran;
 use App\Models\Sikeu\TagihanMahasiswa;
+use App\Models\Sikeu\UnitKas;
 use App\Models\Spmb\PendaftaranCalonMhs;
 use App\Services\AuditLogService;
 use Illuminate\Support\Facades\DB;
@@ -518,23 +519,54 @@ class BsnH2hService
                 throw new \RuntimeException("Tagihan {$tagihan->nomor_tagihan} sudah lunas di RAG.");
             }
 
-            $unitKas = JurnalSikeuService::resolveUnitKasUntukChannel('VA_BSN', 'BSN');
+            $resolvedUnitKas = JurnalSikeuService::resolveUnitKasUntukChannel(
+                Pembayaran::CHANNEL_VA_BSN,
+                Pembayaran::BANK_CODE_BSN
+            );
+            $unitKas = $resolvedUnitKas
+                ? UnitKas::whereKey($resolvedUnitKas->id)->lockForUpdate()->first()
+                : UnitKas::where('status', true)
+                    ->where(function ($q) {
+                        $q->where('bank_name', Pembayaran::BANK_CODE_BSN)
+                            ->orWhere('kanal', UnitKas::KANAL_BANK_H2H);
+                    })
+                    ->lockForUpdate()
+                    ->first();
+
+            if (! $unitKas) {
+                throw new \RuntimeException('Unit kas penerima pembayaran H2H belum dikonfigurasi.');
+            }
 
             $pembayaran = Pembayaran::create([
                 'tagihan_id' => $tagihan->id,
-                'unit_kas_id' => $unitKas?->id,
+                'unit_kas_id' => $unitKas->id,
                 'kode_transaksi' => ! empty($row->id_transaksi) ? (string) $row->id_transaksi : self::fallbackKode($row),
                 'jumlah_bayar' => $alokasi,
                 'waktu_bayar' => $row->tanggal_transaksi,
-                'channel_bayar' => 'VA_BSN',
-                'bank_pengirim' => 'BSN',
-                'status' => 'success',
+                'channel_bayar' => Pembayaran::CHANNEL_VA_BSN,
+                'bank_pengirim' => Pembayaran::BANK_CODE_BSN,
+                'status' => Pembayaran::STATUS_SUCCESS,
                 'diverifikasi_oleh' => 1,
                 'catatan' => 'Pelunasan H2H BTN Syariah (billing '.$row->id.', jurnal bank '.($row->nomor_jurnal_pembukuan ?? '-').')',
             ]);
 
-            if ($unitKas) {
-                $unitKas->increment('saldo_saat_ini', $alokasi);
+            $oldUnitKasValues = $unitKas->getOriginal();
+            $unitKas->saldo_saat_ini = (float) $unitKas->saldo_saat_ini + $alokasi;
+            $unitKas->save();
+            $newUnitKasChanges = $unitKas->getChanges();
+
+            try {
+                AuditLogService::record(
+                    module: 'SIKEU',
+                    action: 'update',
+                    tableName: $unitKas->getTable(),
+                    recordId: (int) $unitKas->id,
+                    oldValues: $oldUnitKasValues,
+                    newValues: $newUnitKasChanges,
+                    request: request(),
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Gagal mencatat audit mutasi saldo UnitKas H2H: '.$e->getMessage());
             }
 
             $newTotalBayar = (float) $tagihan->total_bayar + $alokasi;
