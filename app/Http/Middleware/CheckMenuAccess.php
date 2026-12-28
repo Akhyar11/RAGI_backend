@@ -29,6 +29,8 @@ class CheckMenuAccess
         // Pendaftaran mandiri calon mahasiswa
         'GET /spmb/pendaftaran/me',
         'GET /spmb/pendaftaran/{id}',
+        // Unduh SK Tanda Lulus milik sendiri (kepemilikan dicek di controller)
+        'GET /spmb/pendaftaran/{id}/sk-lulus',
         'GET /spmb/pendaftaran/biodata',
         'GET /spmb/pembayaran',
         'POST /spmb/pembayaran/{id}/checkout',
