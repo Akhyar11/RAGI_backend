@@ -64,3 +64,6 @@ Schedule::call(function () {
 })->dailyAt('00:05')->name('simpeg-auto-bundle-presensi')->withoutOverlapping();
 
 Schedule::command('helpdesk:bersihkan-lampiran')->hourly()->withoutOverlapping();
+
+// Audit log hanya disimpan sesuai masa retensi (default 7 hari).
+Schedule::command('audit:bersihkan')->dailyAt('02:00')->withoutOverlapping();

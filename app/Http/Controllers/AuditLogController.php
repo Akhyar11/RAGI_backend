@@ -25,7 +25,8 @@ class AuditLogController extends Controller
                   ->orWhere('action', 'like', "%{$search}%")
                   ->orWhere('table_name', 'like', "%{$search}%")
                   ->orWhere('ip_address', 'like', "%{$search}%")
-                  ->orWhere('payload', 'like', "%{$search}%")
+                  ->orWhere('old_values', 'like', "%{$search}%")
+                  ->orWhere('new_values', 'like', "%{$search}%")
                   ->orWhereHas('user', function ($uq) use ($search) {
                       $uq->where('username', 'like', "%{$search}%")
                          ->orWhere('name', 'like', "%{$search}%")
@@ -51,7 +52,10 @@ class AuditLogController extends Controller
         }
 
         if ($request->filled('payload')) {
-            $query->where('payload', 'like', "%{$request->payload}%");
+            // Isi perubahan tersimpan di old_values/new_values; tidak ada kolom `payload`.
+            $payload = $request->input('payload');
+            $query->where(fn ($q) => $q->where('old_values', 'like', "%{$payload}%")
+                ->orWhere('new_values', 'like', "%{$payload}%"));
         }
 
         if ($request->filled('created_at')) {

@@ -111,6 +111,21 @@ class PendaftaranController extends Controller
         ]);
     }
 
+    /** Terapkan kode diskon susulan pada tagihan pendaftaran yang belum dibayar. */
+    public function terapkanKodeDiskon(
+        \App\Http\Requests\Spmb\TerapkanKodeDiskonRequest $request,
+        \App\Services\Spmb\SpmbKodeDiskonSusulanService $service,
+        int $id,
+    ): JsonResponse {
+        $result = $service->terapkan(PendaftaranCalonMhs::findOrFail($id), $request->validated('kode_diskon'), $request);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Kode diskon berhasil diterapkan pada tagihan.',
+            'data' => $result,
+        ]);
+    }
+
     /**
      * Admin mengubah data pendaftar.
      */

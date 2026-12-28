@@ -220,6 +220,7 @@ class SpmbKodeDiskonService
         ?string $kode,
         array $details,
         array $existingPotongan = [],
+        bool $allowIssuedBill = false,
     ): ?SpmbKodeDiskonPenggunaan {
         $existingUsage = SpmbKodeDiskonPenggunaan::where('pendaftaran_id', $pendaftaran->id)->first();
         $normalizedCode = Str::upper(trim((string) $kode));
@@ -236,7 +237,7 @@ class SpmbKodeDiskonService
             return null;
         }
 
-        if ($this->hasRegistrationBill($pendaftaran->id)) {
+        if (! $allowIssuedBill && $this->hasRegistrationBill($pendaftaran->id)) {
             $this->invalid('Tagihan pendaftaran sudah dibuat. Kode diskon harus dimasukkan sebelum tagihan diterbitkan.');
         }
 

@@ -52,6 +52,7 @@ Route::middleware('can:spmb.manage')->get('pendaftaran/export', [PendaftaranImpo
 Route::get('pendaftaran/me', [CalonMahasiswaController::class, 'myPendaftaran']);
 Route::post('pendaftaran/biodata', [CalonMahasiswaController::class, 'storeBiodata']);
 Route::post('pendaftaran/terbitkan-tagihan', [CalonMahasiswaController::class, 'issueRegistrationInvoice']);
+Route::post('pendaftaran/batalkan-tagihan', [CalonMahasiswaController::class, 'batalkanTagihan']);
 Route::post('pendaftaran/berkas', [CalonMahasiswaController::class, 'uploadBerkas']);
 Route::post('pendaftaran/finalize', [CalonMahasiswaController::class, 'finalize']);
 Route::post('pendaftaran/reissue-va', [CalonMahasiswaController::class, 'reissueVa']);
@@ -64,6 +65,7 @@ Route::middleware('can:spmb.manage')->get('pendaftaran/keputusan-massal/terakhir
 Route::middleware('can:spmb.manage')->get('pendaftaran/keputusan-massal/{id}', [\App\Http\Controllers\API\Spmb\KeputusanMassalController::class, 'show'])->whereNumber('id');
 Route::get('pendaftaran/{id}', [PendaftaranController::class, 'show']);
 Route::middleware('can:spmb.manage')->put('pendaftaran/{id}', [PendaftaranController::class, 'update'])->whereNumber('id');
+Route::middleware('can:spmb.manage')->post('pendaftaran/{id}/kode-diskon', [PendaftaranController::class, 'terapkanKodeDiskon'])->whereNumber('id');
 Route::get('pendaftaran/{id}/sk-lulus', [PendaftaranController::class, 'downloadSkLulus']);
 Route::middleware('can:spmb.manage')->post('pendaftaran/{id}/terbitkan-sk', [PendaftaranController::class, 'terbitkanSk']);
 Route::middleware('can:spmb.manage')->post('pendaftaran/{id}/status', [PendaftaranController::class, 'updateStatus']);
