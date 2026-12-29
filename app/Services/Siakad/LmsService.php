@@ -891,6 +891,7 @@ class LmsService
                     ->first();
 
                 if ($sesi) {
+                    $cleanText = static fn (?string $text): ?string => \App\Support\HtmlEntityDecoder::decodePlainText($text);
                     $rpsMingguan = [
                         'id' => $sesi->id,
                         'rps_id' => $rps->id,
@@ -898,22 +899,22 @@ class LmsService
                         'status_rps' => $rps->status,
                         'minggu_ke' => (int) $sesi->minggu_ke,
                         'jenis_pertemuan' => $sesi->jenis_pertemuan,
-                        'kemampuan_akhir' => $sesi->kemampuan_akhir,
-                        'bahan_kajian' => $sesi->bahan_kajian,
-                        'topik_materi' => $sesi->topik_materi,
-                        'sub_topik_materi' => $sesi->sub_topik_materi,
-                        'bentuk_metode' => $sesi->bentuk_metode,
-                        'estimasi_waktu' => $sesi->estimasi_waktu,
-                        'pengalaman_belajar' => $sesi->pengalaman_belajar,
-                        'penugasan_mahasiswa' => $sesi->penugasan_mahasiswa,
-                        'indikator_penilaian' => $sesi->indikator_penilaian,
+                        'kemampuan_akhir' => $cleanText($sesi->kemampuan_akhir),
+                        'bahan_kajian' => $cleanText($sesi->bahan_kajian),
+                        'topik_materi' => $cleanText($sesi->topik_materi),
+                        'sub_topik_materi' => $cleanText($sesi->sub_topik_materi),
+                        'bentuk_metode' => $cleanText($sesi->bentuk_metode),
+                        'estimasi_waktu' => $cleanText($sesi->estimasi_waktu),
+                        'pengalaman_belajar' => $cleanText($sesi->pengalaman_belajar),
+                        'penugasan_mahasiswa' => $cleanText($sesi->penugasan_mahasiswa),
+                        'indikator_penilaian' => $cleanText($sesi->indikator_penilaian),
                         'bobot_penilaian' => $sesi->bobot_penilaian !== null ? (float) $sesi->bobot_penilaian : null,
                         'sub_cpmk' => $sesi->subCpmk ? [
                             'id' => $sesi->subCpmk->id,
                             'kode' => $sesi->subCpmk->kode_sub_cpmk,
-                            'deskripsi' => $sesi->subCpmk->deskripsi,
+                            'deskripsi' => $cleanText($sesi->subCpmk->deskripsi),
                             'cpmk_kode' => $sesi->subCpmk->cpmk?->kode_cpmk ?? $sesi->subCpmk->cpmk?->kode ?? null,
-                            'cpmk_deskripsi' => $sesi->subCpmk->cpmk?->deskripsi ?? null,
+                            'cpmk_deskripsi' => $cleanText($sesi->subCpmk->cpmk?->deskripsi),
                         ] : null,
                     ];
                 }

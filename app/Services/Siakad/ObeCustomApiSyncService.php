@@ -1502,10 +1502,13 @@ class ObeCustomApiSyncService
             if (!array_key_exists($field, $week)) {
                 continue;
             }
-            $value = $this->cleanString($week[$field]);
+            $value = \App\Support\HtmlEntityDecoder::decodePlainText($this->cleanString($week[$field]));
             $required = in_array($field, ['kemampuan_akhir', 'bahan_kajian', 'estimasi_waktu'], true);
-            if ($value !== null || !$required) {
-                $attributes[$field] = $field === 'estimasi_waktu' ? mb_substr($value, 0, 255) : $value;
+            if ($value !== null && $value !== '' || !$required) {
+                $normalized = $value === '' ? null : $value;
+                $attributes[$field] = $field === 'estimasi_waktu' && $normalized !== null
+                    ? mb_substr($normalized, 0, 255)
+                    : $normalized;
             }
         }
         // Form sesi memakai kriteria_teknik sebagai cermin teknik_penilaian.

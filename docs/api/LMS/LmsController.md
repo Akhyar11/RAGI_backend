@@ -2261,7 +2261,7 @@ Menampilkan daftar sesi presensi yang sedang dibuka oleh dosen pada kelas-kelas 
 ## PUT `/api/v1/lms/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal`
 
 > Menyimpan data pertemuan **dan** jurnal dalam satu permintaan, sehingga dosen tidak mengisi dua kali.
-> `Content-Type: multipart/form-data` wajib karena bukti dikirim sebagai berkas.
+> `Content-Type: multipart/form-data` wajib karena bukti dikirim sebagai berkas. Karena PHP tidak mem-parsing body `multipart/form-data` pada request `PUT`, klien browser/Axios harus mengirim `POST` dengan field `_method=PUT`.
 > Penulisan diizinkan untuk **Dosen Pengampu kelas terkait** atau **Super Admin** (`siakad.kelas.manage` + `assertDosenPengampuKelas()` di service). Pengelola non-pengampu/dosen non-pengampu/mahasiswa bisa memantau lewat GET, tetapi ditolak `403` saat PUT. Gate `lms.manage-perkuliahan` sengaja tidak dipakai pada endpoint ini.
 
 ### Request Headers

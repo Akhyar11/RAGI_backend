@@ -418,4 +418,21 @@ class SiakadLmsJurnalTest extends TestCase
         Storage::disk('public')->assertMissing($oldPath);
         Storage::disk('public')->assertExists($newPath);
     }
+
+    public function test_upload_bukti_jpg_dengan_post_method_spoofing_put(): void
+    {
+        Passport::actingAs($this->userDosen);
+
+        $response = $this->post($this->jurnalUrl(), array_merge($this->validPayload(), [
+            '_method' => 'PUT',
+            'bukti_pembelajaran' => UploadedFile::fake()->image('bukti-kelas.jpg', 640, 480),
+        ]), ['Accept' => 'application/json'])
+            ->assertStatus(200)
+            ->assertJsonPath('status', 'success');
+
+        $path = $response->json('data.jurnal.bukti_pembelajaran_path');
+        $this->assertNotNull($path);
+        $this->assertMatchesRegularExpression('/\/[0-9a-f-]{36}\.jpg$/', $path);
+        Storage::disk('public')->assertExists($path);
+    }
 }
