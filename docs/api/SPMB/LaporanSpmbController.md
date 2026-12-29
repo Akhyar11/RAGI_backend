@@ -25,6 +25,8 @@ Statistik dan export data pendaftaran SPMB (read-only / data agregat). Sumber ta
 
 > Membutuhkan permission `spmb.laporan.read`.
 
+Catatan field: `waktu_daftar.hari` 1 = Senin s.d. 7 = Minggu (zona waktu aplikasi). "Sudah Membayar" mencakup status `lunas` dan `gratis`; "Lolos Administrasi" mencakup `lulus_administrasi` dan `mahasiswa_baru`.
+
 ### Query Parameters
 
 | Parameter | Type | Required | Default | Deskripsi |
@@ -66,7 +68,15 @@ Statistik dan export data pendaftaran SPMB (read-only / data agregat). Sumber ta
             { "label": "Lolos Administrasi", "value": 90 },
             { "label": "Lolos Seleksi", "value": 80 },
             { "label": "Daftar Ulang Lunas", "value": 70 }
-        ]
+        ],
+        "tren_harian": [ { "tanggal": "2026-11-25", "total": 8, "bayar": 1 } ],
+        "waktu_daftar": [ { "hari": 3, "jam": 10, "total": 4 } ],
+        "peminat_prodi": [ { "nama_prodi": "Teknik Informatika", "pilihan1": 40, "pilihan2": 12 } ],
+        "per_jalur": [ { "label": "Reguler", "total": 90 } ],
+        "per_pembayaran": [ { "label": "lunas", "total": 100 } ],
+        "per_jenis_kelamin": [ { "label": "P", "total": 64 } ],
+        "per_sumber_info": [ { "label": "REKOMENDASI", "total": 43 } ],
+        "per_asal_sekolah": [ { "label": null, "total": 3 } ]
     },
     "meta": { "current_page": 1, "per_page": 15, "total": 120, "last_page": 8, "from": 1, "to": 15 },
     "filters": { "search": null, "sort_by": "created_at", "sort_order": "desc" }

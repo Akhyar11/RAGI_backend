@@ -6,10 +6,16 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Models\Spmb\PendaftaranCalonMhs;
+use Illuminate\Support\Carbon;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LaporanSpmbController extends Controller
 {
+    private const STATUS_SUDAH_BAYAR = [
+        PendaftaranCalonMhs::STATUS_PEMBAYARAN_LUNAS,
+        PendaftaranCalonMhs::STATUS_PEMBAYARAN_GRATIS,
+    ];
+
     public function statistik(Request $request)
     {
         abort_unless($request->user()?->hasPermission('spmb.laporan.read'), 403);
@@ -35,8 +41,11 @@ class LaporanSpmbController extends Controller
 
         // 4. Data Funnel Pendaftar (Funneling conversion)
         $totalPendaftar = PendaftaranCalonMhs::count();
-        $totalBayar = PendaftaranCalonMhs::where('status_pembayaran', PendaftaranCalonMhs::STATUS_PEMBAYARAN_LUNAS)->count();
-        $totalVerifikasi = PendaftaranCalonMhs::where('status', PendaftaranCalonMhs::STATUS_LULUS_ADMINISTRASI)->count();
+        $totalBayar = PendaftaranCalonMhs::whereIn('status_pembayaran', self::STATUS_SUDAH_BAYAR)->count();
+        $totalVerifikasi = PendaftaranCalonMhs::whereIn('status', [
+            PendaftaranCalonMhs::STATUS_LULUS_ADMINISTRASI,
+            PendaftaranCalonMhs::STATUS_MAHASISWA_BARU,
+        ])->count();
         $totalLulus = DB::table('spmb_hasil_seleksi')->where('status', \App\Models\Spmb\HasilSeleksi::STATUS_LULUS)->count();
         $totalDaftarUlang = DB::table('spmb_hasil_seleksi')->where('status_daftar_ulang', 'lunas')->count();
 
@@ -54,9 +63,82 @@ class LaporanSpmbController extends Controller
                 'per_status' => $perStatus,
                 'lulus_per_prodi' => $perProdi,
                 'per_gelombang' => $perGelombang,
-                'funnel_data' => $funnelData
+                'funnel_data' => $funnelData,
+                ...$this->analitik(),
             ]
         ]);
+    }
+
+    /**
+     * Agregat tambahan untuk grafik. Pengelompokan waktu dilakukan di PHP
+     * agar tidak bergantung pada fungsi tanggal milik driver database.
+     */
+    private function analitik(): array
+    {
+        $harian = [];
+        $waktu = [];
+
+        foreach (PendaftaranCalonMhs::query()->select('created_at', 'status_pembayaran')->toBase()->cursor() as $row) {
+            if (! $row->created_at) {
+                continue;
+            }
+
+            $tanggal = Carbon::parse($row->created_at);
+            $key = $tanggal->toDateString();
+            $harian[$key] ??= ['tanggal' => $key, 'total' => 0, 'bayar' => 0];
+            $harian[$key]['total']++;
+            $harian[$key]['bayar'] += in_array($row->status_pembayaran, self::STATUS_SUDAH_BAYAR, true) ? 1 : 0;
+
+            $slot = $tanggal->dayOfWeekIso.'-'.$tanggal->hour;
+            $waktu[$slot] ??= ['hari' => $tanggal->dayOfWeekIso, 'jam' => $tanggal->hour, 'total' => 0];
+            $waktu[$slot]['total']++;
+        }
+        ksort($harian);
+
+        $pilihan = fn (string $kolom) => PendaftaranCalonMhs::query()
+            ->whereNotNull($kolom)
+            ->selectRaw("{$kolom} as id, count(*) as total")
+            ->groupBy($kolom)
+            ->pluck('total', 'id');
+
+        $pilihan1 = $pilihan('program_studi_id');
+        $pilihan2 = $pilihan('program_studi_pilihan2_id');
+        $peminat = DB::table('siakad_program_studi')
+            ->whereIn('id', $pilihan1->keys()->merge($pilihan2->keys())->unique())
+            ->pluck('nama', 'id')
+            ->map(fn ($nama, $id) => [
+                'nama_prodi' => $nama,
+                'pilihan1' => (int) ($pilihan1[$id] ?? 0),
+                'pilihan2' => (int) ($pilihan2[$id] ?? 0),
+            ])
+            ->sortByDesc(fn ($item) => [$item['pilihan1'], $item['pilihan2']])
+            ->values();
+
+        $sebaran = fn (string $kolom) => PendaftaranCalonMhs::query()
+            ->selectRaw("{$kolom} as label, count(*) as total")
+            ->groupBy($kolom)
+            ->orderByDesc('total')
+            ->get()
+            ->map(fn ($row) => ['label' => $row->label, 'total' => (int) $row->total]);
+
+        $perJalur = PendaftaranCalonMhs::query()
+            ->join('spmb_jalur_masuk', 'spmb_pendaftaran_calon_mhs.jalur_masuk_id', '=', 'spmb_jalur_masuk.id')
+            ->selectRaw('spmb_jalur_masuk.nama as label, count(*) as total')
+            ->groupBy('spmb_jalur_masuk.id', 'spmb_jalur_masuk.nama')
+            ->orderByDesc('total')
+            ->get()
+            ->map(fn ($row) => ['label' => $row->label, 'total' => (int) $row->total]);
+
+        return [
+            'tren_harian' => array_values($harian),
+            'waktu_daftar' => array_values($waktu),
+            'peminat_prodi' => $peminat,
+            'per_jalur' => $perJalur,
+            'per_pembayaran' => $sebaran('status_pembayaran'),
+            'per_jenis_kelamin' => $sebaran('jenis_kelamin'),
+            'per_sumber_info' => $sebaran('info_daftar'),
+            'per_asal_sekolah' => $sebaran('asal_sekolah'),
+        ];
     }
 
     public function exportCsv(Request $request)
