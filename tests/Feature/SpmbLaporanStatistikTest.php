@@ -25,7 +25,7 @@ class SpmbLaporanStatistikTest extends TestCase
 
         $data = app(LaporanSpmbController::class)->statistik($request)->getData(true)['data'];
 
-        foreach (['funnel_data', 'tren_harian', 'waktu_daftar', 'peminat_prodi', 'per_jalur', 'per_pembayaran', 'per_jenis_kelamin', 'per_sumber_info', 'per_asal_sekolah'] as $key) {
+        foreach (['funnel_data', 'per_kode_diskon', 'tren_harian', 'waktu_daftar', 'peminat_prodi', 'per_jalur', 'per_pembayaran', 'per_jenis_kelamin', 'per_sumber_info', 'per_asal_sekolah'] as $key) {
             $this->assertArrayHasKey($key, $data);
         }
     }

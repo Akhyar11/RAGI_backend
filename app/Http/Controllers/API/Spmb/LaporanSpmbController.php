@@ -130,6 +130,7 @@ class LaporanSpmbController extends Controller
             ->map(fn ($row) => ['label' => $row->label, 'total' => (int) $row->total]);
 
         return [
+            'per_kode_diskon' => $this->rekapKodeDiskon(),
             'tren_harian' => array_values($harian),
             'waktu_daftar' => array_values($waktu),
             'peminat_prodi' => $peminat,
@@ -139,6 +140,38 @@ class LaporanSpmbController extends Controller
             'per_sumber_info' => $sebaran('info_daftar'),
             'per_asal_sekolah' => $sebaran('asal_sekolah'),
         ];
+    }
+
+    /** Pemakaian tiap kode diskon; pendaftaran yang sudah dihapus tidak dihitung. */
+    private function rekapKodeDiskon()
+    {
+        $pemakaian = DB::table('spmb_kode_diskon_penggunaan as pakai')
+            ->join('spmb_pendaftaran_calon_mhs as daftar', 'daftar.id', '=', 'pakai.pendaftaran_id')
+            ->whereNull('daftar.deleted_at')
+            ->select('pakai.kode_diskon_id', 'pakai.nominal_diskon', 'daftar.status_pembayaran')
+            ->get()
+            ->groupBy('kode_diskon_id');
+
+        return DB::table('spmb_kode_diskon')
+            ->select('id', 'kode', 'nama', 'batas_penggunaan', 'is_active', 'deleted_at')
+            ->get()
+            // Kode terhapus tetap tampil bila pernah dipakai.
+            ->filter(fn ($kode) => ! $kode->deleted_at || $pemakaian->has($kode->id))
+            ->map(function ($kode) use ($pemakaian) {
+                $baris = $pemakaian->get($kode->id, collect());
+
+                return [
+                    'kode' => $kode->kode,
+                    'nama' => $kode->nama,
+                    'aktif' => $kode->is_active && ! $kode->deleted_at,
+                    'batas_penggunaan' => $kode->batas_penggunaan === null ? null : (int) $kode->batas_penggunaan,
+                    'dipakai' => $baris->count(),
+                    'sudah_bayar' => $baris->whereIn('status_pembayaran', self::STATUS_SUDAH_BAYAR)->count(),
+                    'total_potongan' => (float) $baris->sum('nominal_diskon'),
+                ];
+            })
+            ->sortByDesc('dipakai')
+            ->values();
     }
 
     public function exportCsv(Request $request)

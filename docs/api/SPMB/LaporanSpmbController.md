@@ -69,6 +69,7 @@ Catatan field: `waktu_daftar.hari` 1 = Senin s.d. 7 = Minggu (zona waktu aplikas
             { "label": "Lolos Seleksi", "value": 80 },
             { "label": "Daftar Ulang Lunas", "value": 70 }
         ],
+        "per_kode_diskon": [ { "kode": "SPMB50", "nama": "Diskon 50%", "aktif": true, "batas_penggunaan": 100, "dipakai": 12, "sudah_bayar": 7, "total_potongan": 1500000 } ],
         "tren_harian": [ { "tanggal": "2026-11-25", "total": 8, "bayar": 1 } ],
         "waktu_daftar": [ { "hari": 3, "jam": 10, "total": 4 } ],
         "peminat_prodi": [ { "nama_prodi": "Teknik Informatika", "pilihan1": 40, "pilihan2": 12 } ],
