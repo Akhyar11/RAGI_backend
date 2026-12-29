@@ -39,6 +39,7 @@ Controller untuk menangani seluruh aktivitas Learning Management System (LMS) da
 | GET | `/api/v1/lms/kelas/{kelasId}/rekap-absensi` | Rekap kehadiran (dosen: sekelas; mahasiswa: miliknya saja) | ✅ |
 | GET | `/api/v1/lms/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal` | Baca jurnal + `plotting` (mahasiswa ringkasan tanpa bukti; pengelola read-only) | ✅ `siakad.kelas.read` |
 | PUT | `/api/v1/lms/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal` | Simpan jurnal + bukti privat (Dosen Pengampu kelasnya atau Super Admin) | ✅ `siakad.kelas.manage` + resource check |
+| DELETE | `/api/v1/lms/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal` | Kosongkan isian jurnal & hapus berkas bukti privat tanpa menghapus jadwal pertemuan/presensi | ✅ `siakad.kelas.manage` + resource check |
 | POST | `/api/v1/lms/kelas/{kelasId}/import-materi` | Salin materi dari kelas sumber (pasangan `pertemuan_ke` sama) | ✅ kelola |
 | POST | `/api/v1/lms/pertemuan/{pertemuanId}/copy-materi` | Salin materi dari pertemuan sumber (kelas sama atau kelas lain yang diampu) | ✅ kelola |
 | GET | `/api/v1/lms/kelas/{kelasId}/rekap-matrix` | Matriks kehadiran + peta status per pertemuan | ✅ |
@@ -2350,6 +2351,73 @@ Menampilkan daftar sesi presensi yang sedang dibuka oleh dosen pada kelas-kelas 
 - Bukti pembelajaran disimpan via `FileStorageService` pada disk privat dengan path relatif `lms/bukti_pembelajaran/YYYY/MM/<uuid>.<ext>`; hanya Signed URL 15 menit (`/api/files/view?...&signature=...`) yang dikembalikan.
 - Bukti lama dihapus setelah transaksi database berhasil.
 - Perubahan dicatat di `core_audit_logs` (`module=LMS`, `action=update`, `table_name=siakad_pertemuan`) tanpa `token_absensi`.
+
+---
+
+## DELETE `/api/v1/lms/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal`
+
+> Mengosongkan isian jurnal pada pertemuan (`materi`, `catatan_pertemuan`, `jenis_kegiatan`, `ruangan_id`, `bukti_pembelajaran_path`, `bukti_pembelajaran_disk`) dan menghapus berkas bukti privat dari storage **tanpa** menghapus baris jadwal pertemuan, rekap absensi, materi unduhan, tugas, maupun kuis.
+> Hanya diizinkan untuk **Dosen Pengampu kelas terkait** atau **Super Admin**.
+
+### Request Headers
+
+| Header | Wajib | Keterangan |
+|---|---|---|
+| `Authorization` | ✅ | `Bearer <token>` |
+| `Accept` | ✅ | `application/json` |
+
+### Response Sukses (`200 OK`)
+
+```json
+{
+    "status": "success",
+    "message": "Jurnal pertemuan berhasil dihapus.",
+    "data": null
+}
+```
+
+### Response Error
+
+**400 Bad Request** — jurnal belum memiliki isian untuk dihapus:
+
+```json
+{
+    "status": "error",
+    "message": "Jurnal pertemuan belum memiliki isian yang dapat dihapus."
+}
+```
+
+**401 Unauthorized** — token tidak valid atau sesi telah berakhir:
+
+```json
+{
+    "status": "error",
+    "message": "Token tidak valid atau sesi telah berakhir."
+}
+```
+
+**403 Forbidden** — user bukan dosen pengampu kelas terkait / Super Admin:
+
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki hak akses untuk mengelola perkuliahan ini."
+}
+```
+
+**404 Not Found** — pertemuan tidak ada di kelas yang diminta:
+
+```json
+{
+    "status": "error",
+    "message": "Data pertemuan tidak ditemukan."
+}
+```
+
+### Catatan
+
+- Berkas bukti privat hanya dihapus dari storage **setelah** transaksi database berhasil.
+- Perubahan dicatat di `core_audit_logs` (`module=LMS`, `action=delete`, `table_name=siakad_pertemuan`) dengan `old_values` dan `new_values` tanpa `token_absensi`.
 
 ---
 

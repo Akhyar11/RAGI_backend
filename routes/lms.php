@@ -149,6 +149,7 @@ Route::middleware(['can:siakad.kelas.manage'])->group(function () {
 // Ini pengecualian yang disengaja dari Gate `lms.manage-perkuliahan`.
 Route::middleware(['can:siakad.kelas.manage'])->group(function () {
     Route::put('/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal', [LmsController::class, 'updateJurnal']);
+    Route::delete('/kelas/{kelasId}/pertemuan/{pertemuanId}/jurnal', [LmsController::class, 'destroyJurnal']);
     Route::post('/pertemuan/{pertemuanId}/token', [LmsController::class, 'generateToken']);
     Route::post('/pertemuan/{pertemuanId}/buka-sesi', [LmsController::class, 'bukaSesiPresensi']);
     Route::post('/pertemuan/{pertemuanId}/token/rotate', [LmsController::class, 'rotateToken'])->middleware('throttle:lms-token-rotate');

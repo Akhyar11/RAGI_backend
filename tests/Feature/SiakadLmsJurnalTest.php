@@ -435,4 +435,49 @@ class SiakadLmsJurnalTest extends TestCase
         $this->assertMatchesRegularExpression('/\/[0-9a-f-]{36}\.jpg$/', $path);
         Storage::disk('public')->assertExists($path);
     }
+
+    public function test_dosen_pengampu_dapat_menghapus_jurnal_dan_berkas_bukti_tanpa_menghapus_pertemuan(): void
+    {
+        Passport::actingAs($this->userDosen);
+
+        $saved = $this->post($this->jurnalUrl(), array_merge($this->validPayload(), [
+            '_method' => 'PUT',
+            'bukti_pembelajaran' => UploadedFile::fake()->image('bukti-hapus.jpg', 640, 480),
+        ]), ['Accept' => 'application/json'])->assertStatus(200);
+        $path = $saved->json('data.jurnal.bukti_pembelajaran_path');
+        Storage::disk('public')->assertExists($path);
+
+        // Mahasiswa, admin non-pengampu, dan dosen lain ditolak 403
+        Passport::actingAs($this->userMhs);
+        $this->deleteJson($this->jurnalUrl())->assertStatus(403);
+        Passport::actingAs($this->userAdmin);
+        $this->deleteJson($this->jurnalUrl())->assertStatus(403);
+        Passport::actingAs($this->userDosenLain);
+        $this->deleteJson($this->jurnalUrl())->assertStatus(403);
+
+        // Dosen pengampu menghapus jurnal
+        Passport::actingAs($this->userDosen);
+        $this->deleteJson($this->jurnalUrl())
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('data', null);
+
+        Storage::disk('public')->assertMissing($path);
+        $this->assertDatabaseHas('siakad_pertemuan', [
+            'id' => $this->pertemuan->id,
+            'materi' => null,
+            'catatan_pertemuan' => null,
+            'jenis_kegiatan' => null,
+            'ruangan_id' => null,
+            'bukti_pembelajaran_path' => null,
+            'bukti_pembelajaran_disk' => null,
+        ]);
+        // Rekap absensi tetap utuh
+        $this->assertDatabaseHas('siakad_absensi_mahasiswa', [
+            'pertemuan_id' => $this->pertemuan->id,
+        ]);
+
+        // Menghapus ulang jurnal yang sudah kosong ditolak 400
+        $this->deleteJson($this->jurnalUrl())->assertStatus(400);
+    }
 }

@@ -1131,6 +1131,62 @@ class LmsService
     }
 
     /**
+     * Kosongkan isian jurnal pada pertemuan (materi, catatan, jenis kegiatan,
+     * ruangan, dan berkas bukti privat) tanpa menghapus jadwal pertemuan,
+     * presensi, materi unduhan, tugas, maupun kuis.
+     *
+     * @return array{old_values: array, new_values: array}
+     */
+    public function destroyJurnalPertemuan(int $kelasId, int $pertemuanId, ?int $userId = null): array
+    {
+        $pertemuan = $this->findPertemuanInKelas($kelasId, $pertemuanId);
+        $actorUserId = (int) ($userId ?? auth()->id());
+        $this->assertDosenPengampuKelas($kelasId, $actorUserId);
+
+        $hasContent = ! empty(trim((string) $pertemuan->materi))
+            || ! empty(trim((string) $pertemuan->catatan_pertemuan))
+            || ! empty($pertemuan->jenis_kegiatan)
+            || $pertemuan->ruangan_id !== null
+            || ! empty($pertemuan->bukti_pembelajaran_path);
+
+        if (! $hasContent) {
+            throw new \DomainException('Jurnal pertemuan belum memiliki isian yang dapat dihapus.');
+        }
+
+        $oldValues = $this->sanitizeJournalAudit($pertemuan->getOriginal());
+        $oldPath = $pertemuan->bukti_pembelajaran_path;
+        $oldDisk = $pertemuan->bukti_pembelajaran_disk;
+
+        $resetAttributes = [
+            'materi' => null,
+            'catatan_pertemuan' => null,
+            'jenis_kegiatan' => null,
+            'ruangan_id' => null,
+            'bukti_pembelajaran_path' => null,
+            'bukti_pembelajaran_disk' => null,
+        ];
+
+        $pertemuan = DB::transaction(function () use ($pertemuan, $resetAttributes): Pertemuan {
+            $pertemuan->update($resetAttributes);
+
+            return $pertemuan;
+        });
+
+        $newValues = $this->sanitizeJournalAudit($pertemuan->getChanges());
+        $this->syncSiblingPertemuan($pertemuan, array_keys($resetAttributes));
+
+        // Bersihkan berkas bukti privat hanya setelah transaksi DB berhasil.
+        if ($oldPath) {
+            $this->files->delete($oldPath, $oldDisk, true);
+        }
+
+        return [
+            'old_values' => $oldValues,
+            'new_values' => $newValues,
+        ];
+    }
+
+    /**
      * Pertemuan harus benar-benar milik kelas pada URL (nested resource).
      */
     protected function findPertemuanInKelas(int $kelasId, int $pertemuanId): Pertemuan

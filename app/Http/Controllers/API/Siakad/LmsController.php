@@ -277,6 +277,47 @@ class LmsController extends Controller
     }
 
     /**
+     * Kosongkan isian jurnal pada pertemuan tanpa menghapus jadwal pertemuan
+     * atau data akademik turunannya. Khusus Dosen Pengampu kelasnya atau Super Admin.
+     */
+    public function destroyJurnal(Request $request, int $kelasId, int $pertemuanId): JsonResponse
+    {
+        Gate::authorize('siakad.kelas.manage');
+
+        try {
+            $result = $this->lmsService->destroyJurnalPertemuan(
+                $kelasId,
+                $pertemuanId,
+                (int) $request->user()->id
+            );
+        } catch (\DomainException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 400);
+        }
+
+        try {
+            AuditLogService::record(
+                module: 'LMS',
+                action: 'delete',
+                tableName: 'siakad_pertemuan',
+                recordId: $pertemuanId,
+                oldValues: $result['old_values'],
+                newValues: $result['new_values']
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mencatat audit log hapus jurnal pertemuan: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status'  => 'success',
+            'message' => 'Jurnal pertemuan berhasil dihapus.',
+            'data'    => null,
+        ]);
+    }
+
+    /**
      * Hapus pertemuan. Diblokir 422 bila sudah punya data turunan.
      */
     public function destroyPertemuan(Request $request, int $pertemuanId): JsonResponse
