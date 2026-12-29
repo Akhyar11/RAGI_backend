@@ -539,6 +539,103 @@ class PembayaranMahasiswaTarifController extends Controller
     }
 
     /**
+     * POST /api/v1/sikeu/pembayaran-mahasiswa/tarif/batch-delete
+     * Menghapus banyak tarif komponen biaya sekaligus dengan guard pemakaian tagihan.
+     */
+    public function batchDestroy(Request $request)
+    {
+        $user = $request->user();
+        if (! $user || (! $user->isSuperAdmin() && ! $user->isAdmin() && ! $user->hasPermission('sikeu.master.manage'))) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki izin menghapus tarif komponen biaya.',
+            ], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'integer|distinct|exists:sikeu_setting_tarif,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Validasi penghapusan tarif gagal.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $items = SettingTarif::whereIn('id', $request->input('ids'))->get();
+        $usedCount = 0;
+
+        foreach ($items as $item) {
+            $isUsed = DetailTagihan::where('master_biaya_id', $item->master_biaya_id)
+                ->whereHas('tagihan', function ($q) use ($item) {
+                    $q->where(function ($qq) use ($item) {
+                        $qq->whereHas('mahasiswa', function ($m) use ($item) {
+                            $m->where('angkatan', $item->tahun_angkatan);
+                            if ($item->program_studi_id) {
+                                $m->where('program_studi_id', $item->program_studi_id);
+                            }
+                        })->orWhereHas('calonMahasiswa', function ($calon) use ($item) {
+                            $calon->where('angkatan', $item->tahun_angkatan);
+                        });
+                    });
+                })
+                ->exists();
+
+            if ($isUsed) {
+                $usedCount++;
+            }
+        }
+
+        if ($usedCount > 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Terdapat {$usedCount} tarif yang sudah pernah diterbitkan pada tagihan mahasiswa sehingga tidak dapat dihapus. Nonaktifkan tarif tersebut sebagai alternatif.",
+            ], 400);
+        }
+
+        $oldValues = $items
+            ->mapWithKeys(fn ($item) => [$item->id => $item->getOriginal()])
+            ->all();
+        $deletedCount = $items->count();
+        try {
+            DB::transaction(function () use ($items) {
+                foreach ($items as $item) {
+                    $item->delete();
+                }
+            });
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Gagal menghapus tarif terpilih: ' . $e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal menghapus tarif terpilih.',
+            ], 500);
+        }
+
+        try {
+            AuditLogService::record(
+                module: 'SIKEU',
+                action: 'delete',
+                tableName: 'sikeu_setting_tarif',
+                recordId: null,
+                oldValues: $oldValues,
+                request: $request,
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log batch delete tarif: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => $deletedCount . ' tarif komponen biaya berhasil dihapus.',
+            'data' => null,
+        ]);
+    }
+
+    /**
      * GET /api/v1/sikeu/pembayaran-mahasiswa/tarif-mahasiswa
      * Mengambil komponen-komponen tarif dinamis yang berlaku untuk mahasiswa tertentu.
      * Mengadopsi hierarki: spesifik prodi jika ada, fallback ke Semua Program Studi (Global).

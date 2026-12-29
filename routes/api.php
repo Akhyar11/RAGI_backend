@@ -813,6 +813,7 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
     Route::post('master/unit-kas', [App\Http\Controllers\Sikeu\UnitKasController::class, 'store']);
     Route::put('master/unit-kas/{id}', [App\Http\Controllers\Sikeu\UnitKasController::class, 'update']);
     Route::delete('master/unit-kas/{id}', [App\Http\Controllers\Sikeu\UnitKasController::class, 'destroy']);
+    Route::post('master/unit-kas/batch-delete', [App\Http\Controllers\Sikeu\UnitKasController::class, 'batchDestroy']);
 
     // Pengajuan Kas
     Route::get('pengajuan-kas', [App\Http\Controllers\Sikeu\PengajuanKasController::class, 'index']);
@@ -858,11 +859,13 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
     Route::put('umk/{id}', [App\Http\Controllers\Sikeu\UmkController::class, 'update'])->whereNumber('id');
     Route::post('umk/{id}/status', [App\Http\Controllers\Sikeu\UmkController::class, 'updateStatus'])->whereNumber('id');
     Route::delete('umk/{id}', [App\Http\Controllers\Sikeu\UmkController::class, 'destroy'])->whereNumber('id');
+    Route::post('umk/batch-delete', [App\Http\Controllers\Sikeu\UmkController::class, 'batchDestroy']);
 
     // Tutup Kas per Unit — parity legacy tutup_bukus per divisi
     Route::get('tutup-kas', [App\Http\Controllers\Sikeu\TutupKasController::class, 'index']);
     Route::post('tutup-kas', [App\Http\Controllers\Sikeu\TutupKasController::class, 'store']);
     Route::delete('tutup-kas/{id}', [App\Http\Controllers\Sikeu\TutupKasController::class, 'destroy'])->whereNumber('id');
+    Route::post('tutup-kas/batch-delete', [App\Http\Controllers\Sikeu\TutupKasController::class, 'batchDestroy']);
 
     // Laporan Bendahara (parity legacy menuLaporan, basis kas)
     Route::get('laporan-bendahara/saldo-harian', [App\Http\Controllers\Sikeu\LaporanBendaharaController::class, 'saldoHarian']);
@@ -907,6 +910,7 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
     Route::post('master/tarif-ukt', [App\Http\Controllers\Sikeu\SikeuExtendedMasterController::class, 'storeTarifUkt']);
     Route::put('master/tarif-ukt/{id}', [App\Http\Controllers\Sikeu\SikeuExtendedMasterController::class, 'updateTarifUkt']);
     Route::delete('master/tarif-ukt/{id}', [App\Http\Controllers\Sikeu\SikeuExtendedMasterController::class, 'destroyTarifUkt']);
+    Route::post('master/tarif-ukt/batch-delete', [App\Http\Controllers\Sikeu\SikeuExtendedMasterController::class, 'batchDestroyTarifUkt']);
 
     // Master Program Beasiswa
     Route::get('master/beasiswa', [App\Http\Controllers\Sikeu\SikeuExtendedMasterController::class, 'indexBeasiswa']);
@@ -925,6 +929,7 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
     Route::post('master/potongan-mahasiswa', [App\Http\Controllers\Sikeu\SikeuExtendedMasterController::class, 'storePotonganMahasiswa']);
     Route::put('master/potongan-mahasiswa/{id}', [App\Http\Controllers\Sikeu\SikeuExtendedMasterController::class, 'updatePotonganMahasiswa']);
     Route::delete('master/potongan-mahasiswa/{id}', [App\Http\Controllers\Sikeu\SikeuExtendedMasterController::class, 'destroyPotonganMahasiswa']);
+    Route::post('master/potongan-mahasiswa/batch-delete', [App\Http\Controllers\Sikeu\SikeuExtendedMasterController::class, 'batchDestroyPotonganMahasiswa']);
 
     // Master Jalur Kelas & Tipe Mahasiswa (Referensi SPMB)
     Route::get('master/referensi/{tipe}', [App\Http\Controllers\API\Spmb\MasterSpmbController::class, 'getReferensi']);
@@ -935,12 +940,14 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
     Route::post('master/master-biaya', [App\Http\Controllers\Sikeu\SikeuMasterController::class, 'storeMasterBiaya']);
     Route::put('master/master-biaya/{id}', [App\Http\Controllers\Sikeu\SikeuMasterController::class, 'updateMasterBiaya']);
     Route::delete('master/master-biaya/{id}', [App\Http\Controllers\Sikeu\SikeuMasterController::class, 'destroyMasterBiaya']);
+    Route::post('master/master-biaya/batch-delete', [App\Http\Controllers\Sikeu\SikeuMasterController::class, 'batchDestroyMasterBiaya']);
 
     // Alias master/jenis-biaya for frontend compatibility
     Route::get('master/jenis-biaya', [App\Http\Controllers\Sikeu\SikeuMasterController::class, 'indexMasterBiaya']);
     Route::post('master/jenis-biaya', [App\Http\Controllers\Sikeu\SikeuMasterController::class, 'storeMasterBiaya']);
     Route::put('master/jenis-biaya/{id}', [App\Http\Controllers\Sikeu\SikeuMasterController::class, 'updateMasterBiaya']);
     Route::delete('master/jenis-biaya/{id}', [App\Http\Controllers\Sikeu\SikeuMasterController::class, 'destroyMasterBiaya']);
+    Route::post('master/jenis-biaya/batch-delete', [App\Http\Controllers\Sikeu\SikeuMasterController::class, 'batchDestroyMasterBiaya']);
 
 
 
@@ -981,6 +988,7 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
     Route::get('dispensasi/{id}', [App\Http\Controllers\Sikeu\DispensasiTagihanController::class, 'show']);
     Route::get('dispensasi/{id}/cetak-bukti', [App\Http\Controllers\Sikeu\DispensasiTagihanController::class, 'cetakBukti']);
     Route::delete('dispensasi/{id}', [App\Http\Controllers\Sikeu\DispensasiTagihanController::class, 'destroy']);
+    Route::post('dispensasi/batch-delete', [App\Http\Controllers\Sikeu\DispensasiTagihanController::class, 'batchDestroy']);
 
     // Riwayat Pembayaran Mahasiswa
     Route::get('pembayaran', [App\Http\Controllers\Sikeu\ExternalTagihanController::class, 'indexPembayaran']);
@@ -1015,6 +1023,7 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
     Route::get('akuntansi/jurnal/{id}', [App\Http\Controllers\Sikeu\AkuntansiController::class, 'showJurnal']);
     Route::put('akuntansi/jurnal/{id}', [App\Http\Controllers\Sikeu\AkuntansiController::class, 'updateJurnal']);
     Route::delete('akuntansi/jurnal/{id}', [App\Http\Controllers\Sikeu\AkuntansiController::class, 'destroyJurnal']);
+    Route::post('akuntansi/jurnal/batch-delete', [App\Http\Controllers\Sikeu\AkuntansiController::class, 'batchDestroyJurnal']);
     Route::get('akuntansi/buku-besar', [App\Http\Controllers\Sikeu\AkuntansiController::class, 'bukuBesar']);
     Route::get('akuntansi/laporan', [App\Http\Controllers\Sikeu\AkuntansiController::class, 'laporanKeuangan']);
 
@@ -1045,6 +1054,7 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
     Route::get('master/setting-tarif/{id}', [App\Http\Controllers\Sikeu\SettingTarifController::class, 'show']);
     Route::put('master/setting-tarif/{id}', [App\Http\Controllers\Sikeu\SettingTarifController::class, 'update']);
     Route::delete('master/setting-tarif/{id}', [App\Http\Controllers\Sikeu\SettingTarifController::class, 'destroy']);
+    Route::post('master/setting-tarif/batch-delete', [App\Http\Controllers\Sikeu\SettingTarifController::class, 'batchDestroy']);
     Route::get('master/program-studi', [App\Http\Controllers\Sikeu\SettingTarifController::class, 'getProgramStudiList']);
 
     // Pembayaran Mahasiswa - Pengaturan Tarif Komponen Biaya (Zero Hardcode, Katalog Biaya, Multi-Tarif Prodi & Angkatan)
@@ -1054,6 +1064,7 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
         Route::get('tarif/{id}', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'show']);
         Route::put('tarif/{id}', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'update']);
         Route::delete('tarif/{id}', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'destroy']);
+        Route::post('tarif/batch-delete', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'batchDestroy']);
         Route::get('katalog-biaya', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'katalogBiaya']);
         Route::get('prodi-list', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'prodiList']);
         Route::get('summary', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'summary']);
@@ -1068,6 +1079,7 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
         Route::post('potongan', [App\Http\Controllers\Sikeu\PembayaranMahasiswaPotonganController::class, 'store']);
         Route::get('potongan/{id}', [App\Http\Controllers\Sikeu\PembayaranMahasiswaPotonganController::class, 'show']);
         Route::delete('potongan/{id}', [App\Http\Controllers\Sikeu\PembayaranMahasiswaPotonganController::class, 'destroy']);
+        Route::post('potongan/batch-delete', [App\Http\Controllers\Sikeu\PembayaranMahasiswaPotonganController::class, 'batchDestroy']);
         Route::post('alihkan-pembayaran', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'alihkanPembayaran']);
     });
 
@@ -1080,6 +1092,7 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
     Route::post('pembayaran/kasir', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'processPayment']);
     Route::post('pembayaran/direct-cashier', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'directCashierPayment']);
     Route::delete('pembayaran/loket/{id}', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'deleteLoketPayment'])->whereNumber('id');
+    Route::post('pembayaran/loket/batch-delete', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'batchDeleteLoketPayment']);
     Route::post('pembayaran/loket/{id}/ajukan-hapus-auditor', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'requestAuditorVoidLoket'])->whereNumber('id');
     Route::post('pembayaran/loket/{id}/keputusan-auditor', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'decideAuditorVoidLoket'])->whereNumber('id');
     Route::post('pembayaran/loket/{id}/bukti-transfer', [App\Http\Controllers\Sikeu\PembayaranKasirController::class, 'uploadBuktiLoket'])->whereNumber('id');

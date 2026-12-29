@@ -114,6 +114,74 @@ class SikeuExtendedMasterController extends Controller
         return response()->json(['status' => 'success', 'message' => 'Tarif UKT berhasil dihapus']);
     }
 
+    /**
+     * POST /api/v1/sikeu/master/tarif-ukt/batch-delete
+     * Menghapus banyak master tarif UKT sekaligus.
+     */
+    public function batchDestroyTarifUkt(Request $request)
+    {
+        $user = $request->user();
+        if (! $user || (! $user->isSuperAdmin() && ! $user->isAdmin() && ! $user->hasPermission('sikeu.master.manage'))) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki izin menghapus tarif UKT.',
+            ], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'integer|distinct|exists:sikeu_tarif_ukt,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Validasi penghapusan tarif UKT gagal.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $items = TarifUkt::whereIn('id', $request->input('ids'))->get();
+        $oldValues = $items
+            ->mapWithKeys(fn ($item) => [$item->id => $item->getOriginal()])
+            ->all();
+        $deletedCount = $items->count();
+
+        try {
+            DB::transaction(function () use ($items) {
+                foreach ($items as $item) {
+                    $item->delete();
+                }
+            });
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Gagal menghapus data master terpilih: ' . $e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal menghapus data master terpilih.',
+            ], 500);
+        }
+
+        try {
+            \App\Services\AuditLogService::record(
+                module: 'SIKEU',
+                action: 'delete',
+                tableName: 'sikeu_tarif_ukt',
+                recordId: null,
+                oldValues: $oldValues,
+                request: $request,
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log batch delete tarif UKT: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => $deletedCount . ' tarif UKT berhasil dihapus.',
+            'data' => null,
+        ]);
+    }
+
     // ========================================================
     // 3. BEASISWA
     // ========================================================
@@ -634,6 +702,83 @@ class SikeuExtendedMasterController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Setting potongan khusus mahasiswa berhasil dihapus',
+        ]);
+    }
+
+    /**
+     * POST /api/v1/sikeu/master/potongan-mahasiswa/batch-delete
+     * Menghapus banyak setting potongan khusus mahasiswa sekaligus.
+     */
+    public function batchDestroyPotonganMahasiswa(Request $request)
+    {
+        $user = $request->user();
+        if (! $user || (! $user->isSuperAdmin() && ! $user->isAdmin() && ! $user->hasPermission('sikeu.master.manage'))) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki izin menghapus potongan khusus mahasiswa.',
+            ], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'integer|distinct|exists:sikeu_potongan_mahasiswa,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Validasi penghapusan potongan khusus gagal.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $items = PotonganMahasiswa::with('potonganTagihan')->whereIn('id', $request->input('ids'))->get();
+
+        $linkedCount = $items->filter(fn ($item) => $item->potonganTagihan->isNotEmpty())->count();
+        if ($linkedCount > 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Terdapat {$linkedCount} potongan mahasiswa yang sudah terikat ke tagihan. Batalkan melalui menu Potongan Mahasiswa agar saldo tagihan dan jurnal ikut disesuaikan.",
+            ], 400);
+        }
+
+        $oldValues = $items
+            ->mapWithKeys(fn ($item) => [$item->id => $item->getOriginal()])
+            ->all();
+        $deletedCount = $items->count();
+
+        try {
+            DB::transaction(function () use ($items) {
+                foreach ($items as $item) {
+                    $item->delete();
+                }
+            });
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Gagal menghapus data master terpilih: ' . $e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal menghapus data master terpilih.',
+            ], 500);
+        }
+
+        try {
+            \App\Services\AuditLogService::record(
+                module: 'SIKEU',
+                action: 'delete',
+                tableName: 'sikeu_potongan_mahasiswa',
+                recordId: null,
+                oldValues: $oldValues,
+                request: $request,
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log batch delete potongan khusus: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => $deletedCount . ' setting potongan khusus mahasiswa berhasil dihapus.',
+            'data' => null,
         ]);
     }
 

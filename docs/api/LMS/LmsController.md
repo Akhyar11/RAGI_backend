@@ -404,7 +404,8 @@ Memperbarui data pertemuan. Wajib permission `siakad.kelas.manage`; perubahan te
 ### [DELETE] `/api/v1/lms/pertemuan/{pertemuanId}`
 
 Menghapus pertemuan beserta data turunannya (materi, tugas, quiz, izin). Wajib permission
-`siakad.kelas.manage`; penghapusan tercatat pada `audit_logs`.
+`siakad.kelas.manage`; pencatatan ke `core_audit_logs` (`module=LMS`, `action=delete`) dilakukan
+**setelah** penghapusan berhasil agar penolakan `422` tidak menimbulkan jejak audit palsu.
 
 #### Path Parameters
 

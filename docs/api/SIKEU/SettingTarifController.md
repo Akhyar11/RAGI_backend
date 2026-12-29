@@ -14,6 +14,7 @@
 | POST | `/api/v1/sikeu/master/setting-tarif` | Buat setting tarif baru | ✅ operator_sikeu, kabag_keuangan |
 | PUT | `/api/v1/sikeu/master/setting-tarif/{id}` | Update setting tarif | ✅ operator_sikeu, kabag_keuangan |
 | DELETE | `/api/v1/sikeu/master/setting-tarif/{id}` | Hapus setting tarif | ✅ kabag_keuangan |
+| POST | `/api/v1/sikeu/master/setting-tarif/batch-delete` | Hapus banyak setting tarif sekaligus (maks. 100 ID, atomik) | ✅ `sikeu.master.manage` |
 
 ---
 
@@ -207,3 +208,77 @@
 
 - **`GET /api/v1/sikeu/master/setting-tarif` (`index`)**: Mendukung query parameter `program_khusus_id` (dan `include_global=true` untuk menyertakan tarif dengan `program_khusus_id = null`).
 - **`POST` & `PUT /api/v1/sikeu/master/setting-tarif`**: Mendukung field `program_khusus_id` (`nullable|integer|exists:siakad_program_khusus,id`) dan ikut diperhitungkan dalam validasi keunikan kombinasi tarif. Mengembalikan `422 Unprocessable Entity` jika `program_khusus_id` tidak valid.
+
+---
+
+## POST `/api/v1/sikeu/master/setting-tarif/batch-delete`
+
+> Menghapus banyak setting tarif sekaligus (maks. 100 ID). Memerlukan izin `sikeu.master.manage` (atau Admin/Super Admin).
+
+### Request Body
+
+```json
+{
+    "ids": [1, 2]
+}
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "2 setting tarif berhasil dihapus.",
+    "data": null
+}
+```
+
+### Response Error
+
+**400 Bad Request**
+```json
+{
+    "status": "error",
+    "message": "Terdapat 1 setting tarif yang sudah pernah digunakan pada tagihan mahasiswa sehingga tidak dapat dihapus."
+}
+```
+
+**401 Unauthorized**
+```json
+{
+    "status": "error",
+    "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki izin menghapus setting tarif."
+}
+```
+
+**422 Unprocessable Entity**
+```json
+{
+    "status": "error",
+    "message": "Validasi penghapusan setting tarif gagal.",
+    "errors": {
+        "ids": ["The ids field is required."]
+    }
+}
+```
+
+**500 Internal Server Error**
+```json
+{
+    "status": "error",
+    "message": "Gagal menghapus setting tarif terpilih."
+}
+```
+
+### Catatan
+
+- Snapshot `getOriginal()` dicatat di `core_audit_logs` (`module=SIKEU`, `action=delete`).

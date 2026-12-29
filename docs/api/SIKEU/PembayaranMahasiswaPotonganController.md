@@ -14,6 +14,7 @@
 | GET | `/api/v1/sikeu/pembayaran-mahasiswa/potongan/{id}` | Detail potongan mahasiswa | ✅ |
 | POST | `/api/v1/sikeu/pembayaran-mahasiswa/potongan` | Tambah potongan dan aplikasikan ke tagihan | ✅ |
 | DELETE | `/api/v1/sikeu/pembayaran-mahasiswa/potongan/{id}` | Batalkan potongan | ✅ |
+| POST | `/api/v1/sikeu/pembayaran-mahasiswa/potongan/batch-delete` | Batalkan banyak potongan mahasiswa sekaligus & balik saldo/jurnal | ✅ `sikeu.master.manage` |
 
 ---
 
@@ -269,3 +270,69 @@
     "message": "Data potongan mahasiswa tidak ditemukan."
 }
 ```
+
+---
+
+## POST `/api/v1/sikeu/pembayaran-mahasiswa/potongan/batch-delete`
+
+> Membatalkan banyak potongan mahasiswa sekaligus (maks. 100 ID) serta mengembalikan saldo tagihan, Virtual Account, dan jurnal pembalik potongan. Memerlukan izin `sikeu.master.manage` (atau Admin/Super Admin).
+
+### Request Body
+
+```json
+{
+    "ids": [1, 2]
+}
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "2 potongan mahasiswa berhasil dibatalkan dan saldo tagihan telah disesuaikan kembali.",
+    "data": null
+}
+```
+
+### Response Error
+
+**401 Unauthorized**
+```json
+{
+    "status": "error",
+    "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki izin menghapus potongan mahasiswa."
+}
+```
+
+**422 Unprocessable Entity**
+```json
+{
+    "status": "error",
+    "message": "Validasi penghapusan potongan gagal.",
+    "errors": {
+        "ids": ["The ids field is required."]
+    }
+}
+```
+
+**500 Internal Server Error**
+```json
+{
+    "status": "error",
+    "message": "Gagal menghapus potongan mahasiswa terpilih."
+}
+```
+
+### Catatan
+
+- Perubahan pada `sikeu_potongan_mahasiswa`, `sikeu_potongan_tagihan`, `sikeu_tagihan_mahasiswa`, `sikeu_virtual_account`, dan jurnal pembalik dicatat ke `core_audit_logs`.

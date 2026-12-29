@@ -161,6 +161,101 @@ class SikeuMasterController extends Controller
         return response()->json(['status' => 'success', 'message' => 'Master biaya berhasil dihapus.']);
     }
 
+    /**
+     * POST /api/v1/sikeu/master/master-biaya/batch-delete
+     * Menghapus banyak master biaya sekaligus (ditolak bila sudah dipakai tagihan).
+     */
+    public function batchDestroyMasterBiaya(Request $request)
+    {
+        $user = $request->user();
+        if (! $user || (! $user->isSuperAdmin() && ! $user->isAdmin() && ! $user->hasPermission('sikeu.master.manage'))) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki izin menghapus master biaya.',
+            ], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'integer|distinct|exists:sikeu_master_biaya,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Validasi penghapusan master biaya gagal.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $ids = $request->input('ids');
+        $usedCount = \App\Models\Sikeu\DetailTagihan::whereIn('master_biaya_id', $ids)
+            ->distinct('master_biaya_id')
+            ->count('master_biaya_id');
+
+        if ($usedCount > 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Terdapat {$usedCount} master biaya yang sudah digunakan dalam tagihan sehingga tidak dapat dihapus.",
+            ], 400);
+        }
+
+        $items = MasterBiaya::whereIn('id', $ids)->get();
+        $oldValues = $items
+            ->mapWithKeys(fn ($biaya) => [$biaya->id => $biaya->getOriginal()])
+            ->all();
+        $deletedIds = $items->pluck('id')->all();
+        $moduleOldValues = MasterBiayaModule::whereIn('master_biaya_id', $deletedIds)
+            ->get()
+            ->mapWithKeys(fn ($m) => [$m->id => $m->getOriginal()])
+            ->all();
+
+        try {
+            DB::transaction(function () use ($items, $deletedIds) {
+                MasterBiayaModule::whereIn('master_biaya_id', $deletedIds)->delete();
+                foreach ($items as $biaya) {
+                    $biaya->delete();
+                }
+            });
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Gagal menghapus master biaya terpilih: ' . $e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal menghapus master biaya terpilih.',
+            ], 500);
+        }
+
+        try {
+            \App\Services\AuditLogService::record(
+                module: 'SIKEU',
+                action: 'delete',
+                tableName: 'sikeu_master_biaya',
+                recordId: null,
+                oldValues: $oldValues,
+                request: $request,
+            );
+            if (! empty($moduleOldValues)) {
+                \App\Services\AuditLogService::record(
+                    module: 'SIKEU',
+                    action: 'delete',
+                    tableName: 'core_master_biaya_modules',
+                    recordId: null,
+                    oldValues: $moduleOldValues,
+                    request: $request,
+                );
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log batch delete master biaya: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => count($deletedIds) . ' master biaya berhasil dihapus.',
+            'data' => null,
+        ]);
+    }
+
 
     // ==========================================
     // 5. PENETAPAN TIPE TAGIHAN MAHASISWA & INTEGRASI SPMB/SIAKAD

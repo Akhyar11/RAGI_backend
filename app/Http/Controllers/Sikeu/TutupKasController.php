@@ -75,4 +75,74 @@ class TutupKasController extends Controller
             'data' => null,
         ]);
     }
+
+    /**
+     * POST /api/v1/sikeu/tutup-kas/batch-delete
+     * Membuka banyak kunci tutup kas sekaligus.
+     */
+    public function batchDestroy(Request $request)
+    {
+        $user = $request->user();
+        if (! $user || (! $user->isSuperAdmin() && ! $user->isAdmin() && ! $user->hasPermission('sikeu.kas.manage'))) {
+            return response()->json(['status' => 'error', 'message' => 'Anda tidak memiliki izin membuka tutup kas.'], 403);
+        }
+
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'integer|distinct|exists:sikeu_tutup_kas,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Validasi buka kunci tutup kas gagal.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $items = TutupKasUnit::whereIn('id', $request->input('ids'))->get();
+        $oldValues = $items
+            ->mapWithKeys(fn ($item) => [$item->id => $item->getOriginal()])
+            ->all();
+        $deletedCount = $items->count();
+
+        try {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($items) {
+                foreach ($items as $item) {
+                    $this->service->destroy($item);
+                }
+            });
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 400);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Gagal membuka kunci tutup kas terpilih: ' . $e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal membuka kunci tutup kas terpilih.',
+            ], 500);
+        }
+
+        try {
+            \App\Services\AuditLogService::record(
+                module: 'SIKEU',
+                action: 'delete',
+                tableName: 'sikeu_tutup_kas',
+                recordId: null,
+                oldValues: $oldValues,
+                request: $request,
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log batch delete tutup kas: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => $deletedCount . ' kunci tutup kas berhasil dibuka.',
+            'data' => null,
+        ]);
+    }
 }

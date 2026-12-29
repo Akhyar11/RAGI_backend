@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 class JurnalUmum extends Model
 {
     public const SUMBER_PEMBAYARAN_MAHASISWA = 'pembayaran_mahasiswa';
+
+    public const SUMBER_PENUTUPAN = 'penutupan';
     use HasFactory;
 
     protected $table = 'sikeu_jurnal_umum';

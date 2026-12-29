@@ -15,6 +15,7 @@
 | GET | `/api/v1/sikeu/pembayaran-mahasiswa/tarif/{id}` | Detail tarif | ✅ |
 | PUT | `/api/v1/sikeu/pembayaran-mahasiswa/tarif/{id}` | Ubah tarif | ✅ |
 | DELETE | `/api/v1/sikeu/pembayaran-mahasiswa/tarif/{id}` | Hapus tarif (diproteksi bila dipakai angkatan sama) | ✅ |
+| POST | `/api/v1/sikeu/pembayaran-mahasiswa/tarif/batch-delete` | Hapus banyak tarif sekaligus (maks. 100 ID, atomik; ditolak 400 bila dipakai tagihan) | ✅ |
 | GET | `/api/v1/sikeu/pembayaran-mahasiswa/tarif-mahasiswa` | Tarif berlaku untuk mahasiswa tertentu | ✅ |
 | GET | `/api/v1/sikeu/pembayaran-mahasiswa/tagihan` | Daftar tagihan (termasuk `semester`) | ✅ |
 | POST | `/api/v1/sikeu/pembayaran-mahasiswa/tagihan` | Terbitkan tagihan (tolak duplikat semester) | ✅ |
@@ -381,3 +382,77 @@ Bila `semester` diisi, request ditolak (`422`) bila mahasiswa/calon tersebut sud
 
 - `tarifMahasiswa`: tanpa `tahun_angkatan`, dipakai `angkatan` pendaftaran SPMB, lalu tahun akhir tahun akademik aktif.
 - `destroy`: pemakaian tarif oleh calon mahasiswa dicocokkan pada kolom `angkatan`, bukan tahun daftar.
+
+---
+
+## POST `/api/v1/sikeu/pembayaran-mahasiswa/tarif/batch-delete`
+
+> Menghapus banyak tarif komponen biaya sekaligus (maks. 100 ID, atomik). Memerlukan izin `sikeu.master.manage` (atau Admin/Super Admin).
+
+### Request Body
+
+```json
+{
+    "ids": [1, 2]
+}
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "2 tarif komponen biaya berhasil dihapus.",
+    "data": null
+}
+```
+
+### Response Error
+
+**400 Bad Request**
+```json
+{
+    "status": "error",
+    "message": "Terdapat 1 tarif yang sudah pernah diterbitkan pada tagihan mahasiswa sehingga tidak dapat dihapus. Nonaktifkan tarif tersebut sebagai alternatif."
+}
+```
+
+**401 Unauthorized**
+```json
+{
+    "status": "error",
+    "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki izin menghapus tarif komponen biaya."
+}
+```
+
+**422 Unprocessable Entity**
+```json
+{
+    "status": "error",
+    "message": "Validasi penghapusan tarif gagal.",
+    "errors": {
+        "ids": ["The ids field is required."]
+    }
+}
+```
+
+**500 Internal Server Error**
+```json
+{
+    "status": "error",
+    "message": "Gagal menghapus tarif terpilih."
+}
+```
+
+### Catatan
+
+- Snapshot `getOriginal()` seluruh tarif yang dihapus dicatat di `core_audit_logs` (`module=SIKEU`, `action=delete`).

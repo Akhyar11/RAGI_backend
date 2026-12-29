@@ -400,6 +400,125 @@ class AkuntansiController extends Controller
     }
 
     /**
+     * POST /api/v1/sikeu/akuntansi/jurnal/batch-delete
+     * Menghapus banyak jurnal manual sekaligus (jurnal otomatis, penutup, dan periode tertutup ditolak).
+     */
+    public function batchDestroyJurnal(Request $request)
+    {
+        $user = $request->user();
+        if (! $user || (! $user->isSuperAdmin() && ! $user->isAdmin() && ! $user->hasPermission('sikeu.akuntansi.manage'))) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki izin menghapus jurnal.',
+            ], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'integer|distinct|exists:sikeu_jurnal_umum,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Validasi penghapusan jurnal gagal.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $jurnals = JurnalUmum::whereIn('id', $request->input('ids'))->get();
+
+        $autoCount = $jurnals->filter(fn ($j) => $j->referensi_id !== null)->count();
+        if ($autoCount > 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Terdapat {$autoCount} jurnal otomatis sistem yang tidak dapat dihapus langsung.",
+            ], 400);
+        }
+
+        $closingCount = $jurnals->filter(fn ($j) => $j->jenis_sumber === JurnalUmum::SUMBER_PENUTUPAN)->count();
+        if ($closingCount > 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Terdapat {$closingCount} jurnal penutup periode yang tidak dapat dihapus.",
+            ], 400);
+        }
+
+        $closedPeriodCount = $jurnals->filter(function ($j) {
+            $tgl = $j->tanggal_jurnal->toDateString();
+
+            return PeriodeAkuntansi::where('status', PeriodeAkuntansi::STATUS_DITUTUP)
+                ->where('tanggal_mulai', '<=', $tgl)
+                ->where('tanggal_selesai', '>=', $tgl)
+                ->exists();
+        })->count();
+
+        if ($closedPeriodCount > 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Terdapat {$closedPeriodCount} jurnal pada periode yang sudah ditutup sehingga tidak dapat dihapus.",
+            ], 400);
+        }
+
+        $oldValues = $jurnals
+            ->mapWithKeys(fn ($jurnal) => [$jurnal->id => $jurnal->getOriginal()])
+            ->all();
+        $detailOldValues = DetailJurnalUmum::whereIn('jurnal_id', $jurnals->pluck('id')->all())
+            ->get()
+            ->mapWithKeys(fn ($detail) => [$detail->id => $detail->getOriginal()])
+            ->all();
+
+        try {
+            DB::beginTransaction();
+
+            $deletedCount = $jurnals->count();
+            foreach ($jurnals as $jurnal) {
+                $jurnal->details()->delete();
+                $jurnal->delete();
+            }
+
+            DB::commit();
+
+            try {
+                \App\Services\AuditLogService::record(
+                    module: 'SIKEU',
+                    action: 'delete',
+                    tableName: 'sikeu_jurnal_umum',
+                    recordId: null,
+                    oldValues: $oldValues,
+                    request: $request,
+                );
+                if (! empty($detailOldValues)) {
+                    \App\Services\AuditLogService::record(
+                        module: 'SIKEU',
+                        action: 'delete',
+                        tableName: 'sikeu_detail_jurnal_umum',
+                        recordId: null,
+                        oldValues: $detailOldValues,
+                        request: $request,
+                    );
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log batch delete jurnal: ' . $e->getMessage());
+            }
+
+            return response()->json([
+                'status' => 'success',
+                'message' => $deletedCount . ' jurnal manual berhasil dihapus.',
+                'data' => null,
+            ]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            \Illuminate\Support\Facades\Log::error('Gagal menghapus jurnal terpilih: ' . $e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal menghapus jurnal terpilih.',
+            ], 500);
+        }
+    }
+
+    /**
      * POST /api/v1/sikeu/akuntansi/jurnal
      * Create manual / adjustment journal entry.
      */

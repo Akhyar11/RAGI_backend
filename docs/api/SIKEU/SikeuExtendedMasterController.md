@@ -15,6 +15,8 @@ mahasiswa) sekaligus daftar & detail tagihan mahasiswa.
 |---|---|---|---|
 | GET | `/api/v1/sikeu/tagihan` | Daftar tagihan mahasiswa (filter status/angkatan/prodi/jalur/kelas + pencarian) | ✅ |
 | GET | `/api/v1/sikeu/tagihan/{id}` | Detail invoice tagihan (rincian modul, riwayat bayar, VA) | ✅ |
+| POST | `/api/v1/sikeu/master/tarif-ukt/batch-delete` | Hapus banyak master tarif UKT sekaligus (maks. 100 ID) | ✅ `sikeu.master.manage` |
+| POST | `/api/v1/sikeu/master/potongan-mahasiswa/batch-delete` | Hapus banyak setting potongan khusus mahasiswa sekaligus (ditolak 400 bila terikat tagihan) | ✅ `sikeu.master.manage` |
 
 ---
 
@@ -181,3 +183,87 @@ mahasiswa) sekaligus daftar & detail tagihan mahasiswa.
 
 > - Filter `kelas` hanya mencocokkan mahasiswa SIAKAD (`siakad_mahasiswa.kelas`); tagihan milik calon mahasiswa SPMB tidak ikut tersaring filter ini.
 > - Nilai `kelas` dinormalisasi ke uppercase sebelum dibandingkan, sehingga `?kelas=25a` sama dengan `?kelas=25A`.
+
+---
+
+## POST `/api/v1/sikeu/master/tarif-ukt/batch-delete` & `POST /api/v1/sikeu/master/potongan-mahasiswa/batch-delete`
+
+> Menghapus banyak master tarif UKT atau setting potongan khusus mahasiswa sekaligus (maks. 100 ID). Memerlukan izin `sikeu.master.manage` (atau Admin/Super Admin).
+
+### Request Body
+
+```json
+{
+    "ids": [1, 2]
+}
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "2 tarif UKT berhasil dihapus.",
+    "data": null
+}
+```
+
+**200 OK (`potongan-mahasiswa/batch-delete`)**
+```json
+{
+    "status": "success",
+    "message": "2 setting potongan khusus mahasiswa berhasil dihapus.",
+    "data": null
+}
+```
+
+### Response Error
+
+**400 Bad Request**
+```json
+{
+    "status": "error",
+    "message": "Terdapat 1 potongan mahasiswa yang sudah terikat ke tagihan. Batalkan melalui menu Potongan Mahasiswa agar saldo tagihan dan jurnal ikut disesuaikan."
+}
+```
+
+**401 Unauthorized**
+```json
+{
+    "status": "error",
+    "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki izin menghapus tarif UKT."
+}
+```
+
+**422 Unprocessable Entity**
+```json
+{
+    "status": "error",
+    "message": "Validasi penghapusan tarif UKT gagal.",
+    "errors": {
+        "ids": ["The ids field is required."]
+    }
+}
+```
+
+**500 Internal Server Error**
+```json
+{
+    "status": "error",
+    "message": "Gagal menghapus data master terpilih."
+}
+```
+
+### Catatan
+
+- Untuk `potongan-mahasiswa/batch-delete`, baris yang terikat ke `potonganTagihan` ditolak `400`.
+- Snapshot `getOriginal()` dicatat di `core_audit_logs` (`module=SIKEU`, `action=delete`).

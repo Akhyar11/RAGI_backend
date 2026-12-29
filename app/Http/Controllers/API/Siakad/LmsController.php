@@ -287,7 +287,9 @@ class LmsController extends Controller
         $this->lmsService->assertDosenPengampuKelas((int) $pertemuan->kelas_id, (int) $request->user()->id);
         $oldValues = $pertemuan->getOriginal();
 
-        // Dicatat SEBELUM penghapusan agar jejak audit memuat data asli yang lengkap.
+        $this->lmsService->destroyPertemuan($pertemuan);
+
+        // Dicatat setelah penghapusan berhasil agar penolakan 422 tidak membuat jejak audit palsu.
         try {
             AuditLogService::record(
                 module: 'LMS',
@@ -300,8 +302,6 @@ class LmsController extends Controller
         } catch (\Throwable $e) {
             Log::warning('Gagal mencatat audit log hapus pertemuan: ' . $e->getMessage());
         }
-
-        $this->lmsService->destroyPertemuan($pertemuan);
 
         return response()->json([
             'status'  => 'success',

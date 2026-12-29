@@ -156,4 +156,82 @@ class UmkController extends Controller
             return response()->json(['status' => 'error', 'message' => $e->getMessage()], 422);
         }
     }
+
+    /**
+     * POST /api/v1/sikeu/umk/batch-delete
+     * Menghapus banyak data UMK sekaligus (status selesai ditolak).
+     */
+    public function batchDestroy(Request $request)
+    {
+        $user = $request->user();
+        if (! $user || (! $user->isSuperAdmin() && ! $user->isAdmin() && ! $user->hasPermission('sikeu.kaskecil.approve'))) {
+            return response()->json(['status' => 'error', 'message' => 'Anda tidak memiliki izin menghapus UMK.'], 403);
+        }
+
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'integer|distinct|exists:sikeu_umk,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Validasi penghapusan UMK gagal.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $items = UangMukaKerja::whereIn('id', $request->input('ids'))->get();
+        $completedCount = $items->where('status', UangMukaKerja::STATUS_SELESAI)->count();
+        if ($completedCount > 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Terdapat {$completedCount} UMK yang sudah selesai sehingga tidak dapat dihapus.",
+            ], 400);
+        }
+
+        $oldValues = $items
+            ->mapWithKeys(fn ($umk) => [$umk->id => $umk->getOriginal()])
+            ->all();
+        $deletedCount = $items->count();
+
+        try {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($items) {
+                foreach ($items as $umk) {
+                    $this->service->destroy($umk);
+                }
+            });
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 400);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Gagal menghapus UMK terpilih: ' . $e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal menghapus UMK terpilih.',
+            ], 500);
+        }
+
+        try {
+            \App\Services\AuditLogService::record(
+                module: 'SIKEU',
+                action: 'delete',
+                tableName: 'sikeu_umk',
+                recordId: null,
+                oldValues: $oldValues,
+                request: $request,
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log batch delete UMK: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => $deletedCount . ' UMK berhasil dihapus.',
+            'data' => null,
+        ]);
+    }
 }

@@ -17,6 +17,8 @@ class TagihanMahasiswa extends Model
 
     public const STATUS_SEBAGIAN = 'sebagian';
 
+    public const STATUS_DISPENSASI = 'dispensasi';
+
     use HasFactory;
 
     /** Tipe referensi tagihan biaya daftar ulang SPMB. */

@@ -21,6 +21,7 @@ Status modern: `aktif` (=1, baru/diberikan) dan `selesai` (=2).
 | PUT | `/api/v1/sikeu/umk/{id}` | Ubah UMK aktif | ✅ `sikeu.kaskecil.pengajuan` |
 | POST | `/api/v1/sikeu/umk/{id}/status` | Ubah status aktif/selesai | ✅ `sikeu.kaskecil.approve` |
 | DELETE | `/api/v1/sikeu/umk/{id}` | Hapus UMK aktif | ✅ `sikeu.kaskecil.approve` |
+| POST | `/api/v1/sikeu/umk/batch-delete` | Hapus banyak UMK aktif sekaligus (soft delete, maks. 100 ID) | ✅ `sikeu.kaskecil.approve` |
 
 ---
 
@@ -247,3 +248,77 @@ Hanya UMK berstatus `aktif` yang dapat dihapus.
 
 > - Audit log otomatis via `UmkObserver` (create/update/delete) ke `core_audit_logs`.
 > - UMK aktif tampil sebagai komponen saldo pada laporan bendahara harian/bulanan, mengikuti legacy.
+
+---
+
+## POST `/api/v1/sikeu/umk/batch-delete`
+
+> Menghapus banyak data UMK aktif secara soft delete (maks. 100 ID). Memerlukan izin `sikeu.kaskecil.approve` (atau Admin/Super Admin).
+
+### Request Body
+
+```json
+{
+    "ids": [1, 2]
+}
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "2 UMK berhasil dihapus.",
+    "data": null
+}
+```
+
+### Response Error
+
+**400 Bad Request**
+```json
+{
+    "status": "error",
+    "message": "Terdapat 1 UMK yang sudah selesai sehingga tidak dapat dihapus."
+}
+```
+
+**401 Unauthorized**
+```json
+{
+    "status": "error",
+    "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki izin menghapus UMK."
+}
+```
+
+**422 Unprocessable Entity**
+```json
+{
+    "status": "error",
+    "message": "Validasi penghapusan UMK gagal.",
+    "errors": {
+        "ids": ["The ids field is required."]
+    }
+}
+```
+
+**500 Internal Server Error**
+```json
+{
+    "status": "error",
+    "message": "Gagal menghapus UMK terpilih."
+}
+```
+
+### Catatan
+
+- Snapshot `getOriginal()` dicatat di `core_audit_logs` (`module=SIKEU`, `action=delete`).

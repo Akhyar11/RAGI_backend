@@ -395,6 +395,98 @@ class SettingTarifController extends Controller
     }
 
     /**
+     * POST /api/v1/sikeu/master/setting-tarif/batch-delete
+     * Menghapus banyak setting tarif sekaligus (ditolak bila sudah dipakai tagihan).
+     */
+    public function batchDestroy(Request $request)
+    {
+        $user = $request->user();
+        if (! $user || (! $user->isSuperAdmin() && ! $user->isAdmin() && ! $user->hasPermission('sikeu.master.manage'))) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki izin menghapus setting tarif.',
+            ], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'integer|distinct|exists:sikeu_setting_tarif,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Validasi penghapusan setting tarif gagal.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $items = SettingTarif::whereIn('id', $request->input('ids'))->get();
+        $usedCount = 0;
+
+        foreach ($items as $setting) {
+            $isUsed = \App\Models\Sikeu\DetailTagihan::where('master_biaya_id', $setting->master_biaya_id)
+                ->whereHas('tagihan', function ($q) use ($setting) {
+                    if ($setting->program_studi_id) {
+                        $q->whereHas('mahasiswa', function ($m) use ($setting) {
+                            $m->where('program_studi_id', $setting->program_studi_id);
+                        });
+                    }
+                })
+                ->exists();
+
+            if ($isUsed) {
+                $usedCount++;
+            }
+        }
+
+        if ($usedCount > 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Terdapat {$usedCount} setting tarif yang sudah pernah digunakan pada tagihan mahasiswa sehingga tidak dapat dihapus.",
+            ], 400);
+        }
+
+        $oldValues = $items
+            ->mapWithKeys(fn ($setting) => [$setting->id => $setting->getOriginal()])
+            ->all();
+        $deletedCount = $items->count();
+        try {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($items) {
+                foreach ($items as $setting) {
+                    $setting->delete();
+                }
+            });
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Gagal menghapus setting tarif terpilih: ' . $e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal menghapus setting tarif terpilih.',
+            ], 500);
+        }
+
+        try {
+            \App\Services\AuditLogService::record(
+                module: 'SIKEU',
+                action: 'delete',
+                tableName: 'sikeu_setting_tarif',
+                recordId: null,
+                oldValues: $oldValues,
+                request: $request,
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log batch delete setting tarif: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => $deletedCount . ' setting tarif berhasil dihapus.',
+            'data' => null,
+        ]);
+    }
+
+    /**
      * GET /api/v1/sikeu/master/program-studi
      * Get reference list of active Study Programs from database for tariff setting dropdown.
      */

@@ -7,6 +7,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class VirtualAccount extends Model
 {
+    public const STATUS_AKTIF = 'aktif';
+
+    public const STATUS_DIBAYAR = 'dibayar';
+
     use HasFactory;
 
     protected $table = 'sikeu_virtual_account';

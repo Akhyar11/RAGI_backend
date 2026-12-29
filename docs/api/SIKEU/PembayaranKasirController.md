@@ -13,6 +13,7 @@
 | POST | `/api/v1/sikeu/pembayaran/kasir` | Proses pembayaran kasir/loket offline (mendukung `bukti_transfer` & `unit_kas_id`) | ✅ `superadmin` / non-mahasiswa `sikeu.pembayaran.create` |
 | POST | `/api/v1/sikeu/pembayaran/direct-cashier` | Buat tagihan + pembayaran langsung di loket kasir (mendukung `unit_kas_id`) | ✅ `superadmin` / non-mahasiswa `sikeu.pembayaran.create` |
 | DELETE | `/api/v1/sikeu/pembayaran/loket/{id}` | Hapus/batalkan transaksi loket (wajib periode buku besar terbuka, atau konfirmasi auditor jika tutup buku) | ✅ non-mahasiswa `sikeu.pembayaran.create` / `sikeu.pembayaran.auditor_override` / `superadmin` |
+| POST | `/api/v1/sikeu/pembayaran/loket/batch-delete` | Hapus/batalkan banyak transaksi pembayaran loket secara atomik (maks. 50 ID) | ✅ non-mahasiswa `sikeu.pembayaran.create` / `sikeu.pembayaran.auditor_override` / `superadmin` |
 | POST | `/api/v1/sikeu/pembayaran/loket/{id}/ajukan-hapus-auditor` | Ajukan penghapusan transaksi loket pada periode tutup buku untuk dikonfirmasi Auditor Keuangan | ✅ non-mahasiswa `sikeu.pembayaran.create` / `superadmin` |
 | POST | `/api/v1/sikeu/pembayaran/loket/{id}/keputusan-auditor` | Keputusan Auditor Keuangan (`approve`/`reject`) atas penghapusan periode tutup buku | ✅ `sikeu.pembayaran.auditor_override` / `superadmin` |
 | POST | `/api/v1/sikeu/pembayaran/loket/{id}/bukti-transfer` | Unggah atau ganti bukti setoran/transfer bank pada transaksi loket | ✅ non-mahasiswa `sikeu.pembayaran.create` / `superadmin` |
@@ -761,3 +762,80 @@ Untuk calon mahasiswa (`getStudentUnpaidBills`), `angkatan` diambil dari `angkat
 
 - Objek `mahasiswa` pada response kini menyertakan `program_khusus_id` (`integer|null`), `program_khusus` (`{ id, kode, nama } | null`), dan `is_nominal_hidden` (`boolean`).
 - Nominal tagihan tetap ditampilkan penuh untuk keperluan pembayaran kasir di backoffice.
+
+---
+
+## POST `/api/v1/sikeu/pembayaran/loket/batch-delete`
+
+> Membatalkan/menghapus banyak transaksi pembayaran loket (`LOKET_TUNAI` / `LOKET_TRANSFER`) secara atomik (maks. 50 ID). Memerlukan `sikeu.pembayaran.create` (non self-service) atau `sikeu.pembayaran.auditor_override`.
+
+### Request Body
+
+```json
+{
+    "ids": [101, 102],
+    "alasan": "Koreksi input ganda kasir loket",
+    "auditor_catatan": "Disetujui berdasarkan rekonsiliasi bank."
+}
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "2 transaksi pembayaran loket berhasil dihapus/dibatalkan dan saldo telah dikembalikan.",
+    "data": null
+}
+```
+
+### Response Error
+
+**400 Bad Request**
+```json
+{
+    "status": "error",
+    "message": "Terdapat 1 transaksi non-loket (online/VA) yang tidak dapat dihapus melalui fitur ini."
+}
+```
+
+**401 Unauthorized**
+```json
+{
+    "status": "error",
+    "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki izin untuk menghapus transaksi pembayaran loket."
+}
+```
+
+**422 Unprocessable Entity**
+```json
+{
+    "status": "error",
+    "message": "Alasan penghapusan/pembatalan transaksi wajib diisi.",
+    "errors": {
+        "ids": ["The ids field is required."]
+    }
+}
+```
+
+**500 Internal Server Error**
+```json
+{
+    "status": "error",
+    "message": "Gagal menghapus transaksi pembayaran loket terpilih."
+}
+```
+
+### Catatan
+
+- Ditolak `400` bila terdapat transaksi non-loket, non-`success`, atau berada pada periode tutup buku tanpa override Auditor Keuangan (dan wajib `auditor_catatan` min. 5 karakter).
+- Seluruh void dijalankan via `PembayaranLoketService::voidPayment()` dalam satu `DB::transaction` beserta audit lengkap.

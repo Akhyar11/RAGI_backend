@@ -489,6 +489,119 @@ class DispensasiTagihanController extends Controller
     }
 
     /**
+     * POST /api/v1/sikeu/dispensasi/batch-delete
+     * Menghapus banyak pengajuan dispensasi sekaligus (ditolak bila ada pembayaran cicilan).
+     */
+    public function batchDestroy(Request $request)
+    {
+        if (! $this->hasAnyPermission($request, ['sikeu.dispensasi.approve', 'sikeu.dispensasi.reject'])) {
+            return $this->permissionDenied();
+        }
+
+        $validator = Validator::make($request->all(), [
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'integer|distinct|exists:sikeu_dispensasi_tagihan,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Validasi penghapusan dispensasi gagal.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $items = DispensasiTagihan::with(['tagihan.pembayarans'])
+            ->whereIn('id', $request->input('ids'))
+            ->get();
+
+        $blockedCount = 0;
+        foreach ($items as $dispensasi) {
+            $cicilan = $dispensasi->cicilanPaymentsSummary();
+            if ($cicilan['count'] > 0 || $cicilan['total'] > 0) {
+                $blockedCount++;
+            }
+        }
+
+        if ($blockedCount > 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Terdapat {$blockedCount} dispensasi yang sudah memiliki pembayaran cicilan tercatat sehingga tidak dapat dihapus.",
+            ], 400);
+        }
+
+        $oldValues = $items
+            ->mapWithKeys(fn ($dispensasi) => [$dispensasi->id => $dispensasi->getOriginal()])
+            ->all();
+        $tagihanAudits = [];
+
+        try {
+            DB::beginTransaction();
+
+            $deletedCount = $items->count();
+            foreach ($items as $dispensasi) {
+                $tagihan = $dispensasi->tagihan;
+                if ($tagihan && $tagihan->status === TagihanMahasiswa::STATUS_DISPENSASI) {
+                    $tagihanOld = $tagihan->getOriginal();
+                    $totalBayar = (float) $tagihan->total_bayar;
+                    $totalBersih = (float) ($tagihan->total_tagihan + $tagihan->total_denda - $tagihan->total_potongan);
+                    $newStatus = $totalBayar >= $totalBersih
+                        ? TagihanMahasiswa::STATUS_LUNAS
+                        : ($totalBayar > 0 ? TagihanMahasiswa::STATUS_SEBAGIAN : TagihanMahasiswa::STATUS_BELUM_BAYAR);
+                    $tagihan->update(['status' => $newStatus]);
+                    $tagihanAudits[] = [
+                        'id' => (int) $tagihan->id,
+                        'old' => $tagihanOld,
+                        'new' => $tagihan->getChanges(),
+                    ];
+                }
+
+                $dispensasi->delete();
+            }
+
+            DB::commit();
+
+            try {
+                AuditLogService::record(
+                    module: 'SIKEU',
+                    action: 'delete',
+                    tableName: 'sikeu_dispensasi_tagihan',
+                    recordId: null,
+                    oldValues: $oldValues,
+                    request: $request,
+                );
+                foreach ($tagihanAudits as $ta) {
+                    AuditLogService::record(
+                        module: 'SIKEU',
+                        action: 'update',
+                        tableName: 'sikeu_tagihan_mahasiswa',
+                        recordId: $ta['id'],
+                        oldValues: $ta['old'],
+                        newValues: $ta['new'],
+                        request: $request,
+                    );
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log batch delete dispensasi: ' . $e->getMessage());
+            }
+
+            return response()->json([
+                'status' => 'success',
+                'message' => $deletedCount . ' dispensasi berhasil dihapus.',
+                'data' => null,
+            ]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            \Illuminate\Support\Facades\Log::error('Gagal menghapus dispensasi terpilih: ' . $e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal menghapus dispensasi terpilih.',
+            ], 500);
+        }
+    }
+
+    /**
      * Public Dispensasi Verification Endpoint
      * Accessible by scanning QR Code on printed dispensation letter.
      */

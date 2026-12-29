@@ -19,6 +19,7 @@ menolak transaksi mundur bila unit kas terkunci.
 | GET | `/api/v1/sikeu/tutup-kas` | Daftar kunci tutup kas | ✅ `sikeu.kas.manage` |
 | POST | `/api/v1/sikeu/tutup-kas` | Kunci unit kas pada tanggal (upsert) | ✅ `sikeu.kas.manage` |
 | DELETE | `/api/v1/sikeu/tutup-kas/{id}` | Buka kunci (hapus) | ✅ `sikeu.kas.manage` |
+| POST | `/api/v1/sikeu/tutup-kas/batch-delete` | Buka banyak kunci tutup kas sekaligus (maks. 100 ID) | ✅ `sikeu.kas.manage` |
 
 ---
 
@@ -153,3 +154,77 @@ Upsert berdasarkan `unique(unit_kas_id, tanggal)` — tutup ulang tanggal sama m
 ### Catatan Tambahan
 
 > - Audit log otomatis via `TutupKasUnitObserver` ke `core_audit_logs`.
+
+---
+
+## POST `/api/v1/sikeu/tutup-kas/batch-delete`
+
+> Membuka banyak kunci tutup kas unit sekaligus (maks. 100 ID). Memerlukan izin `sikeu.kas.manage` (atau Admin/Super Admin).
+
+### Request Body
+
+```json
+{
+    "ids": [1, 2]
+}
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "2 kunci tutup kas berhasil dibuka.",
+    "data": null
+}
+```
+
+### Response Error
+
+**400 Bad Request**
+```json
+{
+    "status": "error",
+    "message": "Kunci tutup kas tidak dapat dibuka karena aturan bisnis tidak terpenuhi."
+}
+```
+
+**401 Unauthorized**
+```json
+{
+    "status": "error",
+    "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki izin membuka tutup kas."
+}
+```
+
+**422 Unprocessable Entity**
+```json
+{
+    "status": "error",
+    "message": "Validasi buka kunci tutup kas gagal.",
+    "errors": {
+        "ids": ["The ids field is required."]
+    }
+}
+```
+
+**500 Internal Server Error**
+```json
+{
+    "status": "error",
+    "message": "Gagal membuka kunci tutup kas terpilih."
+}
+```
+
+### Catatan
+
+- Snapshot `getOriginal()` dicatat di `core_audit_logs` (`module=SIKEU`, `action=delete`).

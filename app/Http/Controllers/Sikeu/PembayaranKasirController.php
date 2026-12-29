@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Sikeu;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Sikeu\BatchDeletePembayaranLoketRequest;
 use App\Http\Requests\Sikeu\DecideAuditorVoidRequest;
 use App\Http\Requests\Sikeu\DeletePembayaranLoketRequest;
 use App\Http\Requests\Sikeu\UploadBuktiLoketRequest;
@@ -500,6 +501,96 @@ class PembayaranKasirController extends Controller
             return response()->json([
                 'status' => 'error',
                 'message' => 'Gagal menghapus transaksi pembayaran loket.',
+            ], 500);
+        }
+    }
+
+    /**
+     * POST /api/v1/sikeu/pembayaran/loket/batch-delete
+     * Membatalkan/menghapus banyak transaksi pembayaran loket (tunai/transfer loket) secara atomik.
+     */
+    public function batchDeleteLoketPayment(BatchDeletePembayaranLoketRequest $request, PembayaranLoketService $loketService)
+    {
+        $user = $request->user();
+        $hasAuditor = PembayaranLoketService::hasAuditorOverride($user);
+        if (! PembayaranLoketService::canManageLoket($user) && ! $hasAuditor) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki izin untuk menghapus transaksi pembayaran loket.',
+            ], 403);
+        }
+
+        $pembayarans = Pembayaran::with(['tagihan', 'unitKas'])
+            ->whereIn('id', $request->input('ids'))
+            ->get();
+
+        $nonLoketCount = $pembayarans->filter(fn ($p) => ! PembayaranLoketService::isLoketChannel($p->channel_bayar))->count();
+        if ($nonLoketCount > 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Terdapat {$nonLoketCount} transaksi non-loket (online/VA) yang tidak dapat dihapus melalui fitur ini.",
+            ], 400);
+        }
+
+        $nonSuccessCount = $pembayarans->filter(fn ($p) => $p->status !== Pembayaran::STATUS_SUCCESS)->count();
+        if ($nonSuccessCount > 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Terdapat {$nonSuccessCount} transaksi yang tidak berstatus berhasil (sudah dibatalkan atau pending) sehingga tidak dapat dihapus.",
+            ], 400);
+        }
+
+        $closedPeriodItems = $pembayarans->filter(fn ($p) => PembayaranLoketService::closedPeriodForPayment($p) !== null);
+        if ($closedPeriodItems->isNotEmpty() && ! $hasAuditor) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Terdapat {$closedPeriodItems->count()} transaksi pada periode buku besar yang sudah tutup buku. Gunakan alur Ajukan Hapus ke Auditor Keuangan secara satuan.",
+            ], 400);
+        }
+
+        if ($closedPeriodItems->isNotEmpty() && $hasAuditor && strlen(trim((string) $request->input('auditor_catatan'))) < 5) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Catatan konfirmasi Auditor Keuangan wajib diisi minimal 5 karakter karena terdapat transaksi pada periode tutup buku.',
+            ], 400);
+        }
+
+        try {
+            $alasan = (string) $request->input('alasan');
+            $auditorCatatan = $request->input('auditor_catatan');
+            $allAuditEntries = [];
+            $kodeTransaksis = [];
+
+            DB::transaction(function () use ($pembayarans, $loketService, $alasan, $user, $auditorCatatan, &$allAuditEntries, &$kodeTransaksis) {
+                foreach ($pembayarans as $pembayaran) {
+                    $result = $loketService->voidPayment($pembayaran, $alasan, $user, $auditorCatatan);
+                    $allAuditEntries = array_merge($allAuditEntries, $result['audit_entries']);
+                    $kodeTransaksis[] = (string) $pembayaran->kode_transaksi;
+                }
+            });
+
+            try {
+                $this->recordAuditEntries($allAuditEntries, $request);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log batch delete pembayaran loket: '.$e->getMessage());
+            }
+
+            return response()->json([
+                'status' => 'success',
+                'message' => count($kodeTransaksis) . ' transaksi pembayaran loket berhasil dihapus/dibatalkan dan saldo telah dikembalikan.',
+                'data' => null,
+            ]);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 400);
+        } catch (\Throwable $e) {
+            \Log::error('Batch Delete Loket Payment Error: '.$e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal menghapus transaksi pembayaran loket terpilih.',
             ], 500);
         }
     }

@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class UangMukaKerja extends Model
 {
+    public const STATUS_SELESAI = 'selesai';
+
     use HasFactory, SoftDeletes;
 
     protected $table = 'sikeu_umk';

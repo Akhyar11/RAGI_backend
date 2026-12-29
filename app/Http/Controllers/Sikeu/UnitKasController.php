@@ -134,4 +134,72 @@ class UnitKasController extends Controller
             'message' => 'Unit Kas berhasil dihapus'
         ]);
     }
+
+    /**
+     * POST /api/v1/sikeu/master/unit-kas/batch-delete
+     * Menghapus banyak unit kas sekaligus.
+     */
+    public function batchDestroy(Request $request)
+    {
+        $user = $request->user();
+        if (! $user || (! $user->isSuperAdmin() && ! $user->isAdmin() && ! $user->hasPermission('sikeu.kas.manage'))) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki izin menghapus unit kas.',
+            ], 403);
+        }
+
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'integer|distinct|exists:sikeu_unit_kas,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Validasi penghapusan unit kas gagal.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $items = UnitKas::whereIn('id', $request->input('ids'))->get();
+        $oldValues = $items
+            ->mapWithKeys(fn ($item) => [$item->id => $item->getOriginal()])
+            ->all();
+        $deletedCount = $items->count();
+
+        try {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($items) {
+                foreach ($items as $item) {
+                    $item->delete();
+                }
+            });
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Gagal menghapus unit kas terpilih: ' . $e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal menghapus unit kas terpilih.',
+            ], 500);
+        }
+
+        try {
+            \App\Services\AuditLogService::record(
+                module: 'SIKEU',
+                action: 'delete',
+                tableName: 'sikeu_unit_kas',
+                recordId: null,
+                oldValues: $oldValues,
+                request: $request,
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log batch delete unit kas: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => $deletedCount . ' Unit Kas berhasil dihapus.',
+            'data' => null,
+        ]);
+    }
 }

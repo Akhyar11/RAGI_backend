@@ -19,6 +19,7 @@
 | GET | `/api/v1/sikeu/akuntansi/jurnal/{id}` | Detail jurnal + rincian akun | ✅ Staf Keuangan |
 | PUT | `/api/v1/sikeu/akuntansi/jurnal/{id}` | Edit jurnal MANUAL (kunci: otomatis, penutup, periode tutup) | ✅ Staf Keuangan |
 | DELETE | `/api/v1/sikeu/akuntansi/jurnal/{id}` | Hapus jurnal MANUAL (kunci sama) | ✅ Staf Keuangan |
+| POST | `/api/v1/sikeu/akuntansi/jurnal/batch-delete` | Hapus banyak jurnal manual sekaligus (maks. 100 ID, atomik) | ✅ `sikeu.akuntansi.manage` |
 | GET | `/api/v1/sikeu/akuntansi/buku-besar` | Laporan Buku Besar per Akun (envelope `data` + `meta`) | ✅ Staf Keuangan |
 | GET | `/api/v1/sikeu/akuntansi/laporan?dari=&sampai=` | 4 laporan dari buku (neto, posted only) + rincian neraca & ekuitas | ✅ Staf Keuangan |
 | GET | `/api/v1/sikeu/periode` | Daftar periode akuntansi | ✅ Staf Keuangan |
@@ -77,3 +78,78 @@ Jika Auditor Keuangan mengaktifkan mode `publik` melalui `/sikeu/pajak/pelaporan
 
 > Saldo awal yang diposting lewat `SaldoAwalController` akan tampil pada `neraca.ekuitas.ekuitas_awal`
 > (akun penyeimbang `301.03`) dan menambah aset/liabilitas terkait.
+
+---
+
+## POST `/api/v1/sikeu/akuntansi/jurnal/batch-delete`
+
+> Menghapus banyak jurnal manual sekaligus (maks. 100 ID) beserta detailnya dalam satu transaksi. Memerlukan izin `sikeu.akuntansi.manage` (atau Admin/Super Admin).
+
+### Request Body
+
+```json
+{
+    "ids": [1, 2]
+}
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "2 jurnal manual berhasil dihapus.",
+    "data": null
+}
+```
+
+### Response Error
+
+**400 Bad Request**
+```json
+{
+    "status": "error",
+    "message": "Terdapat 1 jurnal otomatis sistem yang tidak dapat dihapus langsung."
+}
+```
+
+**401 Unauthorized**
+```json
+{
+    "status": "error",
+    "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki izin menghapus jurnal."
+}
+```
+
+**422 Unprocessable Entity**
+```json
+{
+    "status": "error",
+    "message": "Validasi penghapusan jurnal gagal.",
+    "errors": {
+        "ids": ["The ids field is required."]
+    }
+}
+```
+
+**500 Internal Server Error**
+```json
+{
+    "status": "error",
+    "message": "Gagal menghapus jurnal terpilih."
+}
+```
+
+### Catatan
+
+- Ditolak `400` bila terdapat jurnal otomatis, jurnal penutup periode, atau jurnal pada periode tertutup.
+- Snapshot `getOriginal()` header jurnal dan detail (`sikeu_detail_jurnal_umum`) dicatat di `core_audit_logs` (`module=SIKEU`, `action=delete`).

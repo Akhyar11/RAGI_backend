@@ -510,4 +510,161 @@ class PembayaranMahasiswaPotonganController extends Controller
             ], 500);
         }
     }
+
+    /**
+     * POST /api/v1/sikeu/pembayaran-mahasiswa/potongan/batch-delete
+     * Membatalkan banyak potongan mahasiswa sekaligus & membalik saldo/jurnal tagihan.
+     */
+    public function batchDestroy(Request $request)
+    {
+        $user = $request->user();
+        if (! $user || (! $user->isSuperAdmin() && ! $user->isAdmin() && ! $user->hasPermission('sikeu.master.manage'))) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Anda tidak memiliki izin menghapus potongan mahasiswa.',
+            ], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'integer|distinct|exists:sikeu_potongan_mahasiswa,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Validasi penghapusan potongan gagal.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $items = PotonganMahasiswa::with(['potonganTagihan.tagihan.virtualAccounts'])
+            ->whereIn('id', $request->input('ids'))
+            ->get();
+
+        $oldValues = $items
+            ->mapWithKeys(fn ($item) => [$item->id => $item->getOriginal()])
+            ->all();
+        $sideEffectAudits = [];
+
+        try {
+            DB::beginTransaction();
+
+            $deletedCount = $items->count();
+            foreach ($items as $item) {
+                foreach ($item->potonganTagihan as $pt) {
+                    $tagihan = $pt->tagihan;
+                    $reversedNominal = (float) $pt->nominal_potongan;
+                    $ptOld = $pt->getOriginal();
+                    $ptId = (int) $pt->id;
+                    $pt->delete();
+                    $sideEffectAudits[] = [
+                        'action' => 'delete',
+                        'table' => 'sikeu_potongan_tagihan',
+                        'id' => $ptId,
+                        'old' => $ptOld,
+                        'new' => null,
+                    ];
+
+                    if ($tagihan) {
+                        $tagihanOld = $tagihan->getOriginal();
+                        $newTotalPotongan = (float) PotonganTagihan::where('tagihan_id', $tagihan->id)->sum('nominal_potongan');
+                        $tagihan->total_potongan = $newTotalPotongan;
+
+                        $totalBersih = (float) ($tagihan->total_tagihan + $tagihan->total_denda - $newTotalPotongan);
+                        $newSisa = max(0, $totalBersih - (float) $tagihan->total_bayar);
+
+                        if ($newSisa <= 0) {
+                            $tagihan->status = TagihanMahasiswa::STATUS_LUNAS;
+                        } elseif ((float) $tagihan->total_bayar > 0) {
+                            $tagihan->status = TagihanMahasiswa::STATUS_SEBAGIAN;
+                        } else {
+                            $tagihan->status = TagihanMahasiswa::STATUS_BELUM_BAYAR;
+                        }
+                        $tagihan->save();
+                        $sideEffectAudits[] = [
+                            'action' => 'update',
+                            'table' => 'sikeu_tagihan_mahasiswa',
+                            'id' => (int) $tagihan->id,
+                            'old' => $tagihanOld,
+                            'new' => $tagihan->getChanges(),
+                        ];
+
+                        foreach ($tagihan->virtualAccounts as $va) {
+                            $vaOld = $va->getOriginal();
+                            $va->nominal = $newSisa;
+                            if ($newSisa > 0 && $va->status === \App\Models\Sikeu\VirtualAccount::STATUS_DIBAYAR) {
+                                $va->status = \App\Models\Sikeu\VirtualAccount::STATUS_AKTIF;
+                            }
+                            $va->save();
+                            $sideEffectAudits[] = [
+                                'action' => 'update',
+                                'table' => 'sikeu_virtual_account',
+                                'id' => (int) $va->id,
+                                'old' => $vaOld,
+                                'new' => $va->getChanges(),
+                            ];
+                        }
+
+                        $jurnal = \App\Services\Sikeu\JurnalSikeuService::jurnalPembatalanPotongan(
+                            $tagihan,
+                            $reversedNominal,
+                            'Pembatalan potongan ' . $item->nama_potongan
+                        );
+                        if ($jurnal) {
+                            $sideEffectAudits[] = [
+                                'action' => 'create',
+                                'table' => $jurnal->getTable(),
+                                'id' => (int) $jurnal->id,
+                                'old' => null,
+                                'new' => $jurnal->toArray(),
+                            ];
+                        }
+                    }
+                }
+
+                $item->delete();
+            }
+
+            DB::commit();
+
+            try {
+                AuditLogService::record(
+                    module: 'SIKEU',
+                    action: 'delete',
+                    tableName: 'sikeu_potongan_mahasiswa',
+                    recordId: null,
+                    oldValues: $oldValues,
+                    request: $request,
+                );
+                foreach ($sideEffectAudits as $entry) {
+                    AuditLogService::record(
+                        module: 'SIKEU',
+                        action: $entry['action'],
+                        tableName: $entry['table'],
+                        recordId: $entry['id'],
+                        oldValues: $entry['old'],
+                        newValues: $entry['new'],
+                        request: $request,
+                    );
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log batch delete potongan: ' . $e->getMessage());
+            }
+
+            return response()->json([
+                'status' => 'success',
+                'message' => $deletedCount . ' potongan mahasiswa berhasil dibatalkan dan saldo tagihan telah disesuaikan kembali.',
+                'data' => null,
+            ]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            \Illuminate\Support\Facades\Log::error('Gagal menghapus potongan mahasiswa terpilih: ' . $e->getMessage());
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal menghapus potongan mahasiswa terpilih.',
+            ], 500);
+        }
+    }
 }

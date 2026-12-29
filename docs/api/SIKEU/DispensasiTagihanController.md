@@ -22,6 +22,7 @@
 | GET | `/api/v1/sikeu/dispensasi/{id}` | Detail permohonan dispensasi | ✅ Bearer |
 | GET | `/api/v1/sikeu/dispensasi/{id}/cetak-bukti` | Cetak Surat Bukti Dispensasi Resmi (+hash QR, mahasiswa: hanya milik sendiri) | ✅ Bearer |
 | DELETE | `/api/v1/sikeu/dispensasi/{id}` | Hapus dispensasi (khusus pengelola berizin; ditolak bila sudah ada pembayaran cicilan) | ✅ Bearer |
+| POST | `/api/v1/sikeu/dispensasi/batch-delete` | Hapus banyak dispensasi sekaligus (maks. 100 ID, atomik) | ✅ `sikeu.dispensasi.approve` / `reject` |
 | GET | `/api/v1/sikeu/dispensasi/validasi/{signature_hash}` | Verifikasi publik surat via QR Code | ❌ Publik |
 
 ---
@@ -170,3 +171,77 @@ Saat dispensasi disetujui, sistem mencatat jurnal memorandum `JRN-DSP-*` bernila
     }
 }
 ```
+
+---
+
+## POST `/api/v1/sikeu/dispensasi/batch-delete`
+
+> Menghapus banyak pengajuan dispensasi sekaligus (maks. 100 ID). Memerlukan izin `sikeu.dispensasi.approve` atau `sikeu.dispensasi.reject`.
+
+### Request Body
+
+```json
+{
+    "ids": [1, 2]
+}
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "2 dispensasi berhasil dihapus.",
+    "data": null
+}
+```
+
+### Response Error
+
+**400 Bad Request**
+```json
+{
+    "status": "error",
+    "message": "Terdapat 1 dispensasi yang sudah memiliki pembayaran cicilan tercatat sehingga tidak dapat dihapus."
+}
+```
+
+**401 Unauthorized**
+```json
+{
+    "status": "error",
+    "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki izin untuk melakukan aksi ini."
+}
+```
+
+**422 Unprocessable Entity**
+```json
+{
+    "status": "error",
+    "message": "Validasi penghapusan dispensasi gagal.",
+    "errors": {
+        "ids": ["The ids field is required."]
+    }
+}
+```
+
+**500 Internal Server Error**
+```json
+{
+    "status": "error",
+    "message": "Gagal menghapus dispensasi terpilih."
+}
+```
+
+### Catatan
+
+- Status tagihan yang masih `dispensasi` dikembalikan otomatis (`lunas`/`sebagian`/`belum_bayar`) dan ikut dicatat pada `core_audit_logs`.

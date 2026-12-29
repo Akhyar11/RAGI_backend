@@ -21,6 +21,7 @@
 | DELETE | `/api/v1/sikeu/master/jalur-kelas/{id}` | Hapus jalur kelas | ✅ Admin |
 | GET | `/api/v1/sikeu/master/jenis-biaya` | List jenis biaya pendidikan | ✅ Bearer |
 | POST | `/api/v1/sikeu/master/jenis-biaya` | Tambah jenis biaya | ✅ Admin |
+| POST | `/api/v1/sikeu/master/master-biaya/batch-delete` | Hapus banyak master biaya sekaligus (alias: `POST /api/v1/sikeu/master/jenis-biaya/batch-delete`) | ✅ `sikeu.master.manage` |
 | PUT | `/api/v1/sikeu/master/jenis-biaya/{id}` | Update jenis biaya | ✅ Admin |
 | GET | `/api/v1/sikeu/master/beasiswa` | List master beasiswa | ✅ Bearer |
 | POST | `/api/v1/sikeu/master/beasiswa` | Buat master beasiswa | ✅ Admin |
@@ -85,3 +86,77 @@ Endpoint tarif SPMB legacy mengembalikan `410 Gone`. Semua nominal dan komponen 
     "message": "Token tidak valid atau sesi telah berakhir."
 }
 ```
+
+---
+
+## POST `/api/v1/sikeu/master/master-biaya/batch-delete` (alias: `POST /api/v1/sikeu/master/jenis-biaya/batch-delete`)`
+
+> Menghapus banyak master biaya sekaligus beserta delegasi modulnya (maks. 100 ID). Memerlukan izin `sikeu.master.manage` (atau Admin/Super Admin).
+
+### Request Body
+
+```json
+{
+    "ids": [1, 2]
+}
+```
+
+### Response Sukses
+
+**200 OK**
+```json
+{
+    "status": "success",
+    "message": "2 master biaya berhasil dihapus.",
+    "data": null
+}
+```
+
+### Response Error
+
+**400 Bad Request**
+```json
+{
+    "status": "error",
+    "message": "Terdapat 1 master biaya yang sudah digunakan dalam tagihan sehingga tidak dapat dihapus."
+}
+```
+
+**401 Unauthorized**
+```json
+{
+    "status": "error",
+    "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden**
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki izin menghapus master biaya."
+}
+```
+
+**422 Unprocessable Entity**
+```json
+{
+    "status": "error",
+    "message": "Validasi penghapusan master biaya gagal.",
+    "errors": {
+        "ids": ["The ids field is required."]
+    }
+}
+```
+
+**500 Internal Server Error**
+```json
+{
+    "status": "error",
+    "message": "Gagal menghapus master biaya terpilih."
+}
+```
+
+### Catatan
+
+- Snapshot `getOriginal()` untuk `sikeu_master_biaya` dan `core_master_biaya_modules` dicatat di `core_audit_logs` (`module=SIKEU`, `action=delete`).
