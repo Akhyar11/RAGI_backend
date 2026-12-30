@@ -22,7 +22,7 @@ class KoreksiAlokasiController extends Controller
     {
         $this->authorize('sikeu.tagihan.read');
         $perPage = min(100, $request->integer('per_page', 15));
-        $query = KoreksiAlokasi::with(['details.fromTagihan', 'details.toTagihan', 'mahasiswa']);
+        $query = KoreksiAlokasi::with(['details.fromTagihan', 'details.toTagihan', 'details.toMasterBiaya', 'mahasiswa']);
 
         if ($request->filled('status') && $request->status !== 'all') {
             $query->where('status', $request->status);
@@ -101,7 +101,22 @@ class KoreksiAlokasiController extends Controller
         $validator = Validator::make($request->all(), [
             'details' => 'required|array|min:1',
             'details.*.from_tagihan_id' => 'required|integer|exists:sikeu_tagihan_mahasiswa,id',
-            'details.*.to_tagihan_id' => 'required|integer|exists:sikeu_tagihan_mahasiswa,id|different:details.*.from_tagihan_id',
+            'details.*.to_tagihan_id' => [
+                'nullable',
+                'integer',
+                'exists:sikeu_tagihan_mahasiswa,id',
+                'required_without:details.*.to_master_biaya_id',
+                'prohibits:details.*.to_master_biaya_id',
+                'different:details.*.from_tagihan_id',
+            ],
+            'details.*.to_master_biaya_id' => [
+                'nullable',
+                'integer',
+                'exists:sikeu_master_biaya,id',
+                'required_without:details.*.to_tagihan_id',
+            ],
+            'details.*.to_nominal_tagihan' => 'nullable|numeric|min:1',
+            'details.*.to_semester' => 'nullable|integer|min:1|max:14',
             'details.*.nominal_dialihkan' => 'required|numeric|min:1',
             'details.*.keterangan' => 'nullable|string|max:255',
         ]);
@@ -149,7 +164,22 @@ class KoreksiAlokasiController extends Controller
             'buat_tagihan_kekurangan' => 'nullable|boolean',
             'details' => 'required|array|min:1',
             'details.*.from_tagihan_id' => 'required|integer|exists:sikeu_tagihan_mahasiswa,id',
-            'details.*.to_tagihan_id' => 'required|integer|exists:sikeu_tagihan_mahasiswa,id|different:details.*.from_tagihan_id',
+            'details.*.to_tagihan_id' => [
+                'nullable',
+                'integer',
+                'exists:sikeu_tagihan_mahasiswa,id',
+                'required_without:details.*.to_master_biaya_id',
+                'prohibits:details.*.to_master_biaya_id',
+                'different:details.*.from_tagihan_id',
+            ],
+            'details.*.to_master_biaya_id' => [
+                'nullable',
+                'integer',
+                'exists:sikeu_master_biaya,id',
+                'required_without:details.*.to_tagihan_id',
+            ],
+            'details.*.to_nominal_tagihan' => 'nullable|numeric|min:1',
+            'details.*.to_semester' => 'nullable|integer|min:1|max:14',
             'details.*.nominal_dialihkan' => 'required|numeric|min:1',
             'details.*.from_detail_tagihan_id' => 'nullable|integer|exists:sikeu_detail_tagihan,id',
             'details.*.to_detail_tagihan_id' => 'nullable|integer|exists:sikeu_detail_tagihan,id',
@@ -209,6 +239,7 @@ class KoreksiAlokasiController extends Controller
         $koreksi = KoreksiAlokasi::with([
             'details.fromTagihan',
             'details.toTagihan',
+            'details.toMasterBiaya',
             'mahasiswa.programStudi',
             'tagihanKekurangan',
         ])->findOrFail($id);
@@ -216,11 +247,7 @@ class KoreksiAlokasiController extends Controller
         // Sertakan simulasi terkini agar UI bisa menampilkan sisa/kekurangan live.
         try {
             $simulasi = $this->service->simulate([
-                'details' => $koreksi->details->map(fn ($d) => [
-                    'from_tagihan_id' => $d->from_tagihan_id,
-                    'to_tagihan_id' => $d->to_tagihan_id,
-                    'nominal_dialihkan' => (float) $d->nominal_dialihkan,
-                ])->all(),
+                'details' => $this->service->mapDetailsForSimulation($koreksi->details),
             ], $koreksi->id);
         } catch (\Throwable $e) {
             $simulasi = ['error' => $e->getMessage()];

@@ -1107,4 +1107,117 @@ class SikeuPembayaranMahasiswaTarifTest extends TestCase
         $this->assertTrue((bool) $row['sudah_ditagih']);
         $this->assertEquals('INV-PREV-001', $row['nomor_tagihan']);
     }
+
+    public function test_tarif_mahasiswa_menandai_komponen_sudah_terbayar(): void
+    {
+        $prodi = MasterProgramStudi::firstOrCreate(
+            ['kode_prodi' => 'PAID-TEST'],
+            ['nama' => 'Prodi Paid Test', 'jenjang' => 'S1', 'is_active' => true]
+        );
+
+        $mhs = Mahasiswa::firstOrCreate(
+            ['nim' => 'PAID2026001'],
+            ['nama_lengkap' => 'Mhs Paid Check', 'program_studi_id' => $prodi->id, 'angkatan' => 2026, 'status' => 'aktif']
+        );
+
+        $ukt4 = MasterBiaya::firstOrCreate(
+            ['kode' => 'UKT_PAID_4'],
+            ['nama' => 'UKT Smt 4 Test', 'tipe' => 'spp', 'skema_tarif' => 'dinamis', 'nominal_standar' => 3200000, 'is_active' => true]
+        );
+        $magang = MasterBiaya::firstOrCreate(
+            ['kode' => 'MAGANG_PAID'],
+            ['nama' => 'Magang Multi Smt Test', 'tipe' => 'praktikum', 'skema_tarif' => 'dinamis', 'nominal_standar' => 1000000, 'is_active' => true]
+        );
+        $uts = MasterBiaya::firstOrCreate(
+            ['kode' => 'UTS_PARTIAL'],
+            ['nama' => 'UTS Partial Test', 'tipe' => 'lainnya', 'skema_tarif' => 'dinamis', 'nominal_standar' => 500000, 'is_active' => true]
+        );
+        $uasBatal = MasterBiaya::firstOrCreate(
+            ['kode' => 'UAS_BATAL'],
+            ['nama' => 'UAS Batal Test', 'tipe' => 'lainnya', 'skema_tarif' => 'dinamis', 'nominal_standar' => 500000, 'is_active' => true]
+        );
+
+        foreach ([
+            ['master_biaya_id' => $ukt4->id, 'tahun_angkatan' => 2026, 'semester' => null, 'nominal' => 3200000],
+            ['master_biaya_id' => $magang->id, 'tahun_angkatan' => 2026, 'semester' => 3, 'nominal' => 1000000],
+            ['master_biaya_id' => $magang->id, 'tahun_angkatan' => 2026, 'semester' => 5, 'nominal' => 1000000],
+            ['master_biaya_id' => $uts->id, 'tahun_angkatan' => 2026, 'semester' => 1, 'nominal' => 500000],
+            ['master_biaya_id' => $uasBatal->id, 'tahun_angkatan' => 2026, 'semester' => 1, 'nominal' => 500000],
+        ] as $row) {
+            SettingTarif::create(array_merge($row, ['program_studi_id' => $prodi->id, 'is_active' => true]));
+        }
+
+        // UKT 4 lunas (semester tarif null, tagihan semester 4)
+        $tLunas = TagihanMahasiswa::create([
+            'mahasiswa_id' => $mhs->id, 'tipe_referensi' => 'mahasiswa',
+            'tahun_akademik_id' => 1, 'semester' => 4,
+            'nomor_tagihan' => 'INV-PAID-001', 'total_tagihan' => 3200000, 'total_bayar' => 3200000,
+            'status' => 'lunas', 'jatuh_tempo' => date('Y-m-d', strtotime('+30 days')),
+        ]);
+        \App\Models\Sikeu\DetailTagihan::create([
+            'tagihan_id' => $tLunas->id, 'master_biaya_id' => $ukt4->id,
+            'nominal' => 3200000, 'potongan' => 0, 'nominal_bersih' => 3200000, 'terbayar' => 3200000,
+        ]);
+
+        // Magang semester 3 lunas, semester 5 belum
+        $tMagang3 = TagihanMahasiswa::create([
+            'mahasiswa_id' => $mhs->id, 'tipe_referensi' => 'mahasiswa',
+            'tahun_akademik_id' => 1, 'semester' => 3,
+            'nomor_tagihan' => 'INV-PAID-002', 'total_tagihan' => 1000000, 'total_bayar' => 1000000,
+            'status' => 'lunas', 'jatuh_tempo' => date('Y-m-d', strtotime('+30 days')),
+        ]);
+        \App\Models\Sikeu\DetailTagihan::create([
+            'tagihan_id' => $tMagang3->id, 'master_biaya_id' => $magang->id,
+            'nominal' => 1000000, 'potongan' => 0, 'nominal_bersih' => 1000000, 'terbayar' => 1000000,
+        ]);
+
+        // UTS terbayar sebagian
+        $tPartial = TagihanMahasiswa::create([
+            'mahasiswa_id' => $mhs->id, 'tipe_referensi' => 'mahasiswa',
+            'tahun_akademik_id' => 1, 'semester' => 1,
+            'nomor_tagihan' => 'INV-PAID-003', 'total_tagihan' => 500000, 'total_bayar' => 200000,
+            'status' => 'sebagian', 'jatuh_tempo' => date('Y-m-d', strtotime('+30 days')),
+        ]);
+        \App\Models\Sikeu\DetailTagihan::create([
+            'tagihan_id' => $tPartial->id, 'master_biaya_id' => $uts->id,
+            'nominal' => 500000, 'potongan' => 0, 'nominal_bersih' => 500000, 'terbayar' => 200000,
+        ]);
+
+        // UAS dibatalkan (tidak boleh mengunci)
+        $tBatal = TagihanMahasiswa::create([
+            'mahasiswa_id' => $mhs->id, 'tipe_referensi' => 'mahasiswa',
+            'tahun_akademik_id' => 1, 'semester' => 1,
+            'nomor_tagihan' => 'INV-PAID-004', 'total_tagihan' => 500000, 'total_bayar' => 500000,
+            'status' => 'batal', 'jatuh_tempo' => date('Y-m-d', strtotime('+30 days')),
+        ]);
+        \App\Models\Sikeu\DetailTagihan::create([
+            'tagihan_id' => $tBatal->id, 'master_biaya_id' => $uasBatal->id,
+            'nominal' => 500000, 'potongan' => 0, 'nominal_bersih' => 500000, 'terbayar' => 500000,
+        ]);
+
+        $res = $this->withHeaders($this->headers())
+            ->getJson("/api/v1/sikeu/pembayaran-mahasiswa/tarif-mahasiswa?mahasiswa_id={$mhs->id}");
+        $res->assertStatus(200);
+
+        $komponen = collect($res->json('data.komponen_tarif'));
+
+        $itemUkt4 = $komponen->firstWhere('kode', 'UKT_PAID_4');
+        $this->assertTrue($itemUkt4['is_sudah_terbayar']);
+        $this->assertSame('lunas', $itemUkt4['status_bayar']);
+        $this->assertSame('INV-PAID-001', $itemUkt4['nomor_tagihan_terbayar']);
+
+        $itemMagang3 = $komponen->first(fn ($i) => $i['kode'] === 'MAGANG_PAID' && $i['semester'] === 3);
+        $itemMagang5 = $komponen->first(fn ($i) => $i['kode'] === 'MAGANG_PAID' && $i['semester'] === 5);
+        $this->assertTrue($itemMagang3['is_sudah_terbayar']);
+        $this->assertFalse($itemMagang5['is_sudah_terbayar']);
+
+        $itemUts = $komponen->firstWhere('kode', 'UTS_PARTIAL');
+        $this->assertFalse($itemUts['is_sudah_terbayar']);
+        $this->assertSame('sebagian', $itemUts['status_bayar']);
+        $this->assertEquals(200000, $itemUts['nominal_terbayar']);
+
+        $itemUas = $komponen->firstWhere('kode', 'UAS_BATAL');
+        $this->assertFalse($itemUas['is_sudah_terbayar']);
+        $this->assertSame('belum_bayar', $itemUas['status_bayar']);
+    }
 }

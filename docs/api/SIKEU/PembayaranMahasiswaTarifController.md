@@ -335,6 +335,14 @@ Tarif ditolak dihapus (`422`) hanya bila ada tagihan yang memuat komponen biaya 
 
 Field `semester` pada tarif (`null` = semua semester, angka = hanya semester itu) ikut dalam seluruh aturan: duplikasi kombinasi, hierarki global-vs-prodi (hanya yang cakupannya bertabrakan), filter list `?semester=`, dan `tarif-mahasiswa?semester=N` yang menyaring komponen khusus semester (misal biaya lab semester 3 tidak ikut saat menagih semester 1). Bila query `semester` **tidak dikirim** pada `GET /api/v1/sikeu/pembayaran-mahasiswa/tarif-mahasiswa`, seluruh varian semester aktif untuk angkatan/prodi/program khusus mahasiswa akan dikembalikan (tetap memprioritaskan tarif spesifik prodi atas tarif global untuk tiap kombinasi komponen + semester), sehingga form pembuatan tagihan admin dapat menampilkan seluruh komponen tanpa menghilangkan pilihan saat admin berpindah semester. Contoh: biaya magang semester 3 dan 5 diinput sebagai dua baris tarif.
 
+Setiap item `komponen_tarif` pada `GET /api/v1/sikeu/pembayaran-mahasiswa/tarif-mahasiswa` juga menyertakan status pembayaran berdasarkan `sikeu_detail_tagihan` dari tagihan non-`batal` milik mahasiswa/calon mahasiswa terkait:
+- `is_sudah_terbayar` (`boolean`): `true` apabila komponen tersebut sudah lunas (`status = lunas` atau `terbayar >= nominal_bersih`). Digunakan halaman Input Tagihan Individu untuk mengunci/menonaktifkan checkbox agar tidak tercentang ulang.
+- `status_bayar`: `lunas` | `sebagian` | `belum_bayar`.
+- `nominal_terbayar` (`float`): akumulasi porsi yang sudah terbayar untuk komponen/semester yang cocok.
+- `nomor_tagihan_terbayar` (`string|null`): nomor tagihan terkait.
+
+Untuk komponen yang memiliki beberapa varian semester pada `master_biaya_id` yang sama (misal biaya magang semester 3 dan 5), status lunas dicocokkan per semester agar pembayaran semester 3 tidak ikut mengunci semester 5.
+
 Pratinjau massal (`mass-tagihan/preview?semester=N`) memakai penyaringan yang sama, menandai mahasiswa yang `sudah_ditagih` (tidak ditagih ulang), dan mengembalikan `komponen_terpakai` (komponen yang cocok tarif + rentang nominalnya) beserta daftar penuh `mahasiswa`.
 
 Bila `semester` diisi, request ditolak (`422`) bila mahasiswa/calon tersebut sudah memiliki tagihan semester sama pada tahun akademik aktif dengan status selain `batal`.

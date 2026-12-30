@@ -170,9 +170,11 @@ class KoreksiAlokasiService
 
     /**
      * Validasi + simulasi dampak rencana koreksi.
-     * Return: per-target sisa_setelah + usulan kekurangan.
+     * Mendukung target tagihan yang sudah ada (`to_tagihan_id`) maupun
+     * komponen tarif baru (`to_master_biaya_id` + `to_nominal_tagihan`)
+     * yang otomatis dibuatkan tagihannya saat koreksi diterapkan.
      *
-     * @param  array{details: array<int, array{from_tagihan_id:int,to_tagihan_id:int,nominal_dialihkan:float|int}>}  $payload
+     * @param  array{details: array<int, array{from_tagihan_id:int,to_tagihan_id?:int|null,to_master_biaya_id?:int|null,to_nominal_tagihan?:float|int|null,to_semester?:int|null,nominal_dialihkan:float|int}>}  $payload
      */
     public function simulate(array $payload, ?int $exceptKoreksiId = null): array
     {
@@ -181,17 +183,24 @@ class KoreksiAlokasiService
             throw new \InvalidArgumentException('Rencana koreksi minimal memuat 1 rincian perpindahan.');
         }
 
-        $fromIds = collect($details)->pluck('from_tagihan_id')->unique()->values()->all();
-        $toIds = collect($details)->pluck('to_tagihan_id')->unique()->values()->all();
+        $fromIds = collect($details)->pluck('from_tagihan_id')->filter()->unique()->values()->all();
+        $toIds = collect($details)->pluck('to_tagihan_id')->filter()->unique()->values()->all();
+        $newBiayaIds = collect($details)
+            ->filter(fn ($d) => empty($d['to_tagihan_id']) && ! empty($d['to_master_biaya_id']))
+            ->pluck('to_master_biaya_id')
+            ->unique()
+            ->values()
+            ->all();
 
         $sources = TagihanMahasiswa::whereIn('id', $fromIds)->get()->keyBy('id');
-        $targets = TagihanMahasiswa::whereIn('id', $toIds)->get()->keyBy('id');
+        $targets = ! empty($toIds) ? TagihanMahasiswa::whereIn('id', $toIds)->get()->keyBy('id') : collect();
+        $masterBiayas = ! empty($newBiayaIds) ? MasterBiaya::whereIn('id', $newBiayaIds)->get()->keyBy('id') : collect();
 
-        // 1. Semua tagihan harus milik mahasiswa yang sama.
+        // 1. Semua tagihan existing harus milik mahasiswa yang sama.
         $owners = [];
         foreach (array_merge($fromIds, $toIds) as $tid) {
             $t = $sources->get($tid) ?? $targets->get($tid);
-            if (!$t) {
+            if (! $t) {
                 throw new \InvalidArgumentException("Tagihan ID {$tid} tidak ditemukan.");
             }
             $owners[] = $t->mahasiswa_id ? ('mhs:' . $t->mahasiswa_id) : ('calon:' . $t->calon_mahasiswa_id);
@@ -202,32 +211,78 @@ class KoreksiAlokasiService
 
         // 2. Validasi per rincian.
         $keluarPerSource = [];
+        $masukPerExistingTarget = [];
+        $newTargetsPreview = [];
         foreach ($details as $i => $d) {
             $fromId = (int) ($d['from_tagihan_id'] ?? 0);
-            $toId = (int) ($d['to_tagihan_id'] ?? 0);
+            $toId = ! empty($d['to_tagihan_id']) ? (int) $d['to_tagihan_id'] : null;
+            $toMasterBiayaId = ! empty($d['to_master_biaya_id']) ? (int) $d['to_master_biaya_id'] : null;
+            $toNominalTagihan = isset($d['to_nominal_tagihan']) ? (float) $d['to_nominal_tagihan'] : null;
             $nominal = (float) ($d['nominal_dialihkan'] ?? 0);
 
-            if ($fromId === $toId) {
-                throw new \InvalidArgumentException("Rincian #{$i}: tagihan asal dan tujuan tidak boleh sama.");
-            }
             if ($nominal <= 0) {
                 throw new \InvalidArgumentException("Rincian #{$i}: nominal harus lebih dari nol.");
             }
 
             $source = $sources->get($fromId);
-            $target = $targets->get($toId);
-
-            if (in_array($source->status, ['batal'], true) || in_array($target->status, ['batal'], true)) {
+            if (! $source) {
+                throw new \InvalidArgumentException("Rincian #{$i}: tagihan asal tidak ditemukan.");
+            }
+            if ($source->status === TagihanMahasiswa::STATUS_BATAL) {
                 throw new \InvalidArgumentException('Tagihan berstatus batal tidak boleh dikoreksi.');
             }
             if ((float) $source->total_bayar <= 0) {
                 throw new \InvalidArgumentException("Tagihan asal {$source->nomor_tagihan} belum memiliki alokasi yang bisa dipindahkan.");
             }
 
+            if ($toId !== null) {
+                if ($fromId === $toId) {
+                    throw new \InvalidArgumentException("Rincian #{$i}: tagihan asal dan tujuan tidak boleh sama.");
+                }
+                $target = $targets->get($toId);
+                if (! $target) {
+                    throw new \InvalidArgumentException("Rincian #{$i}: tagihan tujuan tidak ditemukan.");
+                }
+                if ($target->status === TagihanMahasiswa::STATUS_BATAL) {
+                    throw new \InvalidArgumentException('Tagihan berstatus batal tidak boleh dikoreksi.');
+                }
+                $masukPerExistingTarget[$toId] = ($masukPerExistingTarget[$toId] ?? 0) + $nominal;
+            } elseif ($toMasterBiayaId !== null) {
+                $mb = $masterBiayas->get($toMasterBiayaId);
+                if (! $mb || ! $mb->is_active) {
+                    throw new \InvalidArgumentException("Rincian #{$i}: komponen biaya tujuan tidak ditemukan atau tidak aktif.");
+                }
+                $nominalBaru = $toNominalTagihan !== null && $toNominalTagihan > 0 ? $toNominalTagihan : $nominal;
+                if ($nominal > $nominalBaru + 0.01) {
+                    throw new \InvalidArgumentException(
+                        "Rincian #{$i}: nominal dialihkan ke {$mb->nama} (Rp " . number_format($nominal, 0, ',', '.') .
+                        ") melebihi nominal tagihan baru (Rp " . number_format($nominalBaru, 0, ',', '.') . ")."
+                    );
+                }
+                $sisaBaru = max(0, $nominalBaru - $nominal);
+                $newTargetsPreview[] = [
+                    'to_tagihan_id' => null,
+                    'to_master_biaya_id' => $toMasterBiayaId,
+                    'master_biaya_nama' => $mb->nama,
+                    'to_semester' => isset($d['to_semester']) ? (int) $d['to_semester'] : null,
+                    'nomor_tagihan' => 'TAGIHAN BARU (' . $mb->nama . ')',
+                    'is_tagihan_baru' => true,
+                    'total_bersih' => $nominalBaru,
+                    'terbayar_sebelum' => 0.0,
+                    'sisa_sebelum' => $nominalBaru,
+                    'dialihkan_masuk' => $nominal,
+                    'sisa_setelah' => $sisaBaru,
+                    'akan_lunas' => $sisaBaru <= 0.01,
+                ];
+            } else {
+                throw new \InvalidArgumentException("Rincian #{$i}: pilih tagihan tujuan yang sudah ada atau komponen biaya baru.");
+            }
+
             $keluarPerSource[$fromId] = ($keluarPerSource[$fromId] ?? 0) + $nominal;
         }
 
         // 3. Total keluar per source tidak boleh melebihi tersedia (dikurangi reservasi).
+        $totalSisaDiAsal = 0.0;
         foreach ($keluarPerSource as $fromId => $totalKeluar) {
             $source = $sources->get($fromId);
             $tersedia = self::tersediaDialihkan($source, $exceptKoreksiId);
@@ -237,29 +292,26 @@ class KoreksiAlokasiService
                     ") melebihi alokasi tersedia (Rp " . number_format($tersedia, 0, ',', '.') . ")."
                 );
             }
+            $totalSisaDiAsal += max(0.0, $tersedia - $totalKeluar);
         }
 
         // 4. Hitung dampak per target.
-        $masukPerTarget = [];
-        foreach ($details as $d) {
-            $toId = (int) $d['to_tagihan_id'];
-            $masukPerTarget[$toId] = ($masukPerTarget[$toId] ?? 0) + (float) $d['nominal_dialihkan'];
-        }
-
         $dampak = [];
-        $totalKekurangan = 0;
-        foreach ($masukPerTarget as $toId => $masuk) {
+        $totalKekurangan = 0.0;
+        $totalKekuranganExisting = 0.0;
+        foreach ($masukPerExistingTarget as $toId => $masuk) {
             $target = $targets->get($toId);
             $sisaSebelum = self::sisa($target);
             if ($sisaSebelum <= 0) {
                 throw new \InvalidArgumentException("Tagihan tujuan {$target->nomor_tagihan} sudah lunas.");
             }
-            $terbayarSesudah = min($sisaSebelum, $masuk);
             $sisaSesudah = max(0, $sisaSebelum - $masuk);
             $totalKekurangan += $sisaSesudah;
+            $totalKekuranganExisting += $sisaSesudah;
 
             $dampak[] = [
                 'to_tagihan_id' => $toId,
+                'is_tagihan_baru' => false,
                 'nomor_tagihan' => $target->nomor_tagihan,
                 'total_bersih' => self::totalBersih($target),
                 'terbayar_sebelum' => (float) $target->total_bayar,
@@ -270,16 +322,24 @@ class KoreksiAlokasiService
             ];
         }
 
+        foreach ($newTargetsPreview as $np) {
+            $totalKekurangan += (float) $np['sisa_setelah'];
+            $dampak[] = $np;
+        }
+
         $totalDialihkan = array_sum(array_column($details, 'nominal_dialihkan'));
 
         return [
             'total_dialihkan' => (float) $totalDialihkan,
+            'total_sisa_di_asal' => (float) $totalSisaDiAsal,
             'dampak_target' => $dampak,
             'ada_kekurangan' => $totalKekurangan > 0.01,
             'total_kekurangan' => (float) $totalKekurangan,
-            'usulan_tagihan_kekurangan' => $totalKekurangan > 0.01
-                ? 'Buat tagihan koreksi kekurangan Rp ' . number_format($totalKekurangan, 0, ',', '.')
-                : null,
+            'usulan_tagihan_kekurangan' => $totalKekuranganExisting > 0.01
+                ? 'Buat tagihan koreksi kekurangan Rp ' . number_format($totalKekuranganExisting, 0, ',', '.')
+                : ($totalKekurangan > 0.01
+                    ? 'Sisa tagihan baru Rp ' . number_format($totalKekurangan, 0, ',', '.') . ' otomatis tercatat berstatus sebagian'
+                    : null),
         ];
     }
 
@@ -313,12 +373,21 @@ class KoreksiAlokasiService
             ]);
 
             foreach ($payload['details'] as $d) {
+                $toTagihanId = ! empty($d['to_tagihan_id']) ? (int) $d['to_tagihan_id'] : null;
+                $toMasterBiayaId = ! $toTagihanId && ! empty($d['to_master_biaya_id']) ? (int) $d['to_master_biaya_id'] : null;
+                $toNominalTagihan = ! $toTagihanId && isset($d['to_nominal_tagihan']) && (float) $d['to_nominal_tagihan'] > 0
+                    ? (float) $d['to_nominal_tagihan']
+                    : (! $toTagihanId ? (float) $d['nominal_dialihkan'] : null);
+
                 KoreksiAlokasiDetail::create([
                     'koreksi_alokasi_id' => $koreksi->id,
                     'from_tagihan_id' => (int) $d['from_tagihan_id'],
                     'from_detail_tagihan_id' => isset($d['from_detail_tagihan_id']) ? (int) $d['from_detail_tagihan_id'] : null,
-                    'to_tagihan_id' => (int) $d['to_tagihan_id'],
+                    'to_tagihan_id' => $toTagihanId,
                     'to_detail_tagihan_id' => isset($d['to_detail_tagihan_id']) ? (int) $d['to_detail_tagihan_id'] : null,
+                    'to_master_biaya_id' => $toMasterBiayaId,
+                    'to_nominal_tagihan' => $toNominalTagihan,
+                    'to_semester' => ! $toTagihanId && isset($d['to_semester']) ? (int) $d['to_semester'] : null,
                     'nominal_dialihkan' => (float) $d['nominal_dialihkan'],
                     'keterangan' => $d['keterangan'] ?? null,
                 ]);
@@ -336,11 +405,7 @@ class KoreksiAlokasiService
             throw new \RuntimeException('Hanya koreksi berstatus pending yang bisa disetujui.');
         }
         // Re-validasi simulasi saat approve (mencegah race dengan koreksi lain).
-        $this->simulate(['details' => $koreksi->details->map(fn ($d) => [
-            'from_tagihan_id' => $d->from_tagihan_id,
-            'to_tagihan_id' => $d->to_tagihan_id,
-            'nominal_dialihkan' => (float) $d->nominal_dialihkan,
-        ])->all()], $koreksi->id);
+        $this->simulate(['details' => $this->mapDetailsForSimulation($koreksi->details)], $koreksi->id);
 
         $oldApprove = $koreksi->getOriginal();
         $koreksi->update([
@@ -405,19 +470,11 @@ class KoreksiAlokasiService
             $oldKoreksiApply = $fresh->getOriginal();
 
             // Validasi ulang terhadap kondisi terkini.
-            $this->simulate(['details' => $fresh->details->map(fn ($d) => [
-                'from_tagihan_id' => $d->from_tagihan_id,
-                'to_tagihan_id' => $d->to_tagihan_id,
-                'nominal_dialihkan' => (float) $d->nominal_dialihkan,
-            ])->all()], $fresh->id);
+            $this->simulate(['details' => $this->mapDetailsForSimulation($fresh->details)], $fresh->id);
 
-            // Agregasi per target untuk 1 record pembayaran per tagihan tujuan.
+            // 1. Kurangi sumber & terbitkan tagihan tujuan baru bila detail memakai komponen tarif.
             $perTarget = [];
-            foreach ($fresh->details as $d) {
-                $perTarget[$d->to_tagihan_id] = ($perTarget[$d->to_tagihan_id] ?? 0) + (float) $d->nominal_dialihkan;
-            }
-
-            // 1. Kurangi sumber.
+            $newlyCreatedTargetIds = [];
             foreach ($fresh->details as $d) {
                 $source = TagihanMahasiswa::where('id', $d->from_tagihan_id)->lockForUpdate()->firstOrFail();
                 $oldSource = $source->getOriginal();
@@ -428,6 +485,18 @@ class KoreksiAlokasiService
                     'status' => self::hitungStatus($source, $newBayar),
                 ]);
                 $this->catatAudit('update', 'sikeu_tagihan_mahasiswa', $source->id, $oldSource, $source->getChanges());
+
+                $targetId = $d->to_tagihan_id;
+                if (! $targetId && $d->to_master_biaya_id) {
+                    $newTarget = $this->terbitkanTagihanTujuanBaru($fresh, $source, $d);
+                    $targetId = $newTarget->id;
+                    $newlyCreatedTargetIds[$targetId] = true;
+                    $oldDetail = $d->getOriginal();
+                    $d->update(['to_tagihan_id' => $targetId]);
+                    $this->catatAudit('update', 'sikeu_koreksi_alokasi_detail', $d->id, $oldDetail, $d->getChanges());
+                }
+
+                $perTarget[$targetId] = ($perTarget[$targetId] ?? 0) + (float) $d->nominal_dialihkan;
             }
 
             // 2. Tambah tujuan + catat pembayaran PENGALIHAN_DANA.
@@ -448,16 +517,18 @@ class KoreksiAlokasiService
                     'kode_transaksi' => 'KOREKSI-' . date('YmdHis') . '-' . strtoupper(Str::random(3)),
                     'jumlah_bayar' => $masuk,
                     'waktu_bayar' => now(),
-                    'channel_bayar' => 'PENGALIHAN_DANA',
-                    'bank_pengirim' => 'INTERNAL_KAMPUS',
+                    'channel_bayar' => Pembayaran::CHANNEL_PENGALIHAN_DANA,
+                    'bank_pengirim' => Pembayaran::BANK_PENGIRIM_INTERNAL,
                     'catatan' => "Koreksi alokasi {$fresh->nomor_koreksi}",
-                    'status' => 'success',
+                    'status' => Pembayaran::STATUS_SUCCESS,
                     'diverifikasi_oleh' => $actorId,
                 ]);
                 $this->catatAudit('create', 'sikeu_pembayaran', $bayar->id, null, $bayar->getChanges());
 
+                // Untuk tagihan baru hasil checklist, sisa nominal sudah tercatat langsung sebagai
+                // status `sebagian` pada tagihan tersebut agar tidak timbul piutang ganda.
                 $sisaSesudah = self::sisa($target->fresh());
-                if ($fresh->buat_tagihan_kekurangan && $sisaSesudah > 0.01) {
+                if (empty($newlyCreatedTargetIds[$toId]) && $fresh->buat_tagihan_kekurangan && $sisaSesudah > 0.01) {
                     $kekurangan[] = $this->terbitkanTagihanKekurangan($fresh, $target->fresh(), $sisaSesudah);
                 }
             }
@@ -515,6 +586,69 @@ class KoreksiAlokasiService
             'keterangan' => "Kekurangan koreksi {$koreksi->nomor_koreksi} atas {$target->nomor_tagihan}",
         ]);
         $this->catatAudit('create', 'sikeu_tagihan_mahasiswa', $baru->id, null, $baru->getChanges());
+
+        JurnalSikeuService::jurnalPenerbitanTagihan($baru);
+
+        return $baru;
+    }
+
+    public function mapDetailsForSimulation($details): array
+    {
+        return collect($details)->map(fn ($d) => [
+            'from_tagihan_id' => $d->from_tagihan_id,
+            'to_tagihan_id' => $d->to_tagihan_id,
+            'to_master_biaya_id' => $d->to_master_biaya_id,
+            'to_nominal_tagihan' => $d->to_nominal_tagihan !== null ? (float) $d->to_nominal_tagihan : null,
+            'to_semester' => $d->to_semester,
+            'nominal_dialihkan' => (float) $d->nominal_dialihkan,
+        ])->all();
+    }
+
+    private function terbitkanTagihanTujuanBaru(
+        KoreksiAlokasi $koreksi,
+        TagihanMahasiswa $source,
+        KoreksiAlokasiDetail $detail
+    ): TagihanMahasiswa {
+        $mb = MasterBiaya::findOrFail($detail->to_master_biaya_id);
+        $nominalTagihan = (float) ($detail->to_nominal_tagihan ?? $detail->nominal_dialihkan);
+        $nomor = 'INV-KOR-' . date('Ymd') . '-' . strtoupper(Str::random(5));
+
+        $baru = TagihanMahasiswa::create([
+            'mahasiswa_id' => $source->mahasiswa_id,
+            'calon_mahasiswa_id' => $source->calon_mahasiswa_id,
+            'tipe_referensi' => $source->tipe_referensi ?? 'mahasiswa',
+            'tahun_akademik_id' => $koreksi->tahun_akademik_id ?? $source->tahun_akademik_id,
+            'semester' => $detail->to_semester ?? $koreksi->semester,
+            'nomor_tagihan' => $nomor,
+            'total_tagihan' => $nominalTagihan,
+            'total_potongan' => 0,
+            'total_denda' => 0,
+            'total_bayar' => 0,
+            'status' => TagihanMahasiswa::STATUS_BELUM_BAYAR,
+            'requires_approval' => false,
+            'source_system' => 'sikeu_koreksi_alokasi',
+            'koreksi_alokasi_id' => $koreksi->id,
+            'catatan_approval' => $detail->keterangan
+                ?: "Penerbitan otomatis dari koreksi {$koreksi->nomor_koreksi} (asal #{$source->nomor_tagihan})",
+            'jatuh_tempo' => now()->addDays(30)->toDateString(),
+        ]);
+
+        $detailBaru = DetailTagihan::create([
+            'tagihan_id' => $baru->id,
+            'master_biaya_id' => $mb->id,
+            'nominal' => $nominalTagihan,
+            'potongan' => 0,
+            'nominal_bersih' => $nominalTagihan,
+            'keterangan' => $detail->keterangan ?: "Pengalihan {$koreksi->nomor_koreksi} dari #{$source->nomor_tagihan}",
+        ]);
+        $this->catatAudit('create', 'sikeu_tagihan_mahasiswa', $baru->id, null, array_merge(
+            $baru->getChanges(),
+            $baru->only(['nomor_tagihan', 'mahasiswa_id', 'calon_mahasiswa_id', 'total_tagihan', 'status', 'koreksi_alokasi_id'])
+        ));
+        $this->catatAudit('create', 'sikeu_detail_tagihan', $detailBaru->id, null, array_merge(
+            $detailBaru->getChanges(),
+            $detailBaru->only(['tagihan_id', 'master_biaya_id', 'nominal', 'nominal_bersih', 'keterangan'])
+        ));
 
         JurnalSikeuService::jurnalPenerbitanTagihan($baru);
 

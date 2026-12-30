@@ -93,7 +93,10 @@ bersisa setelah alokasi, sistem otomatis menerbitkan tagihan kekurangan
     "details": [
         {
             "from_tagihan_id": "integer, required, exists",
-            "to_tagihan_id": "integer, required, exists, different",
+            "to_tagihan_id": "integer, nullable, exists (wajib jika to_master_biaya_id kosong)",
+            "to_master_biaya_id": "integer, nullable, exists (wajib jika to_tagihan_id kosong — otomatis dibuatkan tagihan baru saat apply)",
+            "to_nominal_tagihan": "numeric, nullable, min:1 (nominal tagihan baru; default = nominal_dialihkan)",
+            "to_semester": "integer, nullable, 1-14",
             "nominal_dialihkan": "numeric, required, min:1",
             "keterangan": "string, nullable"
         }
@@ -106,6 +109,8 @@ bersisa setelah alokasi, sistem otomatis menerbitkan tagihan kekurangan
 - Asal & tujuan wajib milik mahasiswa yang sama.
 - Tagihan `batal` ditolak; tujuan yang sudah lunas ditolak.
 - Total keluar per sumber ≤ alokasi tersedia (total_bayar − reservasi pending/approved).
+- Bila memakai `to_master_biaya_id` (tagihan baru dari checklist komponen), tagihan baru **belum dibuat saat `draft`/`approve`** — baru diterbitkan secara atomik bersama jurnal penerbitan & pembayaran `PENGALIHAN_DANA` ketika `apply` dijalankan. Kekurangan pada tagihan baru tercatat langsung sebagai status `sebagian` pada tagihan tersebut (tanpa menerbitkan tagihan kekurangan ganda).
+- Sisa dana yang tidak dialihkan tetap tersimpan di tagihan asal (`status = sebagian`) sebagai hak mahasiswa untuk pengalihan berikutnya.
 - Diblokir saat periode akuntansi hari ini berstatus `ditutup` (403).
 - Setiap transisi status tercatat di audit log (`SIKEU/sikeu_koreksi_alokasi`).
 

@@ -723,6 +723,23 @@ class PembayaranMahasiswaTarifController extends Controller
             ->where('skema_tarif', 'dinamis')
             ->get();
 
+        // Ambil riwayat detail tagihan non-batal untuk mendeteksi komponen yang sudah terbayar
+        $detailsByBiaya = collect();
+        if (($isCalon && $calonId) || (! $isCalon && $mahasiswaId)) {
+            $detailQuery = DetailTagihan::with('tagihan:id,mahasiswa_id,calon_mahasiswa_id,nomor_tagihan,semester,status,total_bayar')
+                ->whereHas('tagihan', function ($q) use ($isCalon, $calonId, $mahasiswaId) {
+                    $q->where('status', '!=', TagihanMahasiswa::STATUS_BATAL);
+                    if ($isCalon) {
+                        $q->where('calon_mahasiswa_id', $calonId);
+                    } else {
+                        $q->where('mahasiswa_id', $mahasiswaId);
+                    }
+                });
+            $detailsByBiaya = $detailQuery->get()->groupBy('master_biaya_id');
+        }
+
+        $semesterTagih = $hasSemesterFilter ? (int) $request->semester : null;
+
         foreach ($dynamicMasterBiayas as $mb) {
             $items = $grouped->get($mb->id, collect());
             if ($items->isEmpty()) {
@@ -748,7 +765,54 @@ class PembayaranMahasiswaTarifController extends Controller
                     ->values();
             }
 
+            $variantCount = $selectedList->count();
+            $biayaDetails = $detailsByBiaya->get($mb->id, collect());
+
             foreach ($selectedList as $selectedTarif) {
+                $matchedDetails = $biayaDetails->filter(function ($d) use ($selectedTarif, $variantCount, $hasSemesterFilter, $semesterTagih) {
+                    $tagihanSmt = $d->tagihan?->semester;
+                    if ($selectedTarif->semester !== null) {
+                        return ($tagihanSmt !== null && (int) $tagihanSmt === (int) $selectedTarif->semester)
+                            || ($tagihanSmt === null && $variantCount === 1);
+                    }
+
+                    if ($hasSemesterFilter) {
+                        return $tagihanSmt === null || (int) $tagihanSmt === $semesterTagih;
+                    }
+
+                    return $variantCount === 1 || $tagihanSmt === null;
+                });
+
+                $lunasDetail = $matchedDetails->first(function ($d) {
+                    if ($d->tagihan?->status === TagihanMahasiswa::STATUS_LUNAS) {
+                        return true;
+                    }
+                    $net = (float) $d->nominal_bersih > 0
+                        ? (float) $d->nominal_bersih
+                        : max(0.0, (float) $d->nominal - (float) $d->potongan);
+
+                    return $net > 0 && (float) $d->terbayar >= $net;
+                });
+
+                $nominalTerbayar = (float) $matchedDetails->sum(function ($d) {
+                    if ($d->tagihan?->status === TagihanMahasiswa::STATUS_LUNAS && (float) $d->terbayar <= 0) {
+                        $net = (float) $d->nominal_bersih > 0
+                            ? (float) $d->nominal_bersih
+                            : max(0.0, (float) $d->nominal - (float) $d->potongan);
+
+                        return $net;
+                    }
+
+                    return (float) $d->terbayar;
+                });
+
+                $isSudahTerbayar = $lunasDetail !== null;
+                $statusBayar = $isSudahTerbayar
+                    ? TagihanMahasiswa::STATUS_LUNAS
+                    : ($nominalTerbayar > 0 ? TagihanMahasiswa::STATUS_SEBAGIAN : TagihanMahasiswa::STATUS_BELUM_BAYAR);
+                $nomorTagihanTerbayar = $lunasDetail?->tagihan?->nomor_tagihan
+                    ?? $matchedDetails->first(fn ($d) => (float) $d->terbayar > 0)?->tagihan?->nomor_tagihan;
+
                 $applicableTarifs[] = [
                     'setting_tarif_id' => $selectedTarif->id,
                     'master_biaya_id' => $mb->id,
@@ -761,6 +825,10 @@ class PembayaranMahasiswaTarifController extends Controller
                     'semester' => $selectedTarif->semester,
                     'cakupan_semester' => $selectedTarif->semester !== null ? ('semester_' . $selectedTarif->semester) : 'semua_semester',
                     'keterangan' => $selectedTarif->keterangan,
+                    'is_sudah_terbayar' => $isSudahTerbayar,
+                    'status_bayar' => $statusBayar,
+                    'nominal_terbayar' => $nominalTerbayar,
+                    'nomor_tagihan_terbayar' => $nomorTagihanTerbayar,
                 ];
             }
         }

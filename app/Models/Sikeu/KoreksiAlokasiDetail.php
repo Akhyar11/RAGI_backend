@@ -17,12 +17,17 @@ class KoreksiAlokasiDetail extends Model
         'from_detail_tagihan_id',
         'to_tagihan_id',
         'to_detail_tagihan_id',
+        'to_master_biaya_id',
+        'to_nominal_tagihan',
+        'to_semester',
         'nominal_dialihkan',
         'keterangan',
     ];
 
     protected $casts = [
         'nominal_dialihkan' => 'decimal:2',
+        'to_nominal_tagihan' => 'decimal:2',
+        'to_semester' => 'integer',
     ];
 
     public function koreksi()
@@ -48,5 +53,10 @@ class KoreksiAlokasiDetail extends Model
     public function toDetail()
     {
         return $this->belongsTo(DetailTagihan::class, 'to_detail_tagihan_id');
+    }
+
+    public function toMasterBiaya()
+    {
+        return $this->belongsTo(MasterBiaya::class, 'to_master_biaya_id');
     }
 }
