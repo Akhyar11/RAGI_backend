@@ -15,7 +15,7 @@
 | POST | `/api/v1/sikeu/pembayaran/manual-init` | Inisiasi transfer manual: kunci nominal + kode unik 1-499 per tagihan (`nominal_transfer = jumlah + kode`). Idempoten: kombinasi tagihan + rekening + nominal yang sama mengembalikan kode yang sudah ada (`reused: true`); ganti rekening/nominal → kode baru | ✅ Mahasiswa |
 | POST | `/api/v1/sikeu/pembayaran/manual-upload` | Unggah bukti transfer manual — mode `pembayaran_id` (lampirkan ke inisiasi) atau legacy (`tagihan_id` + rekening + nominal, kode unik dibuat otomatis) | ✅ Mahasiswa |
 | GET | `/api/v1/sikeu/mahasiswa/payment-channels` | Daftar seluruh kanal pembayaran aktif (multi-channel: Midtrans, Xendit, BSN H2H) beserta biaya admin masing-masing | ✅ Mahasiswa |
-| GET | `/api/v1/sikeu/mahasiswa/akses-pembayaran` | Daftar mahasiswa & pengaturan batas semester pembayaran mandiri | ✅ `sikeu.tagihan.read` |
+| GET | `/api/v1/sikeu/mahasiswa/akses-pembayaran` | Daftar mahasiswa & pengaturan batas semester pembayaran mandiri | ✅ `sikeu.tagihan.update` |
 | PUT | `/api/v1/sikeu/mahasiswa/{id}/akses-pembayaran` | Perbarui batas semester bayar & izin bayar mendatang per mahasiswa | ✅ `sikeu.tagihan.update` |
 | POST | `/api/v1/sikeu/mahasiswa/akses-pembayaran/bulk` | Terapkan batas semester bayar & izin bayar mendatang secara massal | ✅ `sikeu.tagihan.update` |
 
@@ -127,6 +127,8 @@ Field `h2h_base_amount`, `h2h_admin_fee`, dan `h2h_total_bridge` merepresentasik
 ## GET /api/v1/sikeu/mahasiswa/akses-pembayaran
 
 > Daftar mahasiswa beserta pengaturan `batas_semester_bayar` dan `izinkan_bayar_mendatang` (mendukung filter `search`, `angkatan`, `program_studi_id`, `per_page`).
+>
+> Memerlukan permission `sikeu.tagihan.update` (juga dipakai pencarian mahasiswa pada koreksi pencocokan). Didaftarkan lewat migrasi `2026_12_30_000001` dan diberikan ke role `admin_keuangan_pembayaran`.
 
 ### Response Sukses (200 OK)
 
