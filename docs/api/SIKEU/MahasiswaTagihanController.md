@@ -4,6 +4,7 @@
 > **Base URL**: `/api/v1/sikeu`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-08-05  
+> **Diperbarui**: 2026-12-30  
 
 ## Daftar Endpoint
 
@@ -103,20 +104,36 @@ Field `h2h_base_amount`, `h2h_admin_fee`, dan `h2h_total_bridge` merepresentasik
             "checkout_label": "Lanjut ke Xendit"
         },
         {
+            "id": "MIDTRANS",
+            "gateway_name": "midtrans",
+            "name": "Multi Channel Bank",
+            "code": "MIDTRANS",
+            "type": "SNAP",
+            "category": "instant",
+            "prefix": "SNAP",
+            "logo_color": "from-blue-600 to-indigo-700",
+            "badge": "Gateway aktif",
+            "description": "Bayar via Transfer Bank, Virtual Account (VA), QRIS, e-wallet, atau kartu.",
+            "fee": 4440,
+            "is_active": true,
+            "is_direct_gateway": true,
+            "checkout_label": "Bayar via Multi Channel Bank"
+        },
+        {
             "id": "BSN",
             "gateway_name": "bsn_h2h",
-            "name": "BTN Syariah H2H",
+            "name": "VA BSN",
             "code": "BSN",
             "type": "VIRTUAL_ACCOUNT",
             "category": "va",
             "prefix": "H2H",
             "logo_color": "from-teal-700 to-emerald-800",
             "badge": "Billing H2H",
-            "description": "Terbitkan billing resmi untuk 1 atau lebih tagihan dalam 1 transaksi via BTN Syariah.",
+            "description": "Terbitkan nomor Virtual Account BSN (BTN Syariah) untuk 1 atau lebih tagihan dalam 1 transaksi.",
             "fee": 1500,
             "is_active": true,
             "is_direct_gateway": true,
-            "checkout_label": "Terbitkan billing H2H"
+            "checkout_label": "Terbitkan VA BSN"
         }
     ]
 }

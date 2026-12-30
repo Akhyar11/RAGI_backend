@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Schema;
 
 class RoleSeeder extends Seeder
 {
+    public const HUMAS_MARKETING = 'humas_marketing';
+
     public function run(): void
     {
         Schema::disableForeignKeyConstraints();
@@ -51,6 +53,11 @@ class RoleSeeder extends Seeder
                 'name' => 'Magang',
                 'slug' => 'magang',
                 'description' => 'Peserta magang (termasuk mahasiswa magang) dengan akses absensi tanpa masuk ke rekap bundle & payroll',
+            ],
+            [
+                'name' => 'Humas / Marketing',
+                'slug' => self::HUMAS_MARKETING,
+                'description' => 'Staf Humas dan Marketing dengan akses portal mandiri pegawai, pengajuan izin parsial (termasuk Presentasi Humas), dan presensi.',
             ],
             [
                 'name' => 'Admin LPPM (SIPPM)',

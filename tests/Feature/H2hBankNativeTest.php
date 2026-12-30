@@ -700,6 +700,8 @@ class H2hBankNativeTest extends TestCase
         $this->assertNotNull($channels->firstWhere('code', 'BSN'));
         $this->assertEquals(4500, $channels->firstWhere('code', 'XENDIT')['fee']);
         $this->assertEquals(1500, $channels->firstWhere('code', 'BSN')['fee']);
+        $this->assertSame('VA BSN', $channels->firstWhere('code', 'BSN')['name']);
+        $this->assertSame('Terbitkan VA BSN', $channels->firstWhere('code', 'BSN')['checkout_label']);
 
         // 2. Buat 2 tagihan terpisah lalu checkout batch lewat bsn_h2h
         $t1 = TagihanMahasiswa::create([

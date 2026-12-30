@@ -13,6 +13,30 @@ class IzinJamKerjaCoverageService
     public const KIND_PARTIAL_LEAVE = 'partial_leave';
 
     /**
+     * Cek apakah jenis izin membebaskan pegawai dari kewajiban absen melalui aplikasi.
+     */
+    public function isExemptFromAppAttendance(IzinJamKerja $izin): bool
+    {
+        return (bool) ($izin->jenisIzin?->is_exempt_app_attendance ?? false);
+    }
+
+    /**
+     * Cari izin disetujui yang membebaskan pegawai dari kewajiban absen via aplikasi.
+     *
+     * @param Collection<int, IzinJamKerja> $approvedIzins
+     */
+    public function findExemptAttendanceIzin(Collection $approvedIzins): ?IzinJamKerja
+    {
+        foreach ($approvedIzins as $izin) {
+            if ($this->isExemptFromAppAttendance($izin)) {
+                return $izin;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Klasifikasikan tipe cakupan izin jam kerja dari master kode/nama dinamis.
      */
     public function classifyJenis(IzinJamKerja $izin): string
@@ -95,7 +119,7 @@ class IzinJamKerjaCoverageService
             return null;
         }
 
-        if ($kind === self::KIND_PARTIAL_LEAVE) {
+        if ($kind === self::KIND_PARTIAL_LEAVE && ! $this->isExemptFromAppAttendance($izin)) {
             // Izin keluar/dinas sementara hanya menutup keterlambatan awal hari bila dimulai di awal jam kerja
             $shiftStart = $scheduledStart ?? Carbon::parse("{$dateStr} 08:30:00");
             if (! $jamMulai || $jamMulai->greaterThan($shiftStart->copy()->addMinutes(30))) {
@@ -168,7 +192,7 @@ class IzinJamKerjaCoverageService
         $jamMulai = $this->parseTimeOnDate($dateStr, $izin->jam_mulai);
         $jamSelesai = $this->parseTimeOnDate($dateStr, $izin->jam_selesai);
 
-        if ($kind === self::KIND_PARTIAL_LEAVE) {
+        if ($kind === self::KIND_PARTIAL_LEAVE && ! $this->isExemptFromAppAttendance($izin)) {
             $minEnd = Carbon::parse("{$dateStr} 15:30:00");
             if (! $jamSelesai || $jamSelesai->lessThan($minEnd)) {
                 return null;

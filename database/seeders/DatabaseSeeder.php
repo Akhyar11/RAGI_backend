@@ -29,6 +29,7 @@ class DatabaseSeeder extends Seeder
             \Database\Seeders\SpmbBerkasRequirementSeeder::class,
             \Database\Seeders\SpmbTemplateSuratSeeder::class,
             \Database\Seeders\Simpeg\SimpegPayrollFlexibleSeeder::class,
+            \Database\Seeders\Simpeg\SimpegHumasMarketingSeeder::class,
             \Database\Seeders\IAM\IamApiIntegrationSeeder::class,
             \Database\Seeders\Sikeu\SikeuAkuntansiSeeder::class,
             \Database\Seeders\Sikeu\SikeuLegacyCoaMappingSeeder::class,

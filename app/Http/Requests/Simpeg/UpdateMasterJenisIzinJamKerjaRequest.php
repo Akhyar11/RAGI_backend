@@ -20,6 +20,7 @@ class UpdateMasterJenisIzinJamKerjaRequest extends FormRequest
             'nama' => 'sometimes|required|string|max:150',
             'kode' => 'sometimes|required|string|max:50|unique:simpeg_master_jenis_izin_jam_kerja,kode,' . $id,
             'tipe_potongan' => 'sometimes|required|string|max:50',
+            'is_exempt_app_attendance' => 'nullable|boolean',
             'deskripsi' => 'nullable|string',
             'urutan' => 'nullable|integer|min:0',
             'is_active' => 'nullable|boolean',

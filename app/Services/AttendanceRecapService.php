@@ -6,6 +6,7 @@ use App\Models\Attendance;
 use App\Models\NationalHoliday;
 use App\Models\Simpeg\Pegawai;
 use App\Models\Simpeg\PengajuanCuti;
+use App\Models\Simpeg\PresensiPegawai;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 
@@ -104,6 +105,21 @@ class AttendanceRecapService
                 ) {
                     $statusBadge = 'tidak_absen_masuk';
                     $keterangan = $attendance->notes ?: 'Tidak Absen Masuk';
+                } elseif (
+                    $attendance->status === PresensiPegawai::STATUS_APPROVED
+                    && empty($attendance->clock_in)
+                    && empty($attendance->jam_masuk)
+                    && empty($attendance->clock_out)
+                    && empty($attendance->jam_keluar)
+                    && in_array($attendance->status_kehadiran, PresensiPegawai::EXCUSED_ABSENCE_STATUSES, true)
+                ) {
+                    $statusBadge = $attendance->status_kehadiran;
+                    $keterangan = $attendance->notes ?: $attendance->catatan ?: $this->absenceLabel($attendance->status_kehadiran);
+                    match ($attendance->status_kehadiran) {
+                        PresensiPegawai::STATUS_IZIN => $totalIzin++,
+                        PresensiPegawai::STATUS_SAKIT => $totalSakit++,
+                        PresensiPegawai::STATUS_DINAS => $totalDinas++,
+                    };
                 } elseif (
                     in_array($attendance->status, ['hadir', 'approved'], true)
                     || $attendance->status_kehadiran === 'hadir'

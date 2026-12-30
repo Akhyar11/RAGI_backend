@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1` dan `/api/simpeg`  
 > **Autentikasi**: Bearer Token (Passport/Sanctum) / X-API-KEY (Integrasi)  
 > **Dibuat**: 2026-09-14  
-> **Diperbarui**: 2026-12-24
+> **Diperbarui**: 2026-12-30
 
 Dokumentasi ini mencakup endpoint presensi karyawan berbasis biometrik wajah (Python port 8001), geofencing Haversine, dan jadwal shift dinamis yang digunakan oleh aplikasi **Mobile Android (Flutter)** dan dashboard **SIMPEG Web**.
 
@@ -156,6 +156,22 @@ Mendukung body dengan key `username`, `email`, `login`, atau `identifier`.
 
 Mengambil status presensi hari ini, authoritative server time (anti clock-tampering di Android/iOS), jadwal kerja/shift aktif, dan helper status flags untuk antarmuka tombol presensi mobile.
 
+> **Izin parsial bebas absen aplikasi (`is_exempt_app_attendance = true`):** Bila pegawai memiliki izin jam kerja yang telah `disetujui` pada hari ini dengan flag `is_exempt_app_attendance = true` (contoh: *Presentasi Humas* pada role `humas_marketing`), endpoint `GET /api/simpeg/presensi/today` mengembalikan `is_app_attendance_required: false` beserta objek `attendance_exemption`:
+> ```json
+> {
+>   "is_app_attendance_required": false,
+>   "attendance_exemption": {
+>     "izin_id": 12,
+>     "kode": "IZIN_PRESENTASI_HUMAS",
+>     "nama": "Presentasi Humas",
+>     "jam_mulai": "08:30:00",
+>     "jam_selesai": "13:00:00",
+>     "alasan": "Presentasi Humas di SMA Negeri 2"
+>   }
+> }
+> ```
+> Jika pegawai tetap melakukan absen melalui aplikasi pada hari tersebut, keterlambatan/pulang cepat dimaafkan. Bila izin masih `menunggu` atau `ditolak`, `is_app_attendance_required` tetap `true` dan `attendance_exemption` bernilai `null`.
+
 **Response Sukses (200 OK):**
 ```json
 {
@@ -168,6 +184,8 @@ Mengambil status presensi hari ini, authoritative server time (anti clock-tamper
     "server_time_formatted": "12:00:00",
     "can_clock_in": true,
     "can_clock_out": false,
+    "is_app_attendance_required": true,
+    "attendance_exemption": null,
     "is_clocked_in": false,
     "is_clocked_out": false,
     "clock_in_time": null,
@@ -1202,6 +1220,15 @@ Pegawai dengan `status_kepegawaian = 'dosen_luar'` tidak mengikuti presensi pega
   ```
 - **Fingerprint Sync, Cut-off Harian, Upload Rekap & Bundle Matrix (`type=bundle`, `view=matrix`, `autoSyncBundlesFromRealtime`)**: Catatan milik `dosen_luar` dilewati saat sinkronisasi/import/cut-off dan selalu dikecualikan dari bundle matriks maupun flat list tanpa memerlukan parameter tambahan.
 - **Process Payroll (`POST /api/simpeg/presensi/{id}/process-payroll`)**: `dosen_luar` diperlakukan bebas absensi (`jumlah_hari_hadir_tepat_waktu = 0` dan komponen kehadiran `0`), sementara honorarium mengajar SKS tetap dihitung.
+
+---
+
+### Perilaku Matriks, Cut-off & Rekap untuk Izin Parsial Bebas Absen Aplikasi
+
+- **Sinkronisasi Otomatis**: Saat izin jam kerja dengan `simpeg_master_jenis_izin_jam_kerja.is_exempt_app_attendance = true` (misalnya `Presentasi Humas`) disetujui, listener `SinkronisasiPresensiIzinJamKerja` mencatat atau memperbarui baris `simpeg_presensi_pegawai` secara idempoten menjadi `status_kehadiran = "dinas"`, `status = "approved"`, `source = "izin_jam_kerja"`, `is_approved_by_admin = true`, `late_minutes = 0`, `early_leave_minutes = 0` (dengan pencatatan `AuditLogService`).
+- **Matriks Bundle (`GET /api/simpeg/presensi/{id}?bundle=1&view=matrix`)**: Hari dengan izin bebas absen aplikasi yang sudah disetujui ditampilkan sebagai `in_status: "permission"`, `out_status: "permission"`, `status_kehadiran: "dinas"` (kuning), tidak dihitung sebagai `alfa`, dan masuk perhitungan `total_hadir` — termasuk bila catatan sempat bertatus `alfa` sebelum izin disetujui atau belum ada baris presensi.
+- **Cut-off Harian (`AttendanceCutoffService`)**: Melewati pegawai yang memiliki izin bebas absen aplikasi berstatus `disetujui` pada tanggal terkait serta memastikan status `approved` yang sah tidak ditimpa menjadi `alfa`.
+- **Rekap (`AttendanceRecapService`)**: Baris `status = "approved"` tanpa scan ditampilkan sebagai badge `dinas`/`izin`/`sakit` (sesuai `status_kehadiran`), bukan `alpa` maupun `hadir` kosong.
 
 
 

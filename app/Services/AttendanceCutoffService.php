@@ -7,7 +7,12 @@ use App\Models\NationalHoliday;
 use App\Models\Simpeg\Pegawai;
 use App\Models\Simpeg\PresensiPegawai;
 use App\Services\Simpeg\CutiPresensiSyncService;
+use App\Services\Simpeg\IzinJamKerjaCoverageService;
+use App\Services\Simpeg\PresensiBundleService;
+use App\Models\Simpeg\PresensiPeriode;
+use App\Services\AuditLogService;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Log;
 
 class AttendanceCutoffService
 {
@@ -76,13 +81,83 @@ class AttendanceCutoffService
 
             // Jika sudah ada clock in atau sudah ada status sah (hadir, terlambat, izin, sakit, dinas, dsb.)
             if ($existing) {
-                if ($existing->clock_in || in_array($existing->status, ['hadir', 'terlambat', 'izin', 'sakit', 'dinas', 'menunggu_approval'])) {
+                if (
+                    $existing->clock_in
+                    || in_array($existing->status, PresensiPegawai::VALID_ATTENDANCE_STATUSES, true)
+                    || ($existing->status === PresensiPegawai::STATUS_APPROVED && in_array($existing->status_kehadiran, PresensiPegawai::APPROVED_EXEMPT_STATUSES, true))
+                ) {
                     continue;
                 }
-                if ($existing->status === 'alfa') {
+                if ($existing->status === PresensiPegawai::STATUS_ALFA) {
                     // Sudah ditandai alfa sebelumnya
                     continue;
                 }
+            }
+
+            // Jangan tandai alfa bila pegawai memiliki izin jam kerja disetujui yang membebaskan absen aplikasi
+            $izinCoverage = app(IzinJamKerjaCoverageService::class);
+            $exemptIzin = $izinCoverage->findExemptAttendanceIzin(
+                $izinCoverage->getApprovedForDate($employee->id, $dateStr)
+            );
+            if ($exemptIzin !== null) {
+                $namaIzin = $exemptIzin->jenisIzin?->nama ?? 'Izin Jam Kerja';
+                $disposisi = "[Izin Resmi: {$namaIzin} ({$exemptIzin->jam_mulai} - {$exemptIzin->jam_selesai}) - Bebas Absen Aplikasi] Alasan: {$exemptIzin->alasan}";
+                $period = app(PresensiBundleService::class)->getPeriodForDate($dateStr);
+                $periodeId = PresensiPeriode::where('bulan_tahun', $period['bulan_tahun'])->value('id');
+
+                $existingPresensi = PresensiPegawai::where('pegawai_id', $employee->id)
+                    ->whereDate('tanggal', $dateStr)
+                    ->first();
+
+                $payload = [
+                    'presensi_periode_id' => $periodeId,
+                    'status_kehadiran' => PresensiPegawai::STATUS_DINAS,
+                    'status' => PresensiPegawai::STATUS_APPROVED,
+                    'source' => PresensiPegawai::SOURCE_IZIN_JAM_KERJA,
+                    'notes' => $disposisi,
+                    'catatan' => $disposisi,
+                    'late_minutes' => 0,
+                    'early_leave_minutes' => 0,
+                    'is_approved_by_admin' => true,
+                    'approved_by' => $exemptIzin->approved_by,
+                    'approved_at' => $exemptIzin->approved_at ?? now(),
+                ];
+
+                if ($existingPresensi) {
+                    $oldValues = $existingPresensi->getOriginal();
+                    $existingPresensi->fill($payload);
+                    $existingPresensi->save();
+                    $changes = $existingPresensi->getChanges();
+                    $auditAction = 'update';
+                    $auditRecord = $existingPresensi;
+                    $auditNewValues = $changes;
+                } else {
+                    $oldValues = [];
+                    $auditRecord = PresensiPegawai::create(array_merge([
+                        'pegawai_id' => $employee->id,
+                        'tanggal' => $dateStr,
+                    ], $payload));
+                    $auditAction = 'create';
+                    $auditNewValues = $auditRecord->toArray();
+                }
+
+                if ($auditNewValues !== []) {
+                    try {
+                        AuditLogService::record(
+                            module: 'simpeg',
+                            action: $auditAction,
+                            tableName: $auditRecord->getTable(),
+                            recordId: (int) $auditRecord->id,
+                            oldValues: $oldValues,
+                            newValues: $auditNewValues,
+                            actorId: $exemptIzin->approved_by ? (int) $exemptIzin->approved_by : null
+                        );
+                    } catch (\Throwable $auditError) {
+                        Log::warning('Gagal mencatat audit log cutoff izin bebas absen: ' . $auditError->getMessage());
+                    }
+                }
+
+                continue;
             }
 
             // Jangan tandai alfa bila pegawai memiliki pengajuan cuti/izin tidak masuk yang sudah disetujui

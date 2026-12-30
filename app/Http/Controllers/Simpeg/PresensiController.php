@@ -402,6 +402,7 @@ class PresensiController extends Controller
                         $cutiInfo = $cutiMap[$pegawai->id][$dateStr] ?? null;
                         $dayIzins = $izinMap[$pegawai->id][$dateStr] ?? collect();
                         $dayDisposisis = $disposisiMap[$pegawai->id][$dateStr] ?? collect();
+                        $exemptIzin = $izinCoverage->findExemptAttendanceIzin($dayIzins);
 
                         if ($rec) {
                             $st = strtolower($rec->status_kehadiran ?? 'hadir');
@@ -423,12 +424,16 @@ class PresensiController extends Controller
                                     $totalIzin++;
                                     $totalHadir++;
                                 }
-                            } elseif ($st === 'alfa' && !$jamMasuk && !$jamKeluar && ($cutiInfo !== null || ($rec->status === 'approved' && $dayIzins->isNotEmpty()))) {
-                                // Pengajuan cuti / izin tidak masuk disetujui belakangan -> tampil kuning (permission), bukan hitam
+                            } elseif ($st === PresensiPegawai::STATUS_ALFA && !$jamMasuk && !$jamKeluar && ($exemptIzin !== null || $cutiInfo !== null || ($rec->status === PresensiPegawai::STATUS_APPROVED && $dayIzins->isNotEmpty()))) {
+                                // Pengajuan cuti / izin bebas absen aplikasi / izin tidak masuk disetujui -> tampil kuning (permission), bukan hitam
                                 $inStatus = 'permission';
                                 $outStatus = 'permission';
-                                $st = $cutiInfo['status_kehadiran'] ?? 'izin';
-                                $effectiveCatatan = $cutiInfo['catatan'] ?? $rec->catatan;
+                                $st = $exemptIzin !== null
+                                    ? PresensiPegawai::STATUS_DINAS
+                                    : ($cutiInfo['status_kehadiran'] ?? PresensiPegawai::STATUS_IZIN);
+                                $effectiveCatatan = $exemptIzin !== null
+                                    ? "[Izin Resmi: {$exemptIzin->jenisIzin?->nama} ({$exemptIzin->jam_mulai} - {$exemptIzin->jam_selesai}) - Bebas Absen Aplikasi] Alasan: {$exemptIzin->alasan}"
+                                    : ($cutiInfo['catatan'] ?? $rec->catatan);
                                 if ($isPastOrToday) {
                                     $totalIzin++;
                                     $totalHadir++;
@@ -551,6 +556,15 @@ class PresensiController extends Controller
                             if ($isHoliday) {
                                 $inStatus = 'holiday';
                                 $outStatus = 'holiday';
+                            } elseif ($exemptIzin !== null) {
+                                $inStatus = 'permission';
+                                $outStatus = 'permission';
+                                $statusKehadiran = PresensiPegawai::STATUS_DINAS;
+                                $catatanKosong = "[Izin Resmi: {$exemptIzin->jenisIzin?->nama} ({$exemptIzin->jam_mulai} - {$exemptIzin->jam_selesai}) - Bebas Absen Aplikasi] Alasan: {$exemptIzin->alasan}";
+                                if ($isPastOrToday) {
+                                    $totalIzin++;
+                                    $totalHadir++;
+                                }
                             } elseif ($cutiInfo !== null) {
                                 $inStatus = 'permission';
                                 $outStatus = 'permission';
@@ -852,6 +866,20 @@ class PresensiController extends Controller
             $canClockOut = false;
         }
 
+        $izinCoverage = app(IzinJamKerjaCoverageService::class);
+        $exemptIzin = $izinCoverage->findExemptAttendanceIzin(
+            $izinCoverage->getApprovedForDate($employee->id, $today)
+        );
+        $isAppAttendanceRequired = ! $employee->isDosenLuar() && $exemptIzin === null;
+        $attendanceExemption = $exemptIzin ? [
+            'izin_id' => $exemptIzin->id,
+            'kode' => $exemptIzin->jenisIzin?->kode,
+            'nama' => $exemptIzin->jenisIzin?->nama,
+            'jam_mulai' => $exemptIzin->jam_mulai,
+            'jam_selesai' => $exemptIzin->jam_selesai,
+            'alasan' => $exemptIzin->alasan,
+        ] : null;
+
         $schedulePayload = $schedule ? [
             'id' => $schedule->id,
             'day_of_week' => $schedule->day_of_week,
@@ -907,6 +935,8 @@ class PresensiController extends Controller
                 'server_time_formatted' => $now->format('H:i:s'),
                 'can_clock_in' => $canClockIn,
                 'can_clock_out' => $canClockOut,
+                'is_app_attendance_required' => $isAppAttendanceRequired,
+                'attendance_exemption' => $attendanceExemption,
                 'is_clocked_in' => $isClockedIn,
                 'is_clocked_out' => $isClockedOut,
                 'clock_in_time' => $attendance?->clock_in ? $attendance->clock_in->format('H:i:s') : null,

@@ -9,6 +9,22 @@ use App\Models\RolePermission;
 
 class PermissionSeeder extends Seeder
 {
+    public const HUMAS_MARKETING_PERMISSIONS = [
+        'simpeg.dashboard.read',
+        'simpeg.pegawai.read',
+        'simpeg.dokumen.read', 'simpeg.dokumen.create', 'simpeg.dokumen.update', 'simpeg.dokumen.delete',
+        'simpeg.cuti.read', 'simpeg.cuti.create',
+        'simpeg.presensi.read', 'simpeg.presensi.create',
+        'simpeg.payroll.read',
+        'simpeg.kompetensi.read', 'simpeg.kompetensi.create', 'simpeg.kompetensi.update', 'simpeg.kompetensi.delete',
+        'simpeg.surat_tugas.read', 'simpeg.surat_tugas.create', 'simpeg.surat_tugas.update',
+        'simpeg.izin_kerja.read', 'simpeg.izin_kerja.create', 'simpeg.izin_kerja.update', 'simpeg.izin_kerja.delete',
+        'simpeg.sk_pegawai.read', 'simpeg.sk_pegawai.create', 'simpeg.sk_pegawai.update',
+        'simpeg.kebijakan_pedoman.read',
+        'simpeg.kinerja.read', 'simpeg.kinerja.create',
+        'sikeu.pengajuan.read', 'sikeu.pengajuan.create',
+    ];
+
     public function run(): void
     {
         // PENTING: TIDAK melakukan truncate pada core_permissions / core_role_permissions.
@@ -582,6 +598,15 @@ class PermissionSeeder extends Seeder
             ])->get();
             foreach ($magangPerms as $p) {
                 RolePermission::firstOrCreate(['role_id' => $magangRole->id, 'permission_id' => $p->id]);
+            }
+        }
+
+        // 3e. Humas / Marketing -> portal mandiri pegawai, pengajuan izin parsial (termasuk Presentasi Humas), & presensi
+        $humasRole = Role::where('slug', RoleSeeder::HUMAS_MARKETING)->first();
+        if ($humasRole) {
+            $humasPerms = Permission::whereIn('slug', self::HUMAS_MARKETING_PERMISSIONS)->get();
+            foreach ($humasPerms as $p) {
+                RolePermission::firstOrCreate(['role_id' => $humasRole->id, 'permission_id' => $p->id]);
             }
         }
 
