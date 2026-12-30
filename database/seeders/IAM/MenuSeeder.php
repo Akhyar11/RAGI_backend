@@ -85,8 +85,9 @@ $menus = \App\Support\MenuCatalog::definitions();
             }
         }
 
-        // Attach default role_menus
-        $allMenuIds = Menu::pluck('id')->toArray();
+        // Attach default role_menus (kecuali menu portal mandiri mahasiswa)
+        $studentOnlySikeuUrls = ['/sikeu/mahasiswa/tagihan', '/sikeu/mahasiswa/riwayat'];
+        $allMenuIds = Menu::whereNotIn('url', $studentOnlySikeuUrls)->pluck('id')->toArray();
         $akunKeamananIds = Menu::where('url', '#akun_keamanan')
             ->orWhere('url', 'like', '/profile%')
             ->pluck('id')
@@ -109,11 +110,12 @@ $menus = \App\Support\MenuCatalog::definitions();
                 if (in_array($role->slug, ['operator_sikeu', 'kabag_keuangan'])) {
                     $moduleSlug = 'sikeu';
                 }
-                $roleMenuIds = Menu::where(function ($mq) use ($moduleSlug) {
+                $roleMenuIds = Menu::where(function ($mq) use ($moduleSlug, $studentOnlySikeuUrls) {
                         $mq->where('module', $moduleSlug)
                            ->whereNull('permission_id')
                            ->where('url', 'not like', '%/master/%')
-                           ->where('url', 'not like', '#master_%');
+                           ->where('url', 'not like', '#master_%')
+                           ->whereNotIn('url', $studentOnlySikeuUrls);
                     })
                     ->orWhere(function ($ssoQ) {
                         $ssoQ->where('module', 'sso')
@@ -130,7 +132,10 @@ $menus = \App\Support\MenuCatalog::definitions();
                 }
 
                 if (in_array($role->slug, ['operator_sikeu', 'kabag_keuangan'])) {
-                    $sikeuMenuIds = Menu::where('module', 'sikeu')->pluck('id')->toArray();
+                    $sikeuMenuIds = Menu::where('module', 'sikeu')
+                        ->whereNotIn('url', $studentOnlySikeuUrls)
+                        ->pluck('id')
+                        ->toArray();
                     $role->menus()->syncWithoutDetaching($sikeuMenuIds);
                 }
             }
@@ -290,12 +295,19 @@ $menus = \App\Support\MenuCatalog::definitions();
             }
         }
 
-        // Portal mandiri mahasiswa: dashboard + tagihan via baseAllowed,
-        // menu DB untuk dispensasi & panduan agar lolos CheckMenuAccess.
+        // Portal mandiri mahasiswa: dashboard + grup PEMBAYARAN MAHASISWA
+        // (Tagihan & Bayar, Riwayat & Kuitansi, Dispensasi) + panduan.
         $mahasiswaRole = \App\Models\Role::where('slug', 'mahasiswa')->first();
         if ($mahasiswaRole) {
             $mhsSikeuMenuIds = Menu::where('module', 'sikeu')
-                ->whereIn('url', ['/sikeu', '/sikeu/dispensasi', '/sikeu/panduan'])
+                ->whereIn('url', [
+                    '/sikeu',
+                    '#pembayaran_mhs_sikeu',
+                    '/sikeu/mahasiswa/tagihan',
+                    '/sikeu/mahasiswa/riwayat',
+                    '/sikeu/dispensasi',
+                    '/sikeu/panduan',
+                ])
                 ->pluck('id')
                 ->toArray();
             $mahasiswaRole->menus()->syncWithoutDetaching($mhsSikeuMenuIds);
