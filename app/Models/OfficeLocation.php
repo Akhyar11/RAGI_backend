@@ -19,6 +19,7 @@ class OfficeLocation extends Model
         'longitude',
         'radius_meters',
         'is_active',
+        'is_allow_all',
     ];
 
     protected $casts = [
@@ -26,6 +27,7 @@ class OfficeLocation extends Model
         'longitude' => 'float',
         'radius_meters' => 'integer',
         'is_active' => 'boolean',
+        'is_allow_all' => 'boolean',
     ];
 
     public function employees()

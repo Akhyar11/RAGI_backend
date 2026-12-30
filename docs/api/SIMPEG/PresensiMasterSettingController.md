@@ -4,7 +4,7 @@
 > **Base URL**: `/api/simpeg/presensi`
 > **Autentikasi**: Bearer Token (Passport) — seluruh endpoint terproteksi `auth:api`
 > **Dibuat**: 2026-09-14
-> **Diperbarui**: 2026-11-23 (batas wajah sumber kebenaran server/mobile, presensi lintas kampus, radius_meters kantor opsional/default 50, dan unlink relasi pegawai saat hapus kantor)
+> **Diperbarui**: 2026-12-30 (akses lokasi kantor per semua pengguna/terbatas via `is_allow_all` & `allowed_pegawai_ids`, batas wajah server/mobile, radius_meters opsional/default 50, dan unlink relasi pegawai saat hapus kantor)
 
 Master pengaturan presensi: parameter sistem, lokasi kantor (geofencing), tipe shift kerja (multi-tipe dengan jadwal 7 hari), dan kalender libur nasional/tanggal merah.
 
@@ -187,7 +187,10 @@ Master pengaturan presensi: parameter sistem, lokasi kantor (geofencing), tipe s
             "longitude": 110.8036,
             "radius_meters": 50,
             "is_active": true,
-            "employees_count": 0
+            "is_allow_all": true,
+            "employees_count": 0,
+            "additional_employees_count": 0,
+            "additional_employees": []
         }
     ]
 }
@@ -235,6 +238,8 @@ Master pengaturan presensi: parameter sistem, lokasi kantor (geofencing), tipe s
 | `longitude` | numeric | ✅ | Titik koordinat bujur (-180 s.d 180) |
 | `radius_meters` | integer | ❌ | Radius geofence dalam meter (10 - 5000, default: 50) |
 | `is_active` | boolean | ✅ | Status keaktifan lokasi presensi |
+| `is_allow_all` | boolean | ❌ | Jika `true` (default), semua pengguna/pegawai aktif boleh presensi di lokasi ini; jika `false`, hanya pegawai yang ditugaskan (`allowed_pegawai_ids` atau `office_location_id` utama) |
+| `allowed_pegawai_ids` | integer[] | ❌ | Daftar ID pegawai (`simpeg_pegawai.id`) yang diizinkan presensi saat `is_allow_all = false` |
 
 ```json
 {
@@ -243,7 +248,9 @@ Master pengaturan presensi: parameter sistem, lokasi kantor (geofencing), tipe s
     "latitude": -7.5750,
     "longitude": 110.7900,
     "radius_meters": 50,
-    "is_active": true
+    "is_active": true,
+    "is_allow_all": false,
+    "allowed_pegawai_ids": [1, 2]
 }
 ```
 
@@ -261,7 +268,13 @@ Master pengaturan presensi: parameter sistem, lokasi kantor (geofencing), tipe s
         "latitude": -7.575,
         "longitude": 110.79,
         "radius_meters": 50,
-        "is_active": true
+        "is_active": true,
+        "is_allow_all": false,
+        "employees_count": 0,
+        "additional_employees_count": 2,
+        "additional_employees": [
+            { "id": 1, "nama_lengkap": "Budi Santoso", "nip": "199001012020011001" }
+        ]
     }
 }
 ```
@@ -321,6 +334,8 @@ Master pengaturan presensi: parameter sistem, lokasi kantor (geofencing), tipe s
 | `longitude` | numeric | ✅ | Titik koordinat bujur |
 | `radius_meters` | integer | ❌ | Radius geofence dalam meter (10 - 5000, default: mempertahankan radius lama atau 50) |
 | `is_active` | boolean | ✅ | Status keaktifan lokasi presensi |
+| `is_allow_all` | boolean | ❌ | Jika `true`, semua pengguna aktif boleh presensi di lokasi ini; jika `false`, hanya pegawai yang ditugaskan |
+| `allowed_pegawai_ids` | integer[] | ❌ | Daftar ID pegawai (`simpeg_pegawai.id`) yang diizinkan presensi saat `is_allow_all = false` (disinkronkan bila dikirim) |
 
 ### Response Sukses
 
@@ -336,7 +351,13 @@ Master pengaturan presensi: parameter sistem, lokasi kantor (geofencing), tipe s
         "latitude": -7.575,
         "longitude": 110.79,
         "radius_meters": 50,
-        "is_active": true
+        "is_active": true,
+        "is_allow_all": false,
+        "employees_count": 0,
+        "additional_employees_count": 2,
+        "additional_employees": [
+            { "id": 1, "nama_lengkap": "Budi Santoso", "nip": "199001012020011001" }
+        ]
     }
 }
 ```

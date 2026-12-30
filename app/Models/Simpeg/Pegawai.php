@@ -333,15 +333,31 @@ class Pegawai extends Model
     }
 
     /**
-     * Lokasi absen yang sah: seluruh lokasi kantor/kampus aktif di SIMPEG.
-     * Pegawai bebas melakukan presensi di kampus mana pun asalkan berada
-     * dalam radius toleransi yang ditentukan.
+     * Lokasi absen yang sah untuk pegawai ini:
+     * 1. Lokasi aktif yang diset "Izinkan Semua Pengguna" (`is_allow_all = true`).
+     * 2. Lokasi utama pegawai (`office_location_id`) jika aktif.
+     * 3. Lokasi tambahan / khusus yang menugaskan pegawai di pivot `simpeg_pegawai_office_locations`.
      *
      * @return \Illuminate\Support\Collection<int, OfficeLocation>
      */
     public function getAllowedOfficeLocations()
     {
-        return OfficeLocation::where('is_active', true)->orderBy('name')->get();
+        return OfficeLocation::where('is_active', true)
+            ->where(function ($query): void {
+                $query->where('is_allow_all', true);
+
+                if ($this->office_location_id) {
+                    $query->orWhere('id', $this->office_location_id);
+                }
+
+                if ($this->id) {
+                    $query->orWhereHas('additionalEmployees', function ($empQuery): void {
+                        $empQuery->where('simpeg_pegawai.id', $this->id);
+                    });
+                }
+            })
+            ->orderBy('name')
+            ->get();
     }
 
     public function shiftTemplate()

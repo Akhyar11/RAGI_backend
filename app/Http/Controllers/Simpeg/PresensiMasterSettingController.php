@@ -8,7 +8,9 @@ use App\Models\ShiftTemplate;
 use App\Models\NationalHoliday;
 use App\Models\Simpeg\FingerprintDevice;
 use App\Models\SystemSetting;
+use App\Http\Requests\Simpeg\StoreOfficeLocationRequest;
 use App\Http\Requests\Simpeg\StoreShiftTemplateRequest;
+use App\Http\Requests\Simpeg\UpdateOfficeLocationRequest;
 use App\Http\Requests\Simpeg\UpdatePresensiSettingRequest;
 use App\Http\Requests\Simpeg\UpdateShiftTemplateRequest;
 use App\Services\PresensiSettingService;
@@ -83,7 +85,10 @@ class PresensiMasterSettingController extends Controller
      */
     public function listOfficeLocations(): JsonResponse
     {
-        $locations = OfficeLocation::withCount('employees')->orderBy('name')->get();
+        $locations = OfficeLocation::withCount(['employees', 'additionalEmployees'])
+            ->with(['additionalEmployees:id,nama_lengkap,nip'])
+            ->orderBy('name')
+            ->get();
 
         return response()->json([
             'status' => 'success',
@@ -94,28 +99,39 @@ class PresensiMasterSettingController extends Controller
     /**
      * Simpan / Tambah Lokasi Kantor
      */
-    public function storeOfficeLocation(Request $request): JsonResponse
+    public function storeOfficeLocation(StoreOfficeLocationRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'address' => 'nullable|string',
-            'latitude' => 'required|numeric',
-            'longitude' => 'required|numeric',
-            'radius_meters' => 'nullable|integer|min:10|max:5000',
-            'is_active' => 'required|boolean',
-        ]);
+        $validated = $request->validated();
+        $allowedPegawaiIds = array_key_exists('allowed_pegawai_ids', $validated)
+            ? array_values(array_unique(array_map('intval', $validated['allowed_pegawai_ids'] ?? [])))
+            : null;
+        unset($validated['allowed_pegawai_ids']);
 
         $validated['radius_meters'] = (int) ($validated['radius_meters'] ?? 50);
+        $validated['is_allow_all'] = array_key_exists('is_allow_all', $validated)
+            ? (bool) $validated['is_allow_all']
+            : true;
 
         $office = OfficeLocation::create($validated);
 
+        if (! $office->is_allow_all && $allowedPegawaiIds !== null) {
+            $office->additionalEmployees()->sync($allowedPegawaiIds);
+        }
+
+        $office->loadCount(['employees', 'additionalEmployees'])
+            ->load(['additionalEmployees:id,nama_lengkap,nip']);
+
         try {
             AuditLogService::record(
-                action: 'create_office_location',
                 module: 'simpeg',
-                description: "Menambahkan lokasi kantor baru {$office->name} (ID: {$office->id})",
-                oldValues: null,
-                newValues: $office->toArray()
+                action: 'create',
+                tableName: $office->getTable(),
+                recordId: (int) $office->id,
+                oldValues: [],
+                newValues: array_merge($office->only(['name', 'address', 'latitude', 'longitude', 'radius_meters', 'is_active', 'is_allow_all']), [
+                    'allowed_pegawai_ids' => $office->additionalEmployees->pluck('id')->all(),
+                ]),
+                request: $request
             );
         } catch (\Throwable $e) {
             Log::warning('Gagal mencatat audit log tambah lokasi kantor: ' . $e->getMessage());
@@ -131,36 +147,58 @@ class PresensiMasterSettingController extends Controller
     /**
      * Update Lokasi Kantor
      */
-    public function updateOfficeLocation(Request $request, int $id): JsonResponse
+    public function updateOfficeLocation(UpdateOfficeLocationRequest $request, int $id): JsonResponse
     {
-        $office = OfficeLocation::findOrFail($id);
+        $office = OfficeLocation::with('additionalEmployees:id')->findOrFail($id);
+        $oldAllowedIds = $office->additionalEmployees->pluck('id')->map(fn ($v) => (int) $v)->all();
 
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'address' => 'nullable|string',
-            'latitude' => 'required|numeric',
-            'longitude' => 'required|numeric',
-            'radius_meters' => 'nullable|integer|min:10|max:5000',
-            'is_active' => 'required|boolean',
-        ]);
+        $validated = $request->validated();
+        $hasAllowedIdsInput = array_key_exists('allowed_pegawai_ids', $validated);
+        $allowedPegawaiIds = $hasAllowedIdsInput
+            ? array_values(array_unique(array_map('intval', $validated['allowed_pegawai_ids'] ?? [])))
+            : null;
+        unset($validated['allowed_pegawai_ids']);
 
         if (!isset($validated['radius_meters'])) {
             $validated['radius_meters'] = $office->radius_meters ?: 50;
         }
+        if (array_key_exists('is_allow_all', $validated)) {
+            $validated['is_allow_all'] = (bool) $validated['is_allow_all'];
+        }
 
-        $oldValues = $office->getOriginal();
+        $oldValues = array_merge($office->getOriginal(), [
+            'allowed_pegawai_ids' => $oldAllowedIds,
+        ]);
+
         $office->update($validated);
 
-        try {
-            AuditLogService::record(
-                action: 'update_office_location',
-                module: 'simpeg',
-                description: "Memperbarui lokasi kantor {$office->name} (ID: {$office->id})",
-                oldValues: $oldValues,
-                newValues: $office->getChanges()
-            );
-        } catch (\Throwable $e) {
-            Log::warning('Gagal mencatat audit log update lokasi kantor: ' . $e->getMessage());
+        if (! $office->is_allow_all && $hasAllowedIdsInput) {
+            $office->additionalEmployees()->sync($allowedPegawaiIds ?? []);
+        }
+
+        $office->loadCount(['employees', 'additionalEmployees'])
+            ->load(['additionalEmployees:id,nama_lengkap,nip']);
+
+        $newAllowedIds = $office->additionalEmployees->pluck('id')->map(fn ($v) => (int) $v)->all();
+        $changes = $office->getChanges();
+        if ($oldAllowedIds !== $newAllowedIds) {
+            $changes['allowed_pegawai_ids'] = $newAllowedIds;
+        }
+
+        if ($changes !== []) {
+            try {
+                AuditLogService::record(
+                    module: 'simpeg',
+                    action: 'update',
+                    tableName: $office->getTable(),
+                    recordId: (int) $office->id,
+                    oldValues: $oldValues,
+                    newValues: $changes,
+                    request: $request
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Gagal mencatat audit log update lokasi kantor: ' . $e->getMessage());
+            }
         }
 
         return response()->json([
