@@ -105,6 +105,7 @@ class PencocokanPembayaranController extends Controller
             'catatan_keputusan' => ['nullable', 'string', 'max:500'],
         ]);
 
+        $isCalon = $request->boolean('is_calon');
         $adminId = $request->user()->id;
         $paymentIds = ! empty($validated['pembayaran_ids'])
             ? array_values(array_unique(array_map('intval', $validated['pembayaran_ids'])))
@@ -131,7 +132,7 @@ class PencocokanPembayaranController extends Controller
 
         $auditPayloads = [];
         try {
-            $records = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $adminId, $paymentIds, $targetDetailIds, $alasan, $catatanKeputusan, &$auditPayloads) {
+            $records = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $isCalon, $adminId, $paymentIds, $targetDetailIds, $alasan, $catatanKeputusan, &$auditPayloads) {
                 $approved = [];
                 foreach ($paymentIds as $paymentId) {
                     $submitted = $this->pencocokanService->submit(
@@ -143,6 +144,7 @@ class PencocokanPembayaranController extends Controller
                             'to_detail_tagihan_ids' => $targetDetailIds,
                             'alasan' => $alasan,
                         ],
+                        $isCalon,
                     );
 
                     $oldValues = $submitted->getOriginal();

@@ -139,6 +139,49 @@ class SikeuPencocokanPembayaranTest extends TestCase
         ]);
     }
 
+    public function test_finance_can_directly_reconcile_payment_of_prospective_student(): void
+    {
+        $made = $this->makeLegacyPayment($this->student);
+        $calonId = DB::table('spmb_pendaftaran_calon_mhs')->insertGetId([
+            'no_pendaftaran' => 'REG-CALON-1',
+            'user_id' => User::factory()->create()->id,
+            'nim' => '202720111',
+            'nama_lengkap' => 'Calon Uji',
+            'program_studi_id' => DB::table('siakad_program_studi')->value('id'),
+            'gelombang_id' => $this->makeGelombang(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        // Tagihan calon: mahasiswa_id kosong, hanya calon_mahasiswa_id.
+        TagihanMahasiswa::whereKey([$made['source']->id, $made['target']->id])
+            ->update(['mahasiswa_id' => null, 'calon_mahasiswa_id' => $calonId]);
+
+        Passport::actingAs($this->financeUser, [], 'api');
+
+        $this->postJson('/api/v1/sikeu/payment-matches/direct', [
+            'mahasiswa_id' => $calonId,
+            'is_calon' => true,
+            'tagihan_id' => $made['target']->id,
+            'pembayaran_ids' => [$made['payment']->id],
+        ])->assertSuccessful();
+
+        $this->assertDatabaseHas('sikeu_pembayaran', ['id' => $made['payment']->id, 'tagihan_id' => $made['target']->id]);
+        $this->assertDatabaseHas('sikeu_pencocokan_pembayaran', ['calon_mahasiswa_id' => $calonId, 'mahasiswa_id' => null, 'status' => 'approved']);
+        $this->getJson('/api/v1/sikeu/payment-matches?search=Calon Uji')
+            ->assertOk()
+            ->assertJsonPath('data.0.mahasiswa.nama_lengkap', 'Calon Uji');
+    }
+
+    private function makeGelombang(): int
+    {
+        $jalurId = DB::table('spmb_jalur_masuk')->insertGetId(['kode' => 'UJI', 'nama' => 'Jalur Uji', 'created_at' => now(), 'updated_at' => now()]);
+
+        return DB::table('spmb_gelombang_penerimaan')->insertGetId([
+            'jalur_masuk_id' => $jalurId, 'nama' => 'Gelombang Uji', 'tanggal_buka' => now(), 'tanggal_tutup' => now()->addMonth(),
+            'kuota_total' => 10, 'status' => 'buka', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
     public function test_user_without_reconcile_permission_cannot_view_admin_queue(): void
     {
         Passport::actingAs($this->studentUser, [], 'api');

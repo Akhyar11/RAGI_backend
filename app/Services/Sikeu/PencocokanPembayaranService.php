@@ -16,38 +16,7 @@ class PencocokanPembayaranService
 {
     public function studentOptions(int $mahasiswaId, bool $isCalon = false): array
     {
-        $calonIds = $isCalon ? [$mahasiswaId] : [];
-        if (!$isCalon) {
-            try {
-                $mahasiswa = \App\Models\Siakad\Mahasiswa::query()->find($mahasiswaId, ['id', 'nim', 'user_id']);
-                if ($mahasiswa) {
-                    $ids = [];
-                    if (!empty($mahasiswa->nim) || !empty($mahasiswa->user_id)) {
-                        $ids = \App\Models\Spmb\PendaftaranCalonMhs::query()
-                            ->where(function ($q) use ($mahasiswa) {
-                                if (!empty($mahasiswa->nim)) {
-                                    $q->orWhere('nim', $mahasiswa->nim);
-                                }
-                                if (!empty($mahasiswa->user_id)) {
-                                    $q->orWhere('user_id', $mahasiswa->user_id);
-                                }
-                            })
-                            ->pluck('id')
-                            ->all();
-                    }
-
-                    $convertedId = $mahasiswa->pendaftaranSpmb()->value('spmb_pendaftaran_calon_mhs.id');
-                    if ($convertedId) {
-                        $ids[] = (int) $convertedId;
-                    }
-
-                    $calonIds = array_values(array_unique(array_map('intval', $ids)));
-                }
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning('Gagal memuat relasi calon mahasiswa pada opsi pencocokan pembayaran: ' . $e->getMessage());
-                $calonIds = [];
-            }
-        }
+        $calonIds = $isCalon ? [$mahasiswaId] : $this->calonIdsFor($mahasiswaId);
 
         $payments = Pembayaran::query()
             ->where('status', 'success')
@@ -146,13 +115,16 @@ class PencocokanPembayaranService
         ];
     }
 
-    public function submit(int $mahasiswaId, int $userId, array $data): PencocokanPembayaran
+    public function submit(int $mahasiswaId, int $userId, array $data, bool $isCalon = false): PencocokanPembayaran
     {
-        return DB::transaction(function () use ($mahasiswaId, $userId, $data) {
+        return DB::transaction(function () use ($mahasiswaId, $userId, $data, $isCalon) {
+            $ownerId = $isCalon ? null : $mahasiswaId;
+            $calonIds = $isCalon ? [$mahasiswaId] : $this->calonIdsFor($mahasiswaId);
+
             $payment = Pembayaran::query()->lockForUpdate()->findOrFail($data['pembayaran_id']);
             $source = TagihanMahasiswa::query()->lockForUpdate()->findOrFail($payment->tagihan_id);
 
-            if ((int) $source->mahasiswa_id !== $mahasiswaId) {
+            if (! $this->ownsBill($source, $ownerId, $calonIds)) {
                 throw new InvalidArgumentException('Pembayaran tidak ditemukan pada akun mahasiswa ini.');
             }
             if (! $this->isEligible($payment, $source)) {
@@ -176,7 +148,7 @@ class PencocokanPembayaranService
             $totalRemaining = 0.0;
             foreach ($details as $detail) {
                 $target = $detail->tagihan;
-                if (! $target || (int) $target->mahasiswa_id !== $mahasiswaId || $target->status === 'batal' || (int) $target->id === (int) $source->id) {
+                if (! $target || ! $this->ownsBill($target, $ownerId, $calonIds) || $target->status === 'batal' || (int) $target->id === (int) $source->id) {
                     throw new InvalidArgumentException('Tagihan tujuan tidak valid untuk dicocokkan.');
                 }
                 $totalRemaining += max(0.0, (float) $detail->nominal - (float) $detail->terbayar);
@@ -190,7 +162,8 @@ class PencocokanPembayaranService
 
             return PencocokanPembayaran::create([
                 'pembayaran_id' => $payment->id,
-                'mahasiswa_id' => $mahasiswaId,
+                'mahasiswa_id' => $ownerId,
+                'calon_mahasiswa_id' => $isCalon ? $mahasiswaId : null,
                 'from_tagihan_id' => $source->id,
                 'to_tagihan_id' => $firstDetail->tagihan_id,
                 'to_detail_tagihan_id' => $firstDetail->id,
@@ -208,6 +181,7 @@ class PencocokanPembayaranService
             ->with([
                 'pembayaran:id,tagihan_id,kode_transaksi,jumlah_bayar,waktu_bayar,channel_bayar,status,catatan',
                 'mahasiswa:id,nim,nama_lengkap',
+                'calonMahasiswa:id,nim,nama_lengkap',
                 'tagihanAsal:id,nomor_tagihan,catatan_approval,source_system',
                 'tagihanAsal.details.masterBiaya:id,nama',
                 'tagihanTujuan:id,nomor_tagihan',
@@ -225,6 +199,7 @@ class PencocokanPembayaranService
             $query->where(function ($builder) use ($search) {
                 $builder->whereHas('pembayaran', fn ($q) => $q->where('kode_transaksi', 'like', "%{$search}%"))
                     ->orWhereHas('mahasiswa', fn ($q) => $q->where('nim', 'like', "%{$search}%")->orWhere('nama_lengkap', 'like', "%{$search}%"))
+                    ->orWhereHas('calonMahasiswa', fn ($q) => $q->where('nim', 'like', "%{$search}%")->orWhere('nama_lengkap', 'like', "%{$search}%"))
                     ->orWhereHas('tagihanAsal', fn ($q) => $q->where('nomor_tagihan', 'like', "%{$search}%"))
                     ->orWhereHas('tagihanTujuan', fn ($q) => $q->where('nomor_tagihan', 'like', "%{$search}%"));
             });
@@ -235,7 +210,11 @@ class PencocokanPembayaranService
         $sortOrder = ($filters['sort_order'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
         return $query->orderBy($sortBy, $sortOrder)
-            ->paginate(min(100, max(1, (int) ($filters['per_page'] ?? 15))));
+            ->paginate(min(100, max(1, (int) ($filters['per_page'] ?? 15))))
+            // Antrean menampilkan satu kolom identitas, untuk mahasiswa maupun calon.
+            ->through(fn (PencocokanPembayaran $match) => $match->mahasiswa
+                ? $match
+                : $match->setRelation('mahasiswa', $match->calonMahasiswa));
     }
 
     public function approve(int $requestId, int $reviewerId, ?string $note = null): PencocokanPembayaran
@@ -252,8 +231,9 @@ class PencocokanPembayaranService
             if ((int) $payment->tagihan_id !== (int) $source->id || (int) $detail->tagihan_id !== (int) $target->id) {
                 throw new InvalidArgumentException('Relasi pembayaran atau rincian tagihan berubah sejak pengajuan dibuat.');
             }
-            if ((int) $source->mahasiswa_id !== (int) $match->mahasiswa_id
-                || (int) $target->mahasiswa_id !== (int) $match->mahasiswa_id) {
+            $ownerId = $match->mahasiswa_id ? (int) $match->mahasiswa_id : null;
+            $calonIds = $ownerId ? $this->calonIdsFor($ownerId) : [(int) $match->calon_mahasiswa_id];
+            if (! $this->ownsBill($source, $ownerId, $calonIds) || ! $this->ownsBill($target, $ownerId, $calonIds)) {
                 throw new InvalidArgumentException('Tagihan asal dan tujuan tidak lagi dimiliki mahasiswa yang sama.');
             }
             if ($payment->status !== 'success' || ! $this->isMigratedPayment($payment) || (float) $payment->jumlah_bayar <= 0) {
@@ -508,6 +488,53 @@ class PencocokanPembayaranService
             || KoreksiAlokasiService::sisa($target) + 0.01 < $amount) {
             throw new InvalidArgumentException('Sisa komponen tagihan tujuan lebih kecil daripada nominal pembayaran.');
         }
+    }
+
+    /** ID pendaftaran SPMB milik mahasiswa yang sama (tagihannya bisa masih atas nama calon). */
+    private function calonIdsFor(int $mahasiswaId): array
+    {
+        $calonIds = [];
+        try {
+            $mahasiswa = \App\Models\Siakad\Mahasiswa::query()->find($mahasiswaId, ['id', 'nim', 'user_id']);
+            if ($mahasiswa) {
+                $ids = [];
+                if (!empty($mahasiswa->nim) || !empty($mahasiswa->user_id)) {
+                    $ids = \App\Models\Spmb\PendaftaranCalonMhs::query()
+                        ->where(function ($q) use ($mahasiswa) {
+                            if (!empty($mahasiswa->nim)) {
+                                $q->orWhere('nim', $mahasiswa->nim);
+                            }
+                            if (!empty($mahasiswa->user_id)) {
+                                $q->orWhere('user_id', $mahasiswa->user_id);
+                            }
+                        })
+                        ->pluck('id')
+                        ->all();
+                }
+
+                $convertedId = $mahasiswa->pendaftaranSpmb()->value('spmb_pendaftaran_calon_mhs.id');
+                if ($convertedId) {
+                    $ids[] = (int) $convertedId;
+                }
+
+                $calonIds = array_values(array_unique(array_map('intval', $ids)));
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal memuat relasi calon mahasiswa pada opsi pencocokan pembayaran: ' . $e->getMessage());
+            $calonIds = [];
+        }
+
+        return $calonIds;
+    }
+
+    private function ownsBill(?TagihanMahasiswa $bill, ?int $mahasiswaId, array $calonIds): bool
+    {
+        if (! $bill) {
+            return false;
+        }
+
+        return ($mahasiswaId && (int) $bill->mahasiswa_id === $mahasiswaId)
+            || ($bill->calon_mahasiswa_id && in_array((int) $bill->calon_mahasiswa_id, $calonIds, true));
     }
 
     private function assertPending(PencocokanPembayaran $match): void

@@ -13,6 +13,7 @@ class PencocokanPembayaran extends Model
     protected $fillable = [
         'pembayaran_id',
         'mahasiswa_id',
+        'calon_mahasiswa_id',
         'from_tagihan_id',
         'to_tagihan_id',
         'to_detail_tagihan_id',
@@ -38,6 +39,11 @@ class PencocokanPembayaran extends Model
     public function mahasiswa()
     {
         return $this->belongsTo(Mahasiswa::class, 'mahasiswa_id');
+    }
+
+    public function calonMahasiswa()
+    {
+        return $this->belongsTo(\App\Models\Spmb\PendaftaranCalonMhs::class, 'calon_mahasiswa_id');
     }
 
     public function tagihanAsal()

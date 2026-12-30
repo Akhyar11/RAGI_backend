@@ -4,7 +4,7 @@
 > **Base URL**: `/api/v1/sikeu/payment-matches`  
 > **Autentikasi**: Bearer Token (Passport) ✅  
 > **Dibuat**: 2026-12-14  
-> **Diperbarui**: 2026-12-14
+> **Diperbarui**: 2026-12-30
 
 Antrean verifikasi usulan pencocokan transaksi migrasi. Akses hanya diberikan melalui permission `sikeu.pembayaran.reconcile` (role Admin Keuangan Pembayaran Mahasiswa).
 
@@ -41,12 +41,27 @@ Super Admin mengikuti bypass permission sistem yang sudah ada untuk oversight, t
 
 | Parameter | Type | Required | Default | Deskripsi |
 |---|---|---|---|---|
-| `search` | string | ❌ | — | Cari kode transaksi, NIM, nama, atau nomor tagihan |
+| `search` | string | ❌ | — | Cari kode transaksi, nomor tagihan, serta NIM/nama mahasiswa maupun calon mahasiswa |
 | `status` | string | ❌ | — | `pending`, `approved`, atau `rejected` |
 | `sort_by` | string | ❌ | `created_at` | Kolom whitelist: `created_at`, `status`, `diputuskan_pada` |
 | `sort_order` | string | ❌ | `desc` | `asc` atau `desc` |
 | `per_page` | integer | ❌ | `15` | Jumlah per halaman, maksimum `100` |
 | `page` | integer | ❌ | `1` | Halaman yang diminta |
+
+### Data Calon Mahasiswa
+
+Untuk calon mahasiswa, `mahasiswa_id` bernilai `null` dan `calon_mahasiswa_id` terisi. Objek `mahasiswa` diisi data calon agar antrean punya satu kolom identitas, sehingga `mahasiswa.id` adalah ID `spmb_pendaftaran_calon_mhs`, **bukan** ID `siakad_mahasiswa`.
+
+```json
+{
+    "mahasiswa_id": null,
+    "calon_mahasiswa_id": 12,
+    "mahasiswa": { "id": 12, "nim": "20240012", "nama_lengkap": "Nama Calon" },
+    "calon_mahasiswa": { "id": 12, "nim": "20240012", "nama_lengkap": "Nama Calon" }
+}
+```
+
+Untuk mahasiswa biasa, `calon_mahasiswa_id` dan `calon_mahasiswa` bernilai `null`.
 
 ### Response Sukses
 
@@ -229,8 +244,19 @@ Setiap item di `data.pembayaran` juga mengembalikan informasi asal transaksi unt
 ## POST `/api/v1/sikeu/payment-matches/direct`
 
 > Koreksi pencocokan pembayaran langsung oleh Admin Keuangan (`sikeu.pembayaran.reconcile`). Mendukung pencocokan satu (`pembayaran_id`) atau banyak transaksi (`pembayaran_ids`) ke satu tagihan tujuan (`tagihan_id`). Setiap transaksi diproses melalui `submit()` lalu `approve()` dalam satu `DB::transaction()` dan dicatat ke `audit_logs` per record menggunakan `getOriginal()` / `getChanges()`.
+>
+> Untuk calon mahasiswa kirim `is_calon: true`; `mahasiswa_id` lalu berisi ID `spmb_pendaftaran_calon_mhs` dan disimpan di kolom `calon_mahasiswa_id`.
 
 ### Request Body
+
+| Field | Tipe | Wajib | Default | Keterangan |
+|---|---|---|---|---|
+| `mahasiswa_id` | integer | Ya | — | ID `siakad_mahasiswa`, atau ID `spmb_pendaftaran_calon_mhs` jika `is_calon` |
+| `is_calon` | boolean | Tidak | `false` | `true` untuk calon mahasiswa |
+| `tagihan_id` | integer | Ya | — | Tagihan tujuan |
+| `pembayaran_ids` | integer[] | Salah satu | — | 1–50 ID unik, beberapa transaksi sekaligus |
+| `pembayaran_id` | integer | Salah satu | — | Satu transaksi |
+| `catatan_keputusan` | string | Tidak | — | Catatan keputusan, maksimum 500 karakter |
 
 ```json
 {
