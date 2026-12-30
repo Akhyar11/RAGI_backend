@@ -27,15 +27,27 @@ class PasswordResetController extends Controller
             'email' => 'required|string|email',
         ]);
 
-        $user = User::where('email', $request->email)
-            ->where('is_active', true)
-            ->first();
+        $user = User::where('email', $request->email)->first();
 
-        if ($user) {
+        if ($user?->is_active) {
             $plainToken = $this->passwordResetService->createToken($user);
 
-            // Queue the email to be sent in the background
-            Mail::to($user->email)->send(new PasswordResetMail($plainToken, $user->email));
+            try {
+                Mail::to($user->email)->send(new PasswordResetMail($plainToken, $user->email));
+            } catch (\Throwable $e) {
+                $this->passwordResetService->catatAudit('password_reset_mail_failed', $request->email, $user, 'Email link reset gagal dikirim.');
+
+                throw $e;
+            }
+
+            $this->passwordResetService->catatAudit('password_reset_request', $request->email, $user, 'Link reset password dikirim.');
+        } else {
+            $this->passwordResetService->catatAudit(
+                'password_reset_request_failed',
+                $request->email,
+                $user,
+                $user ? 'Akun nonaktif, link tidak dikirim.' : 'Email tidak terdaftar, link tidak dikirim.'
+            );
         }
 
         // Response yang sama meskipun email tidak ada (security)
@@ -65,6 +77,15 @@ class PasswordResetController extends Controller
             $request->password
         );
 
+        $user = User::where('email', $request->email)->first();
+
+        $this->passwordResetService->catatAudit(
+            $success ? 'password_reset_success' : 'password_reset_failed',
+            $request->email,
+            $user,
+            $success ? 'Password berhasil diganti.' : 'Token tidak valid, sudah dipakai, atau kedaluwarsa.'
+        );
+
         if (!$success) {
             return response()->json([
                 'status'  => 'error',
@@ -73,7 +94,6 @@ class PasswordResetController extends Controller
         }
 
         // Invalidasi semua Sanctum + SSO token milik user setelah reset password
-        $user = \App\Models\User::where('email', $request->email)->first();
         if ($user) {
             $user->tokens()->delete();
             \App\Models\SsoToken::where('user_id', $user->id)->delete();

@@ -4,7 +4,7 @@
 > **Base URL**: `/api/auth`  
 > **Autentikasi**: ❌ Semua endpoint publik (tidak memerlukan token)  
 > **Dibuat**: 2026-07-28  
-> **Diperbarui**: 2026-07-28
+> **Diperbarui**: 2026-12-30
 
 ## Daftar Endpoint
 
@@ -19,6 +19,22 @@
 > 3. User klik link di email → dapat `token` dari URL
 > 4. User kirim `email + token + password baru` ke `POST /auth/reset-password`
 > 5. Sistem validasi token → update password → tandai token sebagai terpakai
+
+---
+
+## Audit Log
+
+Setiap percobaan dicatat di `core_audit_logs` (modul `IAM`, tabel `core_users`). `new_values` berisi `email` (yang diketik), `email_terdaftar`, `nama`, `username`, dan `keterangan`. Jika email cocok dengan user, `user_id` dan `record_id` diisi ID user tersebut; jika tidak, keduanya `null`. IP dan user agent ikut tersimpan. Token dan password tidak disimpan.
+
+| Action | Kapan |
+|---|---|
+| `password_reset_request` | Link reset dikirim |
+| `password_reset_request_failed` | Email tidak terdaftar atau akun nonaktif |
+| `password_reset_mail_failed` | Pengiriman email gagal |
+| `password_reset_success` | Password berhasil diganti |
+| `password_reset_failed` | Token tidak valid, sudah dipakai, atau kedaluwarsa |
+
+Permintaan yang ditolak rate limit, Turnstile, atau validasi format tidak dicatat. Response API tidak berubah.
 
 ---
 
