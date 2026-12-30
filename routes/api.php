@@ -1071,6 +1071,7 @@ Route::middleware(['auth:api', \App\Http\Middleware\CheckMenuAccess::class])->pr
         Route::get('tarif-mahasiswa', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'tarifMahasiswa']);
         Route::get('tagihan', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'indexTagihan']);
         Route::post('tagihan', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'storeTagihan']);
+        Route::post('tagihan/{id}/alih-periode', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'alihPeriodeTagihan'])->whereNumber('id');
         Route::delete('tagihan/{id}', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'destroyTagihan']);
         Route::post('tagihan/batch-delete', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'batchDestroyTagihan']);
         Route::get('mass-tagihan/preview', [App\Http\Controllers\Sikeu\PembayaranMahasiswaTarifController::class, 'previewMassTagihan']);

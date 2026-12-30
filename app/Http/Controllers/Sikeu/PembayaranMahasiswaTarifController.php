@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Sikeu;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Sikeu\AlihPeriodeTagihanRequest;
 use App\Services\AuditLogService;
+use App\Services\Sikeu\AlihPeriodeTagihanService;
 use App\Services\Sikeu\JurnalSikeuService;
 use App\Models\Sikeu\DetailTagihan;
 use App\Models\Sikeu\MasterBiaya;
@@ -704,7 +706,8 @@ class PembayaranMahasiswaTarifController extends Controller
         // Saring berdasarkan semester penagihan bila diminta: tarif umum
         // (semester null) selalu ikut; tarif khusus hanya bila cocok.
         // Contoh: biaya lab semester 3 tidak ikut saat menagih semester 1.
-        if ($request->filled('semester')) {
+        $hasSemesterFilter = $request->filled('semester');
+        if ($hasSemesterFilter) {
             $semesterTagih = (int) $request->semester;
             $tarifs = $tarifs->filter(
                 fn($t) => $t->semester === null || (int) $t->semester === $semesterTagih
@@ -722,38 +725,54 @@ class PembayaranMahasiswaTarifController extends Controller
 
         foreach ($dynamicMasterBiayas as $mb) {
             $items = $grouped->get($mb->id, collect());
-            // 1. Cek apakah ada tarif spesifik prodi mahasiswa
-            $prodiTarif = $prodiId ? $items->firstWhere('program_studi_id', $prodiId) : null;
-            // 2. Cek apakah ada tarif global kampus (Semua Program Studi)
-            $globalTarif = $items->first(function ($t) {
-                return $t->program_studi_id === null;
-            });
-
-            $selectedTarif = $prodiTarif ?: $globalTarif;
-
-            // HANYA sertakan komponen biaya jika benar-benar telah disetting di Pengaturan Tarif untuk angkatan ini
-            if (!$selectedTarif) {
+            if ($items->isEmpty()) {
                 continue;
             }
 
-            $applicableTarifs[] = [
-                'setting_tarif_id' => $selectedTarif->id,
-                'master_biaya_id' => $mb->id,
-                'kode' => $mb->kode,
-                'nama' => $mb->nama,
-                'tipe' => $mb->tipe,
-                'nominal' => (float)$selectedTarif->nominal,
-                'is_recurring' => (bool)$mb->is_recurring,
-                'cakupan' => $selectedTarif->program_studi_id !== null ? 'spesifik_prodi' : 'global_kampus',
-                'semester' => $selectedTarif->semester,
-                'cakupan_semester' => $selectedTarif->semester !== null ? ('semester_' . $selectedTarif->semester) : 'semua_semester',
-                'keterangan' => $selectedTarif->keterangan,
-            ];
+            if ($hasSemesterFilter) {
+                // Mode filter semester: pilih 1 tarif terbaik (spesifik prodi > global).
+                $prodiTarif = $prodiId ? $items->firstWhere('program_studi_id', $prodiId) : null;
+                $globalTarif = $items->first(fn ($t) => $t->program_studi_id === null);
+                $selectedList = collect([$prodiTarif ?: $globalTarif])->filter();
+            } else {
+                // Mode semua semester (admin): tampilkan setiap varian semester (spesifik prodi > global per semester).
+                $selectedList = $items
+                    ->groupBy(fn ($t) => $t->semester === null ? 'all' : (string) $t->semester)
+                    ->map(function ($semItems) use ($prodiId) {
+                        $prodiTarif = $prodiId ? $semItems->firstWhere('program_studi_id', $prodiId) : null;
+                        $globalTarif = $semItems->first(fn ($t) => $t->program_studi_id === null);
+
+                        return $prodiTarif ?: $globalTarif;
+                    })
+                    ->filter()
+                    ->values();
+            }
+
+            foreach ($selectedList as $selectedTarif) {
+                $applicableTarifs[] = [
+                    'setting_tarif_id' => $selectedTarif->id,
+                    'master_biaya_id' => $mb->id,
+                    'kode' => $mb->kode,
+                    'nama' => $mb->nama,
+                    'tipe' => $mb->tipe,
+                    'nominal' => (float)$selectedTarif->nominal,
+                    'is_recurring' => (bool)$mb->is_recurring,
+                    'cakupan' => $selectedTarif->program_studi_id !== null ? 'spesifik_prodi' : 'global_kampus',
+                    'semester' => $selectedTarif->semester,
+                    'cakupan_semester' => $selectedTarif->semester !== null ? ('semester_' . $selectedTarif->semester) : 'semua_semester',
+                    'keterangan' => $selectedTarif->keterangan,
+                ];
+            }
         }
 
-        // Urutkan berdasarkan kode komponen
+        // Urutkan berdasarkan kode komponen lalu semester
         usort($applicableTarifs, function ($a, $b) {
-            return strcmp($a['kode'], $b['kode']);
+            $cmp = strcmp($a['kode'], $b['kode']);
+            if ($cmp !== 0) {
+                return $cmp;
+            }
+
+            return ($a['semester'] ?? 0) <=> ($b['semester'] ?? 0);
         });
 
         return response()->json([
@@ -1837,5 +1856,76 @@ class PembayaranMahasiswaTarifController extends Controller
                 'message' => 'Gagal mengalihkan pembayaran: ' . $e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * POST /api/v1/sikeu/pembayaran-mahasiswa/tagihan/{id}/alih-periode
+     * Memindahkan seluruh nominal terbayar dari tagihan periode lama ke tagihan periode baru
+     * milik mahasiswa yang sama, sekaligus membatalkan tagihan asal (dan jurnal penerbitannya)
+     * agar tidak menimbulkan piutang dobel.
+     */
+    public function alihPeriodeTagihan(AlihPeriodeTagihanRequest $request, int $id, AlihPeriodeTagihanService $service)
+    {
+        try {
+            $result = $service->transfer(
+                $id,
+                (int) $request->validated('target_tagihan_id'),
+                (string) $request->validated('alasan'),
+                $request->user(),
+            );
+        } catch (\Symfony\Component\HttpKernel\Exception\NotFoundHttpException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 404);
+        } catch (\DomainException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 400);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Alih periode tagihan gagal', ['exception' => $e]);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal memproses alih periode tagihan.',
+            ], 500);
+        }
+
+        foreach ($result['audit_entries'] as $entry) {
+            try {
+                AuditLogService::record(
+                    module: 'SIKEU',
+                    action: $entry['action'],
+                    tableName: $entry['table'],
+                    recordId: (int) $entry['record_id'],
+                    oldValues: $entry['old_values'],
+                    newValues: $entry['new_values'],
+                    request: $request,
+                );
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal mencatat audit log alih periode tagihan: '.$e->getMessage());
+            }
+        }
+
+        $source = $result['source_tagihan'];
+        $target = $result['target_tagihan'];
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Berhasil mengalihkan seluruh pembayaran (Rp '
+                .number_format($result['nominal_dialihkan'], 0, ',', '.')
+                .') dari tagihan #'.$source->nomor_tagihan
+                .' ke tagihan #'.$target->nomor_tagihan
+                .'. Tagihan asal telah dibatalkan.',
+            'data' => [
+                'source_tagihan' => $source,
+                'target_tagihan' => $target,
+                'pembayaran' => $result['pembayaran'],
+                'nominal_dialihkan' => $result['nominal_dialihkan'],
+                'sisa_target' => $result['sisa_target'],
+                'jurnal_pembatalan_id' => $result['jurnal_pembatalan_id'],
+            ],
+        ]);
     }
 }

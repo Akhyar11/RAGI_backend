@@ -23,6 +23,7 @@
 | POST | `/api/v1/sikeu/pembayaran-mahasiswa/tagihan/batch-delete` | Hapus banyak tagihan | ✅ |
 | GET | `/api/v1/sikeu/pembayaran-mahasiswa/mass-tagihan/preview` | Pratinjau tagihan massal | ✅ |
 | POST | `/api/v1/sikeu/pembayaran-mahasiswa/mass-tagihan` | Terbitkan tagihan massal (lewati yang sudah ditagih) | ✅ |
+| POST | `/api/v1/sikeu/pembayaran-mahasiswa/tagihan/{id}/alih-periode` | Alih periode tagihan penuh (pindah 100% terbayar ke tagihan tujuan + batalkan tagihan asal & jurnal penerbitan) | ✅ `sikeu.approval.approve` |
 | POST | `/api/v1/sikeu/pembayaran-mahasiswa/alihkan-pembayaran` | Alihkan pembayaran antar tagihan | ✅ |
 
 ---
@@ -332,7 +333,7 @@ Tarif ditolak dihapus (`422`) hanya bila ada tagihan yang memuat komponen biaya 
 
 ### Cakupan semester tarif
 
-Field `semester` pada tarif (`null` = semua semester, angka = hanya semester itu) ikut dalam seluruh aturan: duplikasi kombinasi, hierarki global-vs-prodi (hanya yang cakupannya bertabrakan), filter list `?semester=`, dan `tarif-mahasiswa?semester=N` yang menyaring komponen khusus semester (misal biaya lab semester 3 tidak ikut saat menagih semester 1). Contoh: biaya magang semester 3 dan 5 diinput sebagai dua baris tarif.
+Field `semester` pada tarif (`null` = semua semester, angka = hanya semester itu) ikut dalam seluruh aturan: duplikasi kombinasi, hierarki global-vs-prodi (hanya yang cakupannya bertabrakan), filter list `?semester=`, dan `tarif-mahasiswa?semester=N` yang menyaring komponen khusus semester (misal biaya lab semester 3 tidak ikut saat menagih semester 1). Bila query `semester` **tidak dikirim** pada `GET /api/v1/sikeu/pembayaran-mahasiswa/tarif-mahasiswa`, seluruh varian semester aktif untuk angkatan/prodi/program khusus mahasiswa akan dikembalikan (tetap memprioritaskan tarif spesifik prodi atas tarif global untuk tiap kombinasi komponen + semester), sehingga form pembuatan tagihan admin dapat menampilkan seluruh komponen tanpa menghilangkan pilihan saat admin berpindah semester. Contoh: biaya magang semester 3 dan 5 diinput sebagai dua baris tarif.
 
 Pratinjau massal (`mass-tagihan/preview?semester=N`) memakai penyaringan yang sama, menandai mahasiswa yang `sudah_ditagih` (tidak ditagih ulang), dan mengembalikan `komponen_terpakai` (komponen yang cocok tarif + rentang nominalnya) beserta daftar penuh `mahasiswa`.
 
@@ -377,6 +378,117 @@ Bila `semester` diisi, request ditolak (`422`) bila mahasiswa/calon tersebut sud
 > - `semester` hasil backfill migrasi `2026_09_21_000001` diambil dari pola "... Semester N" pada `catatan_approval` untuk tagihan lama.
 > - Index `tagihan_mhs_semester_ta_index (mahasiswa_id, semester, tahun_akademik_id)` mempercepat guard duplikasi.
 > - Jurnal akrual otomatis: terbit tagihan `Dr 103.01 Piutang / Cr 401.01 (UKT) atau 401.02 (SPMB)`; hapus tagihan membaliknya; potongan `Dr 504.01 Beban / Cr Piutang` (+ sebaliknya saat batal).
+
+## POST /api/v1/sikeu/pembayaran-mahasiswa/tagihan/{id}/alih-periode
+
+> Memindahkan **seluruh** dana terbayar dari tagihan periode lama (`{id}`) ke tagihan periode baru milik mahasiswa yang sama dalam 1 transaksi atomik, sekaligus membatalkan tagihan asal (`status = batal`, `total_bayar = 0`) dan membalik jurnal penerbitan tagihan asal bila ada (`Dr Pendapatan / Cr Piutang`) agar tidak menimbulkan piutang dobel.
+
+### Headers
+
+| Key | Value | Required |
+|---|---|---|
+| `Authorization` | `Bearer {token}` | ✅ |
+| `Accept` | `application/json` | ✅ |
+| `Content-Type` | `application/json` | ✅ |
+
+### Request Body
+
+```json
+{
+    "target_tagihan_id": 25,
+    "alasan": "Alih pembayaran skripsi dari periode 2025/2026 ke 2026/2027"
+}
+```
+
+### Response Sukses (`200 OK`)
+
+```json
+{
+    "status": "success",
+    "message": "Berhasil mengalihkan seluruh pembayaran (Rp 1.300.000) dari tagihan #INV-2025-SKR ke tagihan #INV-2026-SKR. Tagihan asal telah dibatalkan.",
+    "data": {
+        "source_tagihan": {
+            "id": 10,
+            "nomor_tagihan": "INV-2025-SKR",
+            "total_bayar": "0.00",
+            "status": "batal"
+        },
+        "target_tagihan": {
+            "id": 25,
+            "nomor_tagihan": "INV-2026-SKR",
+            "total_tagihan": "1350000.00",
+            "total_bayar": "1300000.00",
+            "status": "sebagian"
+        },
+        "pembayaran": {
+            "id": 91,
+            "tagihan_id": 25,
+            "kode_transaksi": "ALIH-PRD-20261230111500-AB12",
+            "jumlah_bayar": "1300000.00",
+            "channel_bayar": "PENGALIHAN_DANA",
+            "status": "success"
+        },
+        "nominal_dialihkan": 1300000,
+        "sisa_target": 50000,
+        "jurnal_pembatalan_id": 44
+    }
+}
+```
+
+### Response Error
+
+**400 Bad Request — Precondition / Periode Tutup Buku**
+```json
+{
+    "status": "error",
+    "message": "Nominal terbayar tagihan asal (Rp 1.300.000) melebihi sisa tagihan tujuan (Rp 1.000.000). Gunakan menu Alihkan Pembayaran untuk pemindahan sebagian."
+}
+```
+
+**401 Unauthorized**
+```json
+{
+    "status": "error",
+    "message": "Unauthenticated."
+}
+```
+
+**403 Forbidden — Tidak Memiliki Izin**
+```json
+{
+    "status": "error",
+    "message": "Anda tidak memiliki izin untuk melakukan aksi ini."
+}
+```
+
+**404 Not Found — Tagihan Tidak Ditemukan**
+```json
+{
+    "status": "error",
+    "message": "Tagihan asal tidak ditemukan."
+}
+```
+
+**422 Unprocessable Entity — Validasi Input FormRequest Gagal**
+```json
+{
+    "status": "error",
+    "message": "Tagihan tujuan wajib dipilih.",
+    "errors": {
+        "target_tagihan_id": ["Tagihan tujuan wajib dipilih."]
+    }
+}
+```
+
+**500 Internal Server Error — Gagal Memproses**
+```json
+{
+    "status": "error",
+    "message": "Gagal memproses alih periode tagihan."
+}
+```
+
+---
 
 ## Tahun angkatan calon mahasiswa (2026-12-16)
 

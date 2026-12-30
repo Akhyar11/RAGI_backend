@@ -26,6 +26,10 @@ class Pembayaran extends Model
 
     public const CHANNEL_VA_BSN = 'VA_BSN';
 
+    public const CHANNEL_PENGALIHAN_DANA = 'PENGALIHAN_DANA';
+
+    public const BANK_PENGIRIM_INTERNAL = 'INTERNAL_KAMPUS';
+
     public const BANK_CODE_BSN = 'BSN';
 
     public const LOKET_CHANNELS = [
