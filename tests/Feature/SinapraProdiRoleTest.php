@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Siakad\ProgramStudi;
 use App\Models\User;
@@ -26,6 +27,20 @@ class SinapraProdiRoleTest extends TestCase
             ['slug' => 'admin_sinapra'],
             ['name' => 'Admin SINAPRA', 'is_active' => true]
         );
+
+        $permRead = Permission::firstOrCreate(
+            ['slug' => 'sinapra.ruangan.read'],
+            ['name' => 'Lihat Ruangan', 'module' => 'sinapra', 'action' => 'read']
+        );
+        $permUpdate = Permission::firstOrCreate(
+            ['slug' => 'sinapra.ruangan.update'],
+            ['name' => 'Ubah Ruangan', 'module' => 'sinapra', 'action' => 'update']
+        );
+        $permManage = Permission::firstOrCreate(
+            ['slug' => 'sinapra.laboran.manage'],
+            ['name' => 'Kelola Laboran', 'module' => 'sinapra', 'action' => 'update']
+        );
+        $this->adminSinapraRole->permissions()->sync([$permRead->id, $permUpdate->id, $permManage->id]);
 
         $this->labRole1 = Role::firstOrCreate(
             ['slug' => 'admin_laboratorium'],

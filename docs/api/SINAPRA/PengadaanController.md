@@ -4,7 +4,7 @@
 > **Base URL**: `/api/sinapra`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-08-19  
-> **Diperbarui**: 2026-09-30  
+> **Diperbarui**: 2026-12-30  
 
 ## Daftar Endpoint
 
@@ -33,7 +33,7 @@ Deskripsi: Mengambil daftar pengajuan pengadaan barang dari seluruh unit kerja/l
 - `search` (string, optional) - Pencarian judul atau alasan kebutuhan pengadaan.
 - `status` (enum: `draft`, `diajukan`, `disetujui`, `ditolak`, `proses_pengadaan`, `selesai`, optional) - Filter status usulan.
 - `unit_kerja_id` (integer, optional) - Filter unit kerja pemohon.
-- `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `tanggal_pengajuan`, `estimasi_anggaran`, `status`.
+- `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `tanggal_pengajuan`, `judul`, `estimasi_anggaran`, `status`.
 - `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
 - `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
@@ -192,9 +192,15 @@ Deskripsi: Mengubah status persetujuan usulan pengadaan (`diajukan`, `disetujui`
 ### Request Body
 ```json
 {
-    "status": "disetujui"
+    "status": "disetujui",
+    "catatan": "Anggaran pengadaan disetujui sesuai RAB."
 }
 ```
+
+| Field | Tipe | Wajib | Keterangan |
+|---|---|---|---|
+| `status` | enum | ✅ | `draft`, `diajukan`, `disetujui`, `ditolak`, `proses_pengadaan`, `selesai` |
+| `catatan` | string | ❌ | Opsional (`nullable\|string\|max:1000`), dicatat ke audit log (dan kolom `catatan` jika tersedia) |
 
 ### Response Sukses (200 OK)
 ```json

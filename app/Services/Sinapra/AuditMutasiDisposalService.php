@@ -72,6 +72,10 @@ class AuditMutasiDisposalService
             $query->where('ruangan_id', $filters['ruangan_id']);
         }
 
+        if (!empty($filters['tanggal_mulai'])) {
+            $query->whereDate('tanggal_mulai', $filters['tanggal_mulai']);
+        }
+
         if (!empty($filters['status'])) {
             $query->where('status', $filters['status']);
         }
@@ -79,7 +83,7 @@ class AuditMutasiDisposalService
         $sortBy = $filters['sort_by'] ?? 'created_at';
         $sortDir = strtolower($filters['sort_dir'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
-        if (in_array($sortBy, ['id', 'kode_opname', 'tanggal_mulai', 'tanggal_selesai', 'status', 'created_at'])) {
+        if (in_array($sortBy, ['id', 'kode_opname', 'tanggal_mulai', 'tanggal_selesai', 'ruangan_id', 'petugas_id', 'status', 'created_at'], true)) {
             $query->orderBy($sortBy, $sortDir);
         } else {
             $query->orderBy('created_at', 'desc');
@@ -234,12 +238,20 @@ class AuditMutasiDisposalService
             });
         }
 
+        if (!empty($filters['aset_id'])) {
+            $query->where('aset_id', $filters['aset_id']);
+        }
+
         if (!empty($filters['ruangan_asal_id'])) {
             $query->where('ruangan_asal_id', $filters['ruangan_asal_id']);
         }
 
         if (!empty($filters['ruangan_tujuan_id'])) {
             $query->where('ruangan_tujuan_id', $filters['ruangan_tujuan_id']);
+        }
+
+        if (!empty($filters['tanggal_pengajuan'])) {
+            $query->whereDate('tanggal_pengajuan', $filters['tanggal_pengajuan']);
         }
 
         if (!empty($filters['status'])) {
@@ -249,7 +261,7 @@ class AuditMutasiDisposalService
         $sortBy = $filters['sort_by'] ?? 'created_at';
         $sortDir = strtolower($filters['sort_dir'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
-        if (in_array($sortBy, ['id', 'tanggal_pengajuan', 'tanggal_disetujui', 'status', 'created_at'])) {
+        if (in_array($sortBy, ['id', 'aset_id', 'ruangan_asal_id', 'ruangan_tujuan_id', 'pemohon_id', 'tanggal_pengajuan', 'tanggal_disetujui', 'status', 'created_at'], true)) {
             $query->orderBy($sortBy, $sortDir);
         } else {
             $query->orderBy('created_at', 'desc');
@@ -340,6 +352,14 @@ class AuditMutasiDisposalService
             });
         }
 
+        if (!empty($filters['aset_id'])) {
+            $query->where('aset_id', $filters['aset_id']);
+        }
+
+        if (!empty($filters['tanggal_disposal'])) {
+            $query->whereDate('tanggal_disposal', $filters['tanggal_disposal']);
+        }
+
         if (!empty($filters['metode_disposal'])) {
             $query->where('metode_disposal', $filters['metode_disposal']);
         }
@@ -351,7 +371,7 @@ class AuditMutasiDisposalService
         $sortBy = $filters['sort_by'] ?? 'created_at';
         $sortDir = strtolower($filters['sort_dir'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
-        if (in_array($sortBy, ['id', 'tanggal_disposal', 'nilai_residu', 'status', 'created_at'])) {
+        if (in_array($sortBy, ['id', 'nomor_bap', 'aset_id', 'tanggal_disposal', 'metode_disposal', 'nilai_residu', 'status', 'created_at'], true)) {
             $query->orderBy($sortBy, $sortDir);
         } else {
             $query->orderBy('created_at', 'desc');

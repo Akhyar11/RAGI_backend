@@ -39,7 +39,7 @@ class PengadaanController extends Controller
             });
         }
 
-        $allowedSort = ['created_at', 'tanggal_pengajuan', 'estimasi_anggaran', 'status'];
+        $allowedSort = ['created_at', 'tanggal_pengajuan', 'judul', 'estimasi_anggaran', 'status'];
         $sortBy = in_array($request->sort_by, $allowedSort) ? $request->sort_by : 'created_at';
         $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
@@ -92,14 +92,16 @@ class PengadaanController extends Controller
     {
         $this->authorize('update', $pengadaan);
 
-        $request->validate([
+        $validated = $request->validate([
             'status' => 'required|in:draft,diajukan,disetujui,ditolak,proses_pengadaan,selesai',
+            'catatan' => 'nullable|string|max:1000',
         ]);
 
         $updated = $this->service->updateStatusPengadaan(
             pengajuan: $pengadaan,
             approverId: $request->user()->id,
-            status: $request->status
+            status: $validated['status'],
+            catatan: $validated['catatan'] ?? null
         );
 
         return response()->json([

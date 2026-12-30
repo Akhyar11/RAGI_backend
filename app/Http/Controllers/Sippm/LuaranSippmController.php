@@ -183,8 +183,11 @@ class LuaranSippmController extends Controller
         Gate::authorize('sippm.luaran.create');
 
         $this->enforceNonAdminOwnPegawaiInput($request);
-        if (!$request->has('pegawai_id') && $request->user()?->pegawai_id) {
-            $request->merge(['pegawai_id' => $request->user()->pegawai_id]);
+        if (! $request->filled('pegawai_id') && $request->user()) {
+            $ownPegawaiId = $this->proposalService->resolveUserPegawaiId($request->user());
+            if ($ownPegawaiId) {
+                $request->merge(['pegawai_id' => $ownPegawaiId]);
+            }
         }
         if ($request->has('nama_jurnal') && !$request->has('nama_jurnal_prosiding')) {
             $request->merge(['nama_jurnal_prosiding' => $request->input('nama_jurnal')]);
@@ -425,8 +428,11 @@ class LuaranSippmController extends Controller
         Gate::authorize('sippm.luaran.create');
 
         $this->enforceNonAdminOwnPegawaiInput($request);
-        if (!$request->has('pegawai_id') && $request->user()?->pegawai_id) {
-            $request->merge(['pegawai_id' => $request->user()->pegawai_id]);
+        if (! $request->filled('pegawai_id') && $request->user()) {
+            $ownPegawaiId = $this->proposalService->resolveUserPegawaiId($request->user());
+            if ($ownPegawaiId) {
+                $request->merge(['pegawai_id' => $ownPegawaiId]);
+            }
         }
         if ($request->has('judul_hki') && !$request->has('judul')) {
             $request->merge(['judul' => $request->input('judul_hki')]);

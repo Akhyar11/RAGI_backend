@@ -33,7 +33,7 @@ class AuditMutasiDisposalController extends Controller
         }
 
         $perPage = min(100, $request->integer('per_page', 15));
-        $filters = $request->only(['search', 'ruangan_id', 'status', 'sort_by', 'sort_dir']);
+        $filters = $request->only(['search', 'ruangan_id', 'tanggal_mulai', 'status', 'sort_by', 'sort_dir']);
 
         $paginator = $this->service->getStockOpnameList($filters, $request->user(), $perPage);
 
@@ -52,6 +52,7 @@ class AuditMutasiDisposalController extends Controller
             'filters' => [
                 'search' => $filters['search'] ?? null,
                 'ruangan_id' => $filters['ruangan_id'] ?? null,
+                'tanggal_mulai' => $filters['tanggal_mulai'] ?? null,
                 'status' => $filters['status'] ?? null,
                 'sort_by' => $filters['sort_by'] ?? 'created_at',
                 'sort_dir' => $filters['sort_dir'] ?? 'desc',
@@ -149,7 +150,7 @@ class AuditMutasiDisposalController extends Controller
         }
 
         $perPage = min(100, $request->integer('per_page', 15));
-        $filters = $request->only(['search', 'ruangan_asal_id', 'ruangan_tujuan_id', 'status', 'sort_by', 'sort_dir']);
+        $filters = $request->only(['search', 'aset_id', 'ruangan_asal_id', 'ruangan_tujuan_id', 'tanggal_pengajuan', 'status', 'sort_by', 'sort_dir']);
 
         $paginator = $this->service->getMutasiList($filters, $request->user(), $perPage);
 
@@ -167,8 +168,10 @@ class AuditMutasiDisposalController extends Controller
             ],
             'filters' => [
                 'search' => $filters['search'] ?? null,
+                'aset_id' => $filters['aset_id'] ?? null,
                 'ruangan_asal_id' => $filters['ruangan_asal_id'] ?? null,
                 'ruangan_tujuan_id' => $filters['ruangan_tujuan_id'] ?? null,
+                'tanggal_pengajuan' => $filters['tanggal_pengajuan'] ?? null,
                 'status' => $filters['status'] ?? null,
                 'sort_by' => $filters['sort_by'] ?? 'created_at',
                 'sort_dir' => $filters['sort_dir'] ?? 'desc',
@@ -226,7 +229,7 @@ class AuditMutasiDisposalController extends Controller
         }
 
         $perPage = min(100, $request->integer('per_page', 15));
-        $filters = $request->only(['search', 'metode_disposal', 'status', 'sort_by', 'sort_dir']);
+        $filters = $request->only(['search', 'aset_id', 'tanggal_disposal', 'metode_disposal', 'status', 'sort_by', 'sort_dir']);
 
         $paginator = $this->service->getDisposalList($filters, $request->user(), $perPage);
 
@@ -244,6 +247,8 @@ class AuditMutasiDisposalController extends Controller
             ],
             'filters' => [
                 'search' => $filters['search'] ?? null,
+                'aset_id' => $filters['aset_id'] ?? null,
+                'tanggal_disposal' => $filters['tanggal_disposal'] ?? null,
                 'metode_disposal' => $filters['metode_disposal'] ?? null,
                 'status' => $filters['status'] ?? null,
                 'sort_by' => $filters['sort_by'] ?? 'created_at',

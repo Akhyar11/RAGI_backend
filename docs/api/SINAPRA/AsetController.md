@@ -4,7 +4,7 @@
 > **Base URL**: `/api/sinapra`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-08-19  
-> **Diperbarui**: 2026-12-15  
+> **Diperbarui**: 2026-12-30  
 
 ## Daftar Endpoint
 
@@ -42,7 +42,7 @@ Deskripsi: Mengambil daftar master kategori aset beserta relasi induk, sub-kateg
 
 ### Query Parameters
 - `search` (string, optional) - Pencarian kode atau nama kategori aset.
-- `parent_id` (integer, optional) - Filter ID kategori induk.
+- `induk_id` (integer, optional) - Filter ID kategori induk (alias kompatibilitas `parent_id` juga didukung dan diarahkan ke kolom `induk_id`).
 - `masa_manfaat_tahun` (integer, optional) - Filter masa manfaat dalam tahun.
 - `tarif_penyusutan_persen` (number, optional) - Filter tarif penyusutan per tahun (%).
 - `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `kode`, `nama`, `masa_manfaat_tahun`, `tarif_penyusutan_persen`.

@@ -4,7 +4,7 @@
 > **Base URL**: `/api/sinapra`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-09-24  
-> **Diperbarui**: 2026-09-24  
+> **Diperbarui**: 2026-12-30  
 
 ## Daftar Endpoint
 
@@ -39,10 +39,11 @@ Mengambil daftar sesi stock opname aset. Bagi `admin_laboratorium`, data dibatas
 #### Query Parameters
 - `search` (string, optional) - Pencarian kode opname, catatan, atau ruangan.
 - `ruangan_id` (integer, optional) - Filter ID ruangan.
+- `tanggal_mulai` (string date `YYYY-MM-DD`, optional) - Filter tanggal mulai sesi stock opname.
 - `status` (string, optional) - Filter status: `berlangsung`, `selesai`.
-- `sort_by` (string, default: `created_at`) - `id`, `kode_opname`, `tanggal_mulai`, `tanggal_selesai`, `status`, `created_at`.
+- `sort_by` (string, default: `created_at`) - `id`, `kode_opname`, `tanggal_mulai`, `tanggal_selesai`, `ruangan_id`, `petugas_id`, `status`, `created_at`.
 - `sort_dir` (enum: `asc`, `desc`, default: `desc`).
-- `per_page` (integer, default: 15).
+- `per_page` (integer, default: 15, max: 100).
 
 #### Response Sukses (200 OK)
 ```json
@@ -124,9 +125,14 @@ Mengambil daftar pengajuan mutasi aset antar-ruang. Bagi laboran, otomatis dibat
 
 #### Query Parameters
 - `search` (string, optional) - Pencarian nama/kode aset, alasan, atau catatan.
+- `aset_id` (integer, optional) - Filter ID aset yang dimutasi.
 - `ruangan_asal_id` (integer, optional) - Filter ID ruangan asal.
 - `ruangan_tujuan_id` (integer, optional) - Filter ID ruangan tujuan.
+- `tanggal_pengajuan` (string date `YYYY-MM-DD`, optional) - Filter tanggal pengajuan mutasi.
 - `status` (string, optional) - Filter status: `diajukan`, `disetujui`, `ditolak`.
+- `sort_by` (string, default: `created_at`) - `id`, `aset_id`, `ruangan_asal_id`, `ruangan_tujuan_id`, `pemohon_id`, `tanggal_pengajuan`, `tanggal_disetujui`, `status`, `created_at`.
+- `sort_dir` (enum: `asc`, `desc`, default: `desc`).
+- `per_page` (integer, default: 15, max: 100).
 
 ### POST /api/sinapra/mutasi-aset
 Mengajukan permohonan mutasi aset ke ruangan atau laboratorium lain.
@@ -158,6 +164,16 @@ Menyetujui atau menolak mutasi aset. Apabila disetujui, `ruangan_id` pada entita
 
 ### GET /api/sinapra/disposal-aset
 Mengambil daftar BAP usulan pemutihan, lelang, hibah, atau penghapusan aset.
+
+#### Query Parameters
+- `search` (string, optional) - Pencarian nomor BAP, alasan, atau nama/kode aset.
+- `aset_id` (integer, optional) - Filter ID aset yang diusulkan pemutihan/penghapusan.
+- `tanggal_disposal` (string date `YYYY-MM-DD`, optional) - Filter tanggal usulan BAP disposal.
+- `metode_disposal` (string, optional) - Filter metode penghapusan (`rusak_total`, `lelang`, `hibah`, `hilang`, dll.).
+- `status` (string, optional) - Filter status pengajuan (`diajukan`, `disetujui`, `ditolak`).
+- `sort_by` (string, default: `created_at`) - `id`, `nomor_bap`, `aset_id`, `tanggal_disposal`, `metode_disposal`, `nilai_residu`, `status`, `created_at`.
+- `sort_dir` (enum: `asc`, `desc`, default: `desc`).
+- `per_page` (integer, default: 15, max: 100).
 
 ### POST /api/sinapra/disposal-aset
 Mencatat pengajuan BAP penghapusan aset yang sudah rusak total atau kadaluwarsa.

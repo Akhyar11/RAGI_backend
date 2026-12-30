@@ -58,9 +58,10 @@ class PengadaanService
     public function updateStatusPengadaan(
         PengajuanPengadaan $pengajuan,
         int $approverId,
-        string $status
+        string $status,
+        ?string $catatan = null
     ): PengajuanPengadaan {
-        return DB::transaction(function () use ($pengajuan, $approverId, $status) {
+        return DB::transaction(function () use ($pengajuan, $approverId, $status, $catatan) {
             $allowedStatus = ['draft', 'diajukan', 'disetujui', 'ditolak', 'proses_pengadaan', 'selesai'];
             if (!in_array($status, $allowedStatus)) {
                 throw new Exception("Status pengadaan tidak valid.");
@@ -72,6 +73,9 @@ class PengadaanService
                 'status' => $status,
                 'disetujui_oleh' => $approverId,
             ];
+            if ($catatan !== null && \Illuminate\Support\Facades\Schema::hasColumn($pengajuan->getTable(), 'catatan')) {
+                $updateData['catatan'] = $catatan;
+            }
 
             // Integrasi SIKEU: Saat disetujui, otomatis buat tiket permohonan dana operasional di SIKEU
             if ($status === 'disetujui' && empty($pengajuan->sikeu_pencairan_id)) {
@@ -110,13 +114,18 @@ class PengadaanService
 
             $pengajuan->update($updateData);
 
+            $newValues = $pengajuan->fresh()->toArray();
+            if ($catatan !== null && $catatan !== '') {
+                $newValues['catatan'] = $catatan;
+            }
+
             AuditLogService::record(
                 module: 'SINAPRA',
                 action: ($status === 'disetujui') ? 'approve' : (($status === 'ditolak') ? 'reject' : 'update'),
                 tableName: 'pengajuan_pengadaan',
                 recordId: $pengajuan->id,
                 oldValues: $oldValues,
-                newValues: $pengajuan->fresh()->toArray()
+                newValues: $newValues
             );
 
             return $pengajuan->fresh()->load(['details', 'pencairanKas']);

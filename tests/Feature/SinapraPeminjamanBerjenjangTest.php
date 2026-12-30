@@ -164,7 +164,7 @@ class SinapraPeminjamanBerjenjangTest extends TestCase
         // Mahasiswa mengajukan peminjaman ruang Lab
         $res = $this->postJson('/api/sinapra/peminjaman-ruangan', [
             'ruangan_id' => $this->ruangLab->id,
-            'tanggal' => '2026-10-15',
+            'tanggal' => now()->addDays(5)->toDateString(),
             'jam_mulai' => '09:00',
             'jam_selesai' => '11:00',
             'keperluan' => 'Praktikum Mandiri Robotika',
@@ -214,7 +214,7 @@ class SinapraPeminjamanBerjenjangTest extends TestCase
         // Mahasiswa mengajukan ruang Teori/Non-lab
         $res = $this->postJson('/api/sinapra/peminjaman-ruangan', [
             'ruangan_id' => $this->ruangNonLab->id,
-            'tanggal' => '2026-10-16',
+            'tanggal' => now()->addDays(6)->toDateString(),
             'jam_mulai' => '13:00',
             'jam_selesai' => '15:00',
             'keperluan' => 'Diskusi Belajar Kelompok',
@@ -244,8 +244,8 @@ class SinapraPeminjamanBerjenjangTest extends TestCase
         // Ajukan pinjam aset lab
         $res = $this->postJson('/api/sinapra/peminjaman-aset', [
             'aset_id' => $this->asetLab->id,
-            'tanggal_pinjam' => '2026-10-20',
-            'tanggal_kembali_rencana' => '2026-10-22',
+            'tanggal_pinjam' => now()->addDays(10)->toDateString(),
+            'tanggal_kembali_rencana' => now()->addDays(12)->toDateString(),
             'keperluan' => 'Peminjaman Mikroskop Proyek Akhir',
         ]);
 
@@ -283,8 +283,8 @@ class SinapraPeminjamanBerjenjangTest extends TestCase
 
         $res = $this->postJson('/api/sinapra/peminjaman-aset', [
             'aset_id' => $this->asetLab->id,
-            'tanggal_pinjam' => '2026-10-25',
-            'tanggal_kembali_rencana' => '2026-10-27',
+            'tanggal_pinjam' => now()->addDays(15)->toDateString(),
+            'tanggal_kembali_rencana' => now()->addDays(17)->toDateString(),
             'keperluan' => 'Peminjaman Osiloskop',
             'nomor_identitas' => 'NIM-20269988',
             'kontak_peminjam' => '081299887766',
@@ -308,8 +308,8 @@ class SinapraPeminjamanBerjenjangTest extends TestCase
 
         $res = $this->postJson('/api/sinapra/peminjaman-aset', [
             'aset_ids' => [$this->asetLab->id, $this->asetNonLab->id],
-            'tanggal_pinjam' => '2026-10-25',
-            'tanggal_kembali_rencana' => '2026-10-27',
+            'tanggal_pinjam' => now()->addDays(18)->toDateString(),
+            'tanggal_kembali_rencana' => now()->addDays(20)->toDateString(),
             'keperluan' => 'Praktikum Gabungan Elektronika & Presentasi',
             'nomor_identitas' => 'NIM-20269988',
             'kontak_peminjam' => '081299887766',

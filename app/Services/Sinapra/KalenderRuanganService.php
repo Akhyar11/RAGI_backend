@@ -83,7 +83,7 @@ class KalenderRuanganService
         $query = PeminjamanRuangan::with(['ruangan.gedung', 'user'])
             ->whereDate('tanggal', '>=', $startDate->format('Y-m-d'))
             ->whereDate('tanggal', '<=', $endDate->format('Y-m-d'))
-            ->whereIn('status', ['disetujui', 'berlangsung', 'pending']);
+            ->whereIn('status', ['disetujui', 'berlangsung', 'pending', 'pending_laboran', 'pending_admin_sinapra']);
 
         if ($user && $user->isSinapraLaboranRestricted()) {
             $accessibleRuanganIds = $user->getSinapraAccessibleRuanganIds();

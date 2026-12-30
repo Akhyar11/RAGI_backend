@@ -27,12 +27,16 @@ class SetDatabaseConnection
         // demo-spmb.polinus.cloud) atau Origin demo diarahkan ke koneksi database demo.
         $isDemoHost = (bool) preg_match('/^demo([.-]|$)/', $host);
         $isDemoOrigin = str_contains(strtolower($origin), 'demo-');
+        $isDemo = $request->header('X-Environment') === 'demo' || $isDemoHost || $isDemoOrigin;
 
-        if ($request->header('X-Environment') === 'demo' || $isDemoHost || $isDemoOrigin) {
+        if ($isDemo) {
             DB::setDefaultConnection('mysql_demo');
             config(['database.default' => 'mysql_demo']);
         }
 
-        return $next($request);
+        $response = $next($request);
+        $response->headers->set('X-Environment', $isDemo ? 'demo' : 'production');
+
+        return $response;
     }
 }

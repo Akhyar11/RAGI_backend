@@ -35,8 +35,10 @@ class AsetController extends Controller
             });
         }
 
-        if ($request->filled('parent_id')) {
-            $query->where('parent_id', $request->integer('parent_id'));
+        if ($request->filled('induk_id')) {
+            $query->where('induk_id', $request->integer('induk_id'));
+        } elseif ($request->filled('parent_id')) {
+            $query->where('induk_id', $request->integer('parent_id'));
         }
 
         if ($request->filled('masa_manfaat_tahun')) {

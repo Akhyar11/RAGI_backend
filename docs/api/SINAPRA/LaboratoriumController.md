@@ -4,7 +4,7 @@
 > **Base URL**: `/api/sinapra`  
 > **Autentikasi**: Bearer Token (Sanctum)  
 > **Dibuat**: 2026-09-23  
-> **Diperbarui**: 2026-09-24  
+> **Diperbarui**: 2026-12-30  
 
 ## Daftar Endpoint
 
@@ -113,7 +113,10 @@ Deskripsi: Mengambil daftar bahan habis pakai (BHP) laboratorium. Otomatis difil
 - `kategori_bhp_id` (integer, optional) - Filter ID master kategori BHP.
 - `satuan_id` (integer, optional) - Filter ID master satuan.
 - `kategori` (string, optional) - Filter kategori BHP (string legacy/kode).
-- `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `nama_bhp`, `kode_bhp`, `stok_saat_ini`, `stok_minimum`.
+- `lokasi_penyimpanan` (string, optional) - Pencarian parsial lokasi lemari/rak penyimpanan.
+- `satuan` (string, optional) - Pencarian parsial satuan (teks atau nama/kode master satuan).
+- `status_stok` (enum: `menipis`, `kritis`, `aman`, optional) - Filter kondisi stok (`stok_saat_ini <= stok_minimum` vs `>`).
+- `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `nama_bhp`, `kode_bhp`, `ruangan_id` (alias `ruangan`), `kategori`, `lokasi_penyimpanan`, `stok_saat_ini`, `stok_minimum`, `satuan`.
 - `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
 - `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
@@ -268,7 +271,9 @@ Deskripsi: Mengambil daftar permohonan surat bebas tanggungan lab. Mahasiswa han
 ### Query Parameters
 - `search` (string, optional) - Pencarian nomor surat atau nama/NIM/email pemohon.
 - `status` (enum: `diajukan`, `disetujui`, `ditolak`, optional) - Filter status.
-- `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `tanggal_pengajuan`, `status`.
+- `catatan` (string, optional) - Pencarian parsial isi catatan/alasan permohonan.
+- `tanggal_pengajuan` (string date `YYYY-MM-DD`, optional) - Filter tanggal pengajuan permohonan.
+- `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `nomor_surat`, `tanggal_pengajuan`, `user_id` (alias `mahasiswa`), `status`, `catatan`.
 - `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
 - `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.
@@ -423,10 +428,15 @@ Deskripsi: Mengambil daftar instrumen presisi laboratorium beserta status laik d
 
 ### Query Parameters
 - `search` (string, optional) - Pencarian nama instrumen, kode aset, institusi penguji, atau sertifikat.
+- `aset_id` (integer, optional) - Filter ID aset instrumen presisi.
 - `vendor_id` (integer, optional) - Filter ID master vendor/rekanan kalibrasi.
+- `institusi_kalibrasi` (string, optional) - Pencarian parsial nama institusi kalibrasi.
+- `nomor_sertifikat` (string, optional) - Pencarian parsial nomor sertifikat kalibrasi.
+- `tanggal_kalibrasi` (string date `YYYY-MM-DD`, optional) - Filter tanggal pelaksanaan kalibrasi.
+- `tanggal_kadaluarsa` (string date `YYYY-MM-DD`, optional) - Filter tanggal kedaluwarsa sertifikat kalibrasi.
 - `status_kelayakan` (enum: `laik`, `tidak_laik`, `butuh_perbaikan`, optional) - Filter status fisik kelayakan.
 - `mendekati_kadaluarsa` (boolean, optional) - Filter alat yang masa berlaku kalibrasinya habis dalam 30 hari ke depan.
-- `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `tanggal_kalibrasi`, `tanggal_kadaluarsa`, `status_kelayakan`.
+- `sort_by` (string, default: `created_at`) - Whitelist: `created_at`, `aset_id` (alias `aset`), `institusi_kalibrasi`, `nomor_sertifikat`, `tanggal_kalibrasi`, `tanggal_kadaluarsa`, `status_kelayakan`.
 - `sort_order` / `sort_dir` (enum: `asc`, `desc`, default: `desc`) - Urutan data.
 - `per_page` / `limit` (integer, default: 15, max: 100) - Jumlah data per halaman.
 - `page` (integer, default: 1) - Halaman data yang diambil.

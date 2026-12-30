@@ -120,8 +120,8 @@ class SinapraPengembalianAsetTest extends TestCase
         $res1 = $this->postJson('/api/sinapra/peminjaman-aset', [
             'aset_id' => $this->aset1->id,
             'keperluan' => 'Workshop Multimedia',
-            'tanggal_pinjam' => '2026-10-15',
-            'tanggal_kembali_rencana' => '2026-10-20',
+            'tanggal_pinjam' => now()->addDays(5)->toDateString(),
+            'tanggal_kembali_rencana' => now()->addDays(10)->toDateString(),
         ]);
         $res1->assertStatus(201);
 
@@ -129,8 +129,8 @@ class SinapraPengembalianAsetTest extends TestCase
         $res2 = $this->postJson('/api/sinapra/peminjaman-aset', [
             'aset_id' => $this->aset1->id,
             'keperluan' => 'Seminar BEM',
-            'tanggal_pinjam' => '2026-10-18',
-            'tanggal_kembali_rencana' => '2026-10-22',
+            'tanggal_pinjam' => now()->addDays(8)->toDateString(),
+            'tanggal_kembali_rencana' => now()->addDays(12)->toDateString(),
         ]);
         $res2->assertStatus(500);
         $this->assertStringContainsString('sudah diajukan atau sedang dipinjam', $res2->json('message'));
@@ -143,8 +143,8 @@ class SinapraPengembalianAsetTest extends TestCase
         $res = $this->postJson('/api/sinapra/peminjaman-aset', [
             'aset_id' => $this->aset1->id,
             'keperluan' => 'Kuliah Tamu',
-            'tanggal_pinjam' => '2026-11-01',
-            'tanggal_kembali_rencana' => '2026-11-03',
+            'tanggal_pinjam' => now()->addDays(15)->toDateString(),
+            'tanggal_kembali_rencana' => now()->addDays(17)->toDateString(),
         ]);
         $res->assertStatus(201);
         $peminjamanId = $res->json('data.id');
@@ -167,8 +167,8 @@ class SinapraPengembalianAsetTest extends TestCase
         $res = $this->postJson('/api/sinapra/peminjaman-aset', [
             'aset_id' => $this->aset1->id,
             'keperluan' => 'Presentasi Tugas Akhir',
-            'tanggal_pinjam' => '2026-12-01',
-            'tanggal_kembali_rencana' => '2026-12-02',
+            'tanggal_pinjam' => now()->addDays(20)->toDateString(),
+            'tanggal_kembali_rencana' => now()->addDays(21)->toDateString(),
         ]);
         $peminjamanId = $res->json('data.id');
 
@@ -178,7 +178,7 @@ class SinapraPengembalianAsetTest extends TestCase
         // Proses pengembalian barang dalam kondisi baik
         $kembaliRes = $this->postJson("/api/sinapra/peminjaman-aset/{$peminjamanId}/kembalikan", [
             'kondisi_kembali' => 'baik',
-            'tanggal_kembali_aktual' => '2026-12-02',
+            'tanggal_kembali_aktual' => now()->addDays(21)->toDateString(),
             'catatan_pengembalian' => 'Barang kembali lengkap dengan remote dan kabel HDMI.',
         ]);
         $kembaliRes->assertStatus(200);
@@ -198,8 +198,8 @@ class SinapraPengembalianAsetTest extends TestCase
         $res = $this->postJson('/api/sinapra/peminjaman-aset', [
             'aset_id' => $this->aset2->id,
             'keperluan' => 'Acara Musik UKM',
-            'tanggal_pinjam' => '2026-12-10',
-            'tanggal_kembali_rencana' => '2026-12-11',
+            'tanggal_pinjam' => now()->addDays(25)->toDateString(),
+            'tanggal_kembali_rencana' => now()->addDays(26)->toDateString(),
         ]);
         $peminjamanId = $res->json('data.id');
 
@@ -209,7 +209,7 @@ class SinapraPengembalianAsetTest extends TestCase
         // Proses pengembalian dengan kondisi rusak berat
         $kembaliRes = $this->postJson("/api/sinapra/peminjaman-aset/{$peminjamanId}/kembalikan", [
             'kondisi_kembali' => 'rusak_berat',
-            'tanggal_kembali_aktual' => '2026-12-11',
+            'tanggal_kembali_aktual' => now()->addDays(26)->toDateString(),
             'catatan_pengembalian' => 'Mic terjatuh dan komponen transmitter patah tidak bersuara.',
         ]);
         $kembaliRes->assertStatus(200);

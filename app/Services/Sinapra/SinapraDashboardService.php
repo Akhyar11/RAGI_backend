@@ -37,7 +37,7 @@ class SinapraDashboardService
             : Gedung::count();
         $totalRuangan = (clone $ruanganBase)->count();
         $totalKapasitasRuangan = (int) (clone $ruanganBase)->sum('kapasitas');
-        $ruanganTersedia = (clone $ruanganBase)->where('status', 'tersedia')->count();
+        $ruanganTersedia = (clone $ruanganBase)->where('status', 'aktif')->count();
 
         // 2. Metrik Inventaris Aset & Nilai Finansial (SIKEU)
         $totalAset = (clone $asetBase)->count();

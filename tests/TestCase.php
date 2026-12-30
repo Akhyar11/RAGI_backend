@@ -8,6 +8,15 @@ use Laravel\Passport\ClientRepository;
 
 abstract class TestCase extends BaseTestCase
 {
+    protected function setUp(): void
+    {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+
+        parent::setUp();
+    }
+
     /**
      * Setup Passport personal access client setelah RefreshDatabase
      * menghapus tabel oauth. Dipanggil di setiap test yang membutuhkannya.

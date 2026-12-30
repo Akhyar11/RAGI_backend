@@ -85,8 +85,31 @@ class LaboratoriumController extends Controller
             });
         }
 
-        $allowedSort = ['created_at', 'nama_bhp', 'kode_bhp', 'stok_saat_ini', 'stok_minimum'];
-        $sortBy = in_array($request->sort_by, $allowedSort, true) ? $request->sort_by : 'created_at';
+        if ($request->filled('lokasi_penyimpanan')) {
+            $lokasi = trim((string) $request->lokasi_penyimpanan);
+            $query->where('lokasi_penyimpanan', 'like', "%{$lokasi}%");
+        }
+
+        if ($request->filled('satuan')) {
+            $satuan = trim((string) $request->satuan);
+            $query->where(function ($q) use ($satuan) {
+                $q->where('satuan', 'like', "%{$satuan}%")
+                    ->orWhereHas('satuanData', fn($sq) => $sq->where('nama', 'like', "%{$satuan}%")->orWhere('kode', 'like', "%{$satuan}%"));
+            });
+        }
+
+        if ($request->filled('status_stok')) {
+            if (in_array($request->status_stok, ['menipis', 'kritis'], true)) {
+                $query->whereColumn('stok_saat_ini', '<=', 'stok_minimum');
+            } elseif ($request->status_stok === 'aman') {
+                $query->whereColumn('stok_saat_ini', '>', 'stok_minimum');
+            }
+        }
+
+        $sortMap = ['ruangan' => 'ruangan_id'];
+        $requestedSort = $sortMap[$request->sort_by ?? ''] ?? $request->sort_by;
+        $allowedSort = ['created_at', 'nama_bhp', 'kode_bhp', 'ruangan_id', 'kategori', 'lokasi_penyimpanan', 'stok_saat_ini', 'stok_minimum', 'satuan'];
+        $sortBy = in_array($requestedSort, $allowedSort, true) ? $requestedSort : 'created_at';
         $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
@@ -103,6 +126,9 @@ class LaboratoriumController extends Controller
                 'kategori_bhp_id' => $request->kategori_bhp_id,
                 'satuan_id' => $request->satuan_id,
                 'kategori' => $request->kategori,
+                'lokasi_penyimpanan' => $request->lokasi_penyimpanan,
+                'satuan' => $request->satuan,
+                'status_stok' => $request->status_stok,
                 'sort_by' => $sortBy,
                 'sort_order' => $sortOrder,
             ],
@@ -211,8 +237,19 @@ class LaboratoriumController extends Controller
             $query->where('status', $request->status);
         }
 
-        $allowedSort = ['created_at', 'tanggal_pengajuan', 'status'];
-        $sortBy = in_array($request->sort_by, $allowedSort, true) ? $request->sort_by : 'created_at';
+        if ($request->filled('catatan')) {
+            $catatan = trim((string) $request->catatan);
+            $query->where('catatan', 'like', "%{$catatan}%");
+        }
+
+        if ($request->filled('tanggal_pengajuan')) {
+            $query->whereDate('tanggal_pengajuan', $request->tanggal_pengajuan);
+        }
+
+        $sortMap = ['mahasiswa' => 'user_id'];
+        $requestedSort = $sortMap[$request->sort_by ?? ''] ?? $request->sort_by;
+        $allowedSort = ['created_at', 'nomor_surat', 'tanggal_pengajuan', 'user_id', 'status', 'catatan'];
+        $sortBy = in_array($requestedSort, $allowedSort, true) ? $requestedSort : 'created_at';
         $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
@@ -308,8 +345,30 @@ class LaboratoriumController extends Controller
             });
         }
 
+        if ($request->filled('aset_id')) {
+            $query->where('aset_id', $request->integer('aset_id'));
+        }
+
         if ($request->filled('vendor_id')) {
             $query->where('vendor_id', $request->integer('vendor_id'));
+        }
+
+        if ($request->filled('institusi_kalibrasi')) {
+            $institusi = trim((string) $request->institusi_kalibrasi);
+            $query->where('institusi_kalibrasi', 'like', "%{$institusi}%");
+        }
+
+        if ($request->filled('nomor_sertifikat')) {
+            $noSert = trim((string) $request->nomor_sertifikat);
+            $query->where('nomor_sertifikat', 'like', "%{$noSert}%");
+        }
+
+        if ($request->filled('tanggal_kalibrasi')) {
+            $query->whereDate('tanggal_kalibrasi', $request->tanggal_kalibrasi);
+        }
+
+        if ($request->filled('tanggal_kadaluarsa')) {
+            $query->whereDate('tanggal_kadaluarsa', $request->tanggal_kadaluarsa);
         }
 
         if ($request->filled('status_kelayakan')) {
@@ -320,8 +379,10 @@ class LaboratoriumController extends Controller
             $query->whereBetween('tanggal_kadaluarsa', [now()->toDateString(), now()->addDays(30)->toDateString()]);
         }
 
-        $allowedSort = ['created_at', 'tanggal_kalibrasi', 'tanggal_kadaluarsa', 'status_kelayakan'];
-        $sortBy = in_array($request->sort_by, $allowedSort, true) ? $request->sort_by : 'created_at';
+        $sortMap = ['aset' => 'aset_id'];
+        $requestedSort = $sortMap[$request->sort_by ?? ''] ?? $request->sort_by;
+        $allowedSort = ['created_at', 'aset_id', 'institusi_kalibrasi', 'nomor_sertifikat', 'tanggal_kalibrasi', 'tanggal_kadaluarsa', 'status_kelayakan'];
+        $sortBy = in_array($requestedSort, $allowedSort, true) ? $requestedSort : 'created_at';
         $sortOrder = $this->resolveSortDirection($request);
         $query->orderBy($sortBy, $sortOrder);
 
@@ -334,7 +395,12 @@ class LaboratoriumController extends Controller
             'meta' => $this->formatPaginationMeta($data),
             'filters' => [
                 'search' => $request->search,
+                'aset_id' => $request->aset_id,
                 'vendor_id' => $request->vendor_id,
+                'institusi_kalibrasi' => $request->institusi_kalibrasi,
+                'nomor_sertifikat' => $request->nomor_sertifikat,
+                'tanggal_kalibrasi' => $request->tanggal_kalibrasi,
+                'tanggal_kadaluarsa' => $request->tanggal_kadaluarsa,
                 'status_kelayakan' => $request->status_kelayakan,
                 'mendekati_kadaluarsa' => $request->boolean('mendekati_kadaluarsa'),
                 'sort_by' => $sortBy,
