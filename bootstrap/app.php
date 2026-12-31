@@ -44,6 +44,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->append(
             \App\Http\Middleware\SetDatabaseConnection::class,
         );
+        $middleware->append(
+            \App\Http\Middleware\LogMobileClientRequests::class,
+        );
 
         $middleware->alias([
             'api.key' => \App\Http\Middleware\ValidateApiKey::class,
@@ -58,6 +61,14 @@ return Application::configure(basePath: dirname(__DIR__))
         \App\Providers\RateLimiterServiceProvider::class,
     ])
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Simpan exception pada request agar middleware LogMobileClientRequests
+        // dapat mencatat class, lokasi, dan ringkasan trace saat terjadi error.
+        $exceptions->report(function (\Throwable $e) {
+            if (app()->bound('request')) {
+                request()->attributes->set('mobile_log_exception', $e);
+            }
+        });
+
         // Selalu render JSON untuk semua request ke /api/*
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*'),

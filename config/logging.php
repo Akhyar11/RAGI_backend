@@ -73,6 +73,30 @@ return [
             'replace_placeholders' => true,
         ],
 
+        'myinu_staff' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/mobile/myinu-staff.log'),
+            'level' => env('LOG_MOBILE_LEVEL', 'info'),
+            'days' => env('LOG_MOBILE_DAYS', 14),
+            'replace_placeholders' => true,
+        ],
+
+        'myinu_student' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/mobile/myinu-student.log'),
+            'level' => env('LOG_MOBILE_LEVEL', 'info'),
+            'days' => env('LOG_MOBILE_DAYS', 14),
+            'replace_placeholders' => true,
+        ],
+
+        'myinu_mobile' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/mobile/myinu-mobile.log'),
+            'level' => env('LOG_MOBILE_LEVEL', 'info'),
+            'days' => env('LOG_MOBILE_DAYS', 14),
+            'replace_placeholders' => true,
+        ],
+
         'slack' => [
             'driver' => 'slack',
             'url' => env('LOG_SLACK_WEBHOOK_URL'),
