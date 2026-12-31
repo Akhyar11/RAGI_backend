@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Kebijakan Privasi Aplikasi myIn-U Staff - Politeknik Indonusa Surakarta">
+    <meta name="description" content="Kebijakan Privasi Aplikasi myIn-U Staff (Android & iOS) - Politeknik Indonusa Surakarta">
     <title>Kebijakan Privasi — myIn-U Staff | Politeknik Indonusa Surakarta</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -266,7 +266,7 @@
     <main>
         <div class="card">
             <div class="last-updated">
-                <span>📅 Terakhir Diperbarui: 23 November 2026</span>
+                <span>📅 Terakhir Diperbarui: 31 Desember 2026</span>
             </div>
 
             <p>
@@ -279,8 +279,10 @@
             <!-- 1. IDENTITAS PENGEMBANG -->
             <h2>1. Identitas Pengembang & Aplikasi</h2>
             <ul>
-                <li><strong>Nama Aplikasi:</strong> myIn-U Staff</li>
-                <li><strong>Nama Paket (Package ID):</strong> <code>com.minu.staff.myinu_staff</code></li>
+                <li><strong>Nama Aplikasi:</strong> myIn-U Staff (App Store: MyInU-Staff)</li>
+                <li><strong>Platform:</strong> Android &amp; iOS</li>
+                <li><strong>Package ID (Android):</strong> <code>com.minu.staff.myinu_staff</code></li>
+                <li><strong>Bundle ID (iOS):</strong> <code>com.minu.staff.myinuStaff</code></li>
                 <li><strong>Pengembang / Institusi:</strong> Politeknik Indonusa Surakarta</li>
                 <li><strong>Pengelola Teknis:</strong> Unit Teknologi Informasi (UTI) Politeknik Indonusa Surakarta</li>
                 <li><strong>Alamat Kontak:</strong> uti@poltekindonusa.ac.id</li>
@@ -297,22 +299,22 @@
 
             <div class="permission-box">
                 <strong>B. Data Lokasi (Geolokasi GPS)</strong>
-                <p style="margin-bottom:0">Aplikasi mengakses lokasi akurat perangkat (<em>ACCESS_FINE_LOCATION</em> dan <em>ACCESS_COARSE_LOCATION</em>) <strong>hanya saat proses presensi kehadiran (check-in / check-out) dilakukan</strong>. Data lokasi ini digunakan untuk memvalidasi radius jarak fisik Anda terhadap batas koordinat kampus atau lokasi penugasan dinas resmi.</p>
+                <p style="margin-bottom:0">Aplikasi mengakses lokasi akurat perangkat saat digunakan (Android: <em>ACCESS_FINE_LOCATION</em> / <em>ACCESS_COARSE_LOCATION</em>; iOS: <em>Location When In Use</em>) <strong>hanya saat aplikasi dibuka dan proses presensi kehadiran (check-in / check-out) dilakukan</strong>. Aplikasi tidak melacak lokasi di latar belakang. Data lokasi digunakan semata-mata untuk memvalidasi radius jarak fisik Anda terhadap koordinat kampus atau lokasi penugasan dinas resmi.</p>
             </div>
 
             <div class="permission-box">
-                <strong>C. Data Kamera & Foto Wajah</strong>
-                <p style="margin-bottom:0">Akses kamera digunakan untuk mengambil swafoto wajah saat verifikasi presensi kehadiran, pendaftaran sampel wajah biometrik, pemindaian QR Code sesi perkuliahan / absensi kelas, dan pembaruan foto profil pegawai.</p>
+                <strong>C. Data Kamera, Galeri & Foto Wajah</strong>
+                <p style="margin-bottom:0">Akses kamera (<em>Camera</em>) dan galeri foto (<em>Photo Library</em>) digunakan hanya atas tindakan pengguna untuk mengambil swafoto wajah saat verifikasi presensi kehadiran, pendaftaran sampel wajah biometrik, pemindaian QR Code sesi perkuliahan / absensi kelas, serta pembaruan foto profil pegawai.</p>
             </div>
 
             <div class="permission-box">
-                <strong>D. Data Pengenalan Biometrik Wajah (AI Facial Recognition)</strong>
-                <p style="margin-bottom:0">Aplikasi menggunakan teknologi pencocokan fitur wajah (Facial Mesh) secara lokal dan aman untuk mencocokkan wajah saat presensi. Data fitur vektor wajah hanya digunakan untuk verifikasi kehadiran pegawai dan tidak pernah dibagikan kepada pihak luar manapun.</p>
+                <strong>D. Data Biometrik / Fitur Wajah (Face Data)</strong>
+                <p style="margin-bottom:0">Aplikasi mendeteksi wajah pada perangkat (<em>on-device</em>) menggunakan Google ML Kit untuk membantu pengambilan foto wajah yang valid, lalu memverifikasi kecocokan kehadiran pada server resmi Politeknik Indonusa Surakarta. Data wajah <strong>tidak digunakan untuk periklanan, pelatihan AI pihak ketiga, maupun pemantauan di luar presensi</strong>, tidak pernah dibagikan atau dijual ke pihak ketiga, dan hanya disimpan selama masa aktif kepegawaian (atau dihapus lebih cepat sesuai permohonan tertulis).</p>
             </div>
 
             <div class="permission-box">
-                <strong>E. Berkas & Dokumen Pendukung</strong>
-                <p style="margin-bottom:0">Akses dokumen atau galeri digunakan apabila pegawai mengunggah dokumen pendukung seperti surat permohonan cuti, surat sakit dokter, atau laporan tugas kedinasan.</p>
+                <strong>E. Berkas, Notifikasi & Dokumen Pendukung</strong>
+                <p style="margin-bottom:0">Akses dokumen atau galeri digunakan apabila pegawai mengunggah lampiran pendukung seperti surat permohonan cuti, surat sakit dokter, atau laporan tugas kedinasan. Izin notifikasi digunakan untuk pengingat lokal jadwal mengajar dan jadwal presensi harian.</p>
             </div>
 
             <!-- 3. TUJUAN PENGGUNAAN -->
@@ -332,15 +334,16 @@
                 Kami menerapkan standar keamanan teknis dan operasional yang ketat untuk melindungi data Anda:
             </p>
             <ul>
-                <li><strong>Enkripsi Transportasi Data (TLS/HTTPS):</strong> Seluruh pertukaran data antara aplikasi mobile dan server backend dilindungi protokol enkripsi HTTPS aman.</li>
-                <li><strong>Penyimpanan Kredensial Aman:</strong> Token autentikasi disimpan menggunakan penyimpanan terenkripsi perangkat keras (<em>Android Keystore & EncryptedSharedPreferences</em>).</li>
+                <li><strong>Enkripsi Transportasi Data (TLS/HTTPS):</strong> Seluruh pertukaran data antara aplikasi mobile dan server backend dilindungi protokol enkripsi HTTPS standar (tanpa enkripsi kustom non-exempt).</li>
+                <li><strong>Penyimpanan Kredensial Aman:</strong> Token autentikasi disimpan menggunakan penyimpanan terenkripsi perangkat (<em>Android Keystore &amp; EncryptedSharedPreferences</em> pada Android, serta <em>iOS Keychain</em> pada iOS).</li>
+                <li><strong>Masa Simpan Data (Retensi):</strong> Data kepegawaian, riwayat presensi, dan data biometrik wajah disimpan hanya selama masa aktif hubungan kerja dengan Politeknik Indonusa Surakarta atau sesuai ketentuan arsip akademik/kepegawaian yang berlaku.</li>
                 <li><strong>Akses Terbatas:</strong> Data hanya dapat diakses oleh sistem terverifikasi dan staf administrasi SDM/UTI yang berwenang.</li>
             </ul>
 
             <!-- 5. PEMBAGIAN KEPADA PIHAK KETIGA -->
-            <h2>5. Pembagian Data kepada Pihak Ketiga</h2>
+            <h2>5. Pembagian Data & Pelacakan (Tracking)</h2>
             <div class="alert-box">
-                <strong>Komitmen Kerahasiaan Data:</strong> Politeknik Indonusa Surakarta <strong>TIDAK PERNAH</strong> menjual, menyewakan, memperdagangkan, atau membagikan data pribadi pengguna kepada pihak ketiga untuk kepentingan komersial, periklanan, atau pemasaran pihak luar.
+                <strong>Komitmen Kerahasiaan Data:</strong> Politeknik Indonusa Surakarta <strong>TIDAK PERNAH</strong> menjual, menyewakan, memperdagangkan, atau membagikan data pribadi pengguna kepada pihak ketiga untuk kepentingan komersial, periklanan, atau pemasaran pihak luar. Aplikasi ini <strong>tidak menampilkan iklan</strong> dan <strong>tidak melakukan pelacakan pengguna lintas aplikasi atau situs web</strong> (<em>no cross-app tracking</em>).
             </div>
 
             <!-- 6. HAK PENGGUNA & PENGHAPUSAN DATA -->
