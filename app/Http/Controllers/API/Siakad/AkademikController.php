@@ -160,13 +160,20 @@ class AkademikController extends Controller
         $user = $request->user();
         $query = TahunAkademik::query();
 
+        // Bypass filter angkatan/KRS hanya untuk pengelola SIAKAD (permission DB, bukan isAdmin()).
+        $canViewAllTahunAkademik = $user && (
+            $user->isSuperAdmin()
+            || $user->hasPermission('siakad.master.manage')
+            || $user->hasPermission('siakad.mahasiswa.manage')
+        );
+
         // Jika request berasal dari mahasiswa (atau menyertakan mahasiswa_id)
         $mhs = $user ? Mahasiswa::where('user_id', $user->id)->first() : null;
         if (!$mhs && $request->filled('mahasiswa_id')) {
             $mhs = Mahasiswa::find($request->mahasiswa_id);
         }
 
-        if ($mhs && (!$user || !$user->isAdmin())) {
+        if ($mhs && !$canViewAllTahunAkademik) {
             $angkatan = (int) ($mhs->angkatan ?: 2026);
             $krsTaIds = \App\Models\Siakad\Krs::where('mahasiswa_id', $mhs->id)->pluck('tahun_akademik_id')->toArray();
 

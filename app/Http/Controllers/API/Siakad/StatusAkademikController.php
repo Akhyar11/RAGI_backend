@@ -99,8 +99,21 @@ class StatusAkademikController extends Controller
     public function listKhs(Request $request)
     {
         Gate::authorize('siakad.nilai.read');
+        $user = $request->user();
         $query = Khs::with(['mahasiswa.programStudi', 'tahunAkademik']);
-        if ($request->filled('mahasiswa_id')) $query->where('mahasiswa_id', $request->mahasiswa_id);
+
+        // Cek jika login sebagai Mahasiswa: bypass hanya dengan permission SIAKAD eksplisit
+        $mhs = $user ? Mahasiswa::where('user_id', $user->id)->first() : null;
+        $canBypassMahasiswaScope = $user && (
+            $user->isSuperAdmin()
+            || $user->hasPermission('siakad.mahasiswa.manage')
+            || $user->hasPermission('siakad.nilai.manage')
+        );
+        if ($mhs && !$canBypassMahasiswaScope) {
+            $query->where('mahasiswa_id', $mhs->id);
+        } elseif ($request->filled('mahasiswa_id')) {
+            $query->where('mahasiswa_id', $request->mahasiswa_id);
+        }
         if ($request->filled('tahun_akademik_id')) $query->where('tahun_akademik_id', $request->tahun_akademik_id);
         if ($request->filled('program_studi_id')) {
             $prodiId = $request->program_studi_id;

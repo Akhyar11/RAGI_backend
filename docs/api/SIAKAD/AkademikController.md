@@ -84,6 +84,8 @@ Mengembalikan ringkasan dashboard akademik sesuai peran RBAC pengguna (`mode: "a
 
 ## [GET] /api/v1/siakad/akademik/tahun-akademik
 
+> **Catatan cakupan akses:** Mahasiswa (termasuk dual-role admin non-SIAKAD seperti `admin_lppm`) otomatis difilter ke periode sejak angkatannya atau periode tempat ia memiliki KRS. Bypass seluruh periode hanya berlaku bagi pengguna dengan `superadmin`, `siakad.master.manage`, atau `siakad.mahasiswa.manage`.
+
 ### Query Parameters
 
 | Parameter | Type | Required | Default | Deskripsi |

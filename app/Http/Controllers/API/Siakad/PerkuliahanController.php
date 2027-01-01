@@ -421,9 +421,15 @@ class PerkuliahanController extends Controller
             'krsDetails.masterKelas',
         ]);
 
-        // Cek jika login sebagai Mahasiswa
+        // Cek jika login sebagai Mahasiswa: bypass hanya dengan permission SIAKAD eksplisit
+        // (tanpa isAdmin(), agar role admin non-SIAKAD seperti admin_lppm tetap ter-scope).
         $mhs = $user ? Mahasiswa::where('user_id', $user->id)->first() : null;
-        if ($mhs && !$user->isAdmin()) {
+        $canBypassMahasiswaScope = $user && (
+            $user->isSuperAdmin()
+            || $user->hasPermission('siakad.mahasiswa.manage')
+            || $user->hasPermission('siakad.krs.approve')
+        );
+        if ($mhs && !$canBypassMahasiswaScope) {
             $query->where('mahasiswa_id', $mhs->id);
         }
 
@@ -448,7 +454,7 @@ class PerkuliahanController extends Controller
             );
         }
 
-        if ($request->filled('mahasiswa_id')) {
+        if ($request->filled('mahasiswa_id') && (!$mhs || $canBypassMahasiswaScope)) {
             $query->where('mahasiswa_id', $request->mahasiswa_id);
         }
 
@@ -1620,9 +1626,15 @@ class PerkuliahanController extends Controller
             'krsDetail.kelas.ruangan'
         ]);
 
-        // Cek jika login sebagai Mahasiswa
+        // Cek jika login sebagai Mahasiswa: bypass hanya dengan permission SIAKAD eksplisit
+        // (tanpa isAdmin(), agar role admin non-SIAKAD seperti admin_lppm tetap ter-scope).
         $mhs = $user ? Mahasiswa::where('user_id', $user->id)->first() : null;
-        if ($mhs && !$user->isAdmin()) {
+        $canBypassMahasiswaScope = $user && (
+            $user->isSuperAdmin()
+            || $user->hasPermission('siakad.mahasiswa.manage')
+            || $user->hasPermission('siakad.nilai.manage')
+        );
+        if ($mhs && !$canBypassMahasiswaScope) {
             $query->whereHas('krsDetail.krs', fn($kq) => $kq->where('mahasiswa_id', $mhs->id));
         }
 
@@ -1675,7 +1687,7 @@ class PerkuliahanController extends Controller
             $query->where('nilai_akhir', '<=', (float) $filters['nilai_max']);
         }
 
-        if (isset($filters['mahasiswa_id'])) {
+        if (isset($filters['mahasiswa_id']) && (!$mhs || $canBypassMahasiswaScope)) {
             if ($guard = $this->assertDosenBolehLihatMahasiswa($user, (int) $filters['mahasiswa_id'])) {
                 return $guard;
             }

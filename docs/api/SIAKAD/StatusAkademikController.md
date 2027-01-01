@@ -195,6 +195,8 @@ Riwayat perubahan status akademik mahasiswa (ditarik otomatis oleh observer saat
 
 ## [GET] /api/v1/siakad/perkuliahan/khs
 
+> **Catatan cakupan akses:** Mahasiswa tanpa permission `superadmin`, `siakad.mahasiswa.manage`, atau `siakad.nilai.manage` (termasuk dual-role admin non-SIAKAD seperti `admin_lppm`) selalu dibatasi ke KHS miliknya sendiri; override query `mahasiswa_id` milik mahasiswa lain diabaikan.
+
 ### Query Parameters
 
 | Parameter | Type | Required | Default | Deskripsi |

@@ -212,7 +212,7 @@ Isi form buka kelas: mata kuliah dan rombel dari Distribusi Mengajar, dosen dari
 | `per_page` | integer | ❌ | `25` | Maks. 100 |
 | `page` | integer | ❌ | `1` | Halaman |
 
-Respons memuat relasi `mahasiswa.program_studi`, `tahun_akademik`, dan `krs_details` (termasuk `mata_kuliah` dan `master_kelas` untuk KRS historis hasil sync PDDIKTI). Mahasiswa non-admin hanya melihat KRS miliknya.
+Respons memuat relasi `mahasiswa.program_studi`, `tahun_akademik`, dan `krs_details` (termasuk `mata_kuliah` dan `master_kelas` untuk KRS historis hasil sync PDDIKTI). Mahasiswa tanpa permission `siakad.mahasiswa.manage`/`siakad.krs.approve` (termasuk yang merangkap role admin non-SIAKAD seperti `admin_lppm`) selalu dibatasi ke KRS miliknya sendiri dan parameter `mahasiswa_id` diabaikan.
 
 ### Response Sukses
 
@@ -563,6 +563,8 @@ Error: `404 {"status":"error","message":"Mahasiswa tidak ditemukan."}`.
 > **Perubahan 2026-11-30:** nama mata kuliah dan SKS dibaca dari mata kuliah efektif (`kelas.mata_kuliah`, jika kelas kosong `mata_kuliah` pada detail KRS), sehingga baris KRS historis hasil sync PDDikti (`kelas_id` NULL) tampil dengan nama dan SKS yang benar dan mata kuliah yang diulang dideduplikasi. `GET /api/v1/siakad/perkuliahan/nilai` juga memuat `krs_detail.mata_kuliah` dan pencarian `search` mencakup mata kuliah baris historis; field nilai menambah `sumber` (`lokal`/`pddikti`) dan `synced_at`.
 >
 > **Perubahan 2026-12-02:** `GET /api/v1/siakad/perkuliahan/nilai` dilindungi Gate `siakad.nilai.read` (dosen pengampu otomatis dibatasi ke kelas yang diampu), memvalidasi filter `angkatan`, `program_studi_id`, `sumber` (`lokal`/`pddikti`/`legacy`), `nilai_huruf` (`NilaiMahasiswa::HURUF_MUTU_OPTIONS`), `nilai_min`, dan `nilai_max` (mengembalikan `422` bila tidak valid), membatasi `per_page` hingga maksimal `100`, serta melengkapi `meta` paginasi (`last_page`, `from`) pada daftar nilai dan `GET /api/v1/siakad/perkuliahan/kelas` (dilindungi Gate `siakad.kelas.read`, memvalidasi filter `mode_penilaian`).
+>
+> **Perubahan 2027-01-01:** `GET /api/v1/siakad/perkuliahan/krs` dan `GET /api/v1/siakad/perkuliahan/nilai` tidak lagi memakai `User::isAdmin()` untuk melewati filter `mahasiswa_id`. Mahasiswa (termasuk dual-role admin non-SIAKAD) selalu dibatasi ke datanya sendiri dan override `mahasiswa_id` diabaikan kecuali memiliki `superadmin`, `siakad.mahasiswa.manage`, atau `siakad.krs.approve` (KRS) / `siakad.nilai.manage` (nilai).
 
 ### Query Parameters
 
